@@ -24,7 +24,9 @@ import { PROFILE_KEY, ProfileStore, type SaveStatus } from "./storage";
 import { AudioSystem } from "./audio";
 import { Input } from "./input";
 import { driftLinkTime, driftTip, isControlledDrift } from "./drift-pay";
-import { EVENTS, nextEvent, canRace, mapOpen, settleEvent, goal, type CareerEvent } from "./career";
+import { EVENTS, nextEvent, canRace, isTokyoCareerDrift, mapOpen, settleEvent, goal, type CareerEvent } from "./career";
+import { careerTimeAttackCourse, TOKYO_DELIVERY, TOKYO_DRIFT, TOKYO_FINAL_HINT, TOKYO_FINAL_TRAFFIC_SEED } from "./career-routes";
+import { buildCareerDriftMarkings } from "./career-visuals";
 import { Roadside } from "./roadside";
 import { World } from "./world";
 import { CITY_STYLE } from "./city-style";
@@ -153,6 +155,9 @@ export class Game {
   private selectedEvent = EVENTS[0];
   private activeEvent?: CareerEvent;
   private careerHudGoal = "";
+  private careerDriftMarkings?: THREE.Group;
+  private careerDriftSeconds = 0;
+  private careerDriftThisStep = false;
   private pendingMode: ActivityMode = "delivery";
   orders: Order[] = [];
   timeLeft = 0;
@@ -323,6 +328,7 @@ export class Game {
           score: this.driftScore,
           driftMultiplier: this.driftMultiplier,
           driftChainScore: this.driftChainScore,
+          careerDriftSeconds: this.careerDriftSeconds,
           checkpoint: this.timeAttackCheckpointIndex,
           course: this.timeAttackCourse,
           elapsed: this.order ? this.order.timeLimit - this.timeLeft : 0,
@@ -599,6 +605,9 @@ export class Game {
     }
     if (this.screen === "playing" && s !== "playing") this.creditDrift();
     if (!["playing", "paused", "settings", "result"].includes(s)) this.activeEvent = undefined;
+    if (this.careerDriftMarkings) {
+      this.careerDriftMarkings.visible = s === "playing" && isTokyoCareerDrift(this.activeEvent);
+    }
     this.screen = s;
     if (s === "play" || s === "playing") this.prepareWorldModels();
     this.screenEl.dataset.screen = s;
@@ -789,6 +798,8 @@ export class Game {
     const stars = this.profile.career;
     const district = WORLD_MAPS[event.chapter];
     const available = canRace(event, stars);
+    const routeHint = event.map === "tokyo" ? event.mode === "delivery" ? TOKYO_DELIVERY.hint
+      : event.mode === "drift-trial" ? TOKYO_DRIFT.hint : TOKYO_FINAL_HINT : "";
     const count = Object.values(stars).reduce((sum, n) => sum + n, 0);
     const buttons: Record<string, () => void> = {
       back: () => this.showScreen("play"),
@@ -822,6 +833,7 @@ export class Game {
         <aside class="career-brief" aria-label="Задание этапа">
           <div class="career-objectives"><div class="career-docket"><small>ЭТАП ${String(event.number).padStart(2,"0")} / 15</small><strong>${MODE_NAMES[event.mode]}</strong></div>
           <h3>${event.title}</h3>
+          ${routeHint ? `<p class="career-route-hint">${routeHint}</p>` : ""}
           <ul>${[1,2,3].map(t => `<li><b aria-label="Звёзд: ${t}">${"★".repeat(t)}</b><span>${goal(event,t)}</span></li>`).join("")}</ul>
           <div class="career-prize"><span>За новую звезду</span><strong>+ ₽${100+50*event.chapter}</strong></div></div>
           <button class="career-launch" type="button" data-a="launch" ${available ? "" : "disabled"}><b>${available ? stars[event.id] ? "Улучшить результат" : "На старт" : "Пройди этап " + (event.number-1)}</b><i class="career-arrow" aria-hidden="true"></i></button>
@@ -850,6 +862,11 @@ export class Game {
     this.careerHudGoal = `Этап ${event.number} · ${goal(event,1)}`;
     if (event.mode !== "delivery") {
       this.startMode(event.mode);
+      return;
+    }
+    if (event.map === "tokyo") {
+      this.startOrder({ id: this.orderId++, title: event.title, dest: TOKYO_DELIVERY.dest,
+        reward: 400, timeLimit: TOKYO_DELIVERY.timeLimit, fragility: 1, distance: 110 });
       return;
     }
     let seed = 86 + event.chapter;
@@ -1196,12 +1213,12 @@ export class Game {
     const rows = Object.keys(p.records).sort().flatMap(key => {
       const entry = recordDetails(key);
       if (!entry) return [];
-      const { mapId, mode, car } = entry;
+      const { mapId, mode, car, courseName } = entry;
       const mapName = WORLD_MAPS.find(item => item.id === mapId)!.name;
       const value = p.records[key];
       const rounded = Math.round(value).toLocaleString("ru-RU");
       const metric = mode === "time-attack" ? `${value.toFixed(1)} с` : mode === "delivery" ? `₽${rounded}` : `${rounded} очк.`;
-      return [`<article class="record-row dh-record" style="--course:url('${MAP_PREVIEWS[mapId]}')"><small>${MODE_NAMES[mode]}</small><strong>${metric}</strong><h3>${mapName}</h3><p>${car.name}</p></article>`];
+      return [`<article class="record-row dh-record" style="--course:url('${MAP_PREVIEWS[mapId]}')"><small>${courseName ?? MODE_NAMES[mode]}</small><strong>${metric}</strong><h3>${mapName}</h3><p>${car.name}</p></article>`];
     });
     if (p.neva.bestScore) rows.unshift(
       `<article class="record-row dh-record dh-neva"><small>${NEVA_CONTRACT.title}</small><strong>${p.neva.bestScore} очк.</strong><h3>Петербург</h3><p>LADA 2107 Turbo</p></article>`,
@@ -1591,7 +1608,7 @@ export class Game {
       }, mode);
       return;
     }
-    const course = timeAttackCourse(this.profile.mapId);
+    const course = this.activeEvent ? careerTimeAttackCourse(this.activeEvent.map) : timeAttackCourse(this.profile.mapId);
     this.timeAttackCourse = course;
     this.startOrder({
       id: this.orderId++, title: `Time Attack · ${course.name}`, dest: course.checkpoints[0],
@@ -1733,6 +1750,7 @@ export class Game {
     if (mode !== "time-attack") this.timeAttackCourse = null;
     this.timeAttackCheckpointIndex = 0;
     this.orders = this.orders.filter((x) => x.id !== o.id);
+    const tokyoCareer = this.activeEvent?.map === "tokyo";
     if (this.nevaRun) {
       this.car.resetPose(NEVA_START.x, NEVA_START.z, NEVA_START.heading);
     } else if (this.radioRun) {
@@ -1742,6 +1760,9 @@ export class Game {
       const tangent = { x: Math.sin(this.timeAttackCourse.heading), z: Math.cos(this.timeAttackCourse.heading) };
       const start = trafficLanePosition(this.timeAttackCourse.start, tangent, ROAD_W / 4);
       this.car.resetPose(start.x, start.z, this.timeAttackCourse.heading);
+    } else if (tokyoCareer) {
+      const { x, z, heading } = mode === "drift-trial" ? TOKYO_DRIFT.start : TOKYO_DELIVERY.start;
+      this.car.resetPose(x, z, heading);
     } else {
       this.car.resetPose(0, 0, Math.PI);
     }
@@ -1749,7 +1770,25 @@ export class Game {
     this.roadside.reset(this.world, this.car.pos, this.car.heading);
     this.paidDriftSeconds = 0;
     this.driftCredited = 0;
-    this.traffic.resetForPlayer(this.car.pos, this.nevaRun ? NEVA_CONTRACT.trafficSeed : this.radioRun ? RADIO_TRAFFIC_SEED : undefined);
+    let trafficSeed = this.nevaRun ? NEVA_CONTRACT.trafficSeed : this.radioRun ? RADIO_TRAFFIC_SEED : undefined;
+    if (tokyoCareer && mode === "delivery") {
+      trafficSeed = TOKYO_DELIVERY.trafficSeed;
+      for (const [i, light] of this.world.lights.entries()) {
+        light.timer = 2 + i * 0.5;
+        light.phaseId = 0;
+      }
+      this.world.update(0);
+    } else if (tokyoCareer && mode === "drift-trial") {
+      trafficSeed = TOKYO_DRIFT.trafficSeed;
+      if (!this.careerDriftMarkings) {
+        this.careerDriftMarkings = buildCareerDriftMarkings(TOKYO_DRIFT.line);
+        this.scene.add(this.careerDriftMarkings);
+      }
+    } else if (tokyoCareer && mode === "time-attack") {
+      trafficSeed = TOKYO_FINAL_TRAFFIC_SEED;
+    }
+    this.traffic.resetForPlayer(this.car.pos, trafficSeed);
+    if (tokyoCareer) this.nitroFuel = 100;
     this.car.cargo = 100;
     this.timeLeft = o.timeLimit;
     this.driftScore = 0;
@@ -1761,6 +1800,8 @@ export class Game {
     this.driftCrashThisStep = false;
     this.driftLinkLeft = 0;
     this.driftNotice = null;
+    this.careerDriftSeconds = 0;
+    this.careerDriftThisStep = false;
     this.orderFines = 0;
     this.bonusMoney = 0;
     this.trafficHits = 0;
@@ -1960,7 +2001,7 @@ export class Game {
             ]
           : mode === "drift-trial"
             ? [
-                ["Серия", "Держи занос, чтобы поднять множитель до ×5. При выходе из заноса очки серии засчитаются."],
+                ["Серия", this.activeEvent?.map === "tokyo" ? TOKYO_DRIFT.hint : "Держи занос, чтобы поднять множитель до ×5. При выходе из заноса очки серии засчитаются."],
                 ["Медаль", "Сильный удар сбрасывает незабранные очки серии. Итоговый счёт определяет медаль и выплату."],
               ]
             : [
@@ -2064,6 +2105,13 @@ export class Game {
     const scale = S / Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
     const u = (x: number) => S / 2 + (x - (bounds.minX + bounds.maxX) / 2) * scale;
     const v = (z: number) => S / 2 + (z - (bounds.minZ + bounds.maxZ) / 2) * scale;
+    if (isTokyoCareerDrift(this.activeEvent)) {
+      g.beginPath();
+      TOKYO_DRIFT.line.forEach((point, i) => i === 0 ? g.moveTo(u(point.x), v(point.z)) : g.lineTo(u(point.x), v(point.z)));
+      g.strokeStyle = "#ff92d6";
+      g.lineWidth = 3;
+      g.stroke();
+    }
     if (this.order && this.mode !== "drift-trial") {
       const pulse = 3 + Math.sin(performance.now() / 200) * 1;
       g.fillStyle = this.radioRun?.phase === "transmitter" ? "#b899ff" : "#22ffcc";
@@ -2362,6 +2410,8 @@ export class Game {
       }
     } else if (this.mode === "drift-trial") {
       const clean = canDrift && !lamp && res.impact === 0 && tHit <= 0;
+      this.careerDriftThisStep = isTokyoCareerDrift(this.activeEvent) && clean && !res.offRoad && controlledDrift;
+      if (this.careerDriftThisStep) this.careerDriftSeconds += dt;
       this.driftLinkLeft = driftLinkTime(this.driftLinkLeft, controlledDrift, inp.handbrake, res.drift, res.speed, clean, dt);
       this.updateDriftChain(controlledDrift || this.driftLinkLeft > 0 ? res.drift : 0, res.speed, dt);
     }
@@ -2629,11 +2679,14 @@ export class Game {
     let stagePassed = ok;
     let careerMetric: { label: string; value: string } | undefined;
     if (event) {
-      const value = event.mode === "delivery" ? this.car.cargo : event.mode === "drift-trial" ? driftScore : o.timeLimit-this.timeLeft;
+      const cleanDrift = Math.round(this.careerDriftSeconds * 1000) / 1000;
+      const value = isTokyoCareerDrift(event) ? cleanDrift
+        : event.mode === "delivery" ? this.car.cargo : event.mode === "drift-trial" ? driftScore : o.timeLimit-this.timeLeft;
       const result = settleEvent(p,event,ok,value);
       stagePassed = result.earned > 0;
       careerMetric = { label: "Звёзды за этап", value: "★".repeat(result.earned) + "☆".repeat(3 - result.earned) };
       careerLines.push(event.title);
+      if (isTokyoCareerDrift(event)) careerLines.push(`Чистый занос · ${(Math.floor(cleanDrift * 10) / 10).toFixed(1).replace(".", ",")} с`);
       if (!stagePassed) careerLines.push(`Цель этапа: ${goal(event,1)}`);
       if (result.bonus) careerLines.push(`Премия за новые звёзды: ₽${result.bonus}`);
       if (result.first && event.leg===2) careerLines.push(WORLD_MAPS[event.chapter+1] ? "Открыта карта · "+WORLD_MAPS[event.chapter+1].name : "Чемпионат пройден!");
@@ -2647,7 +2700,7 @@ export class Game {
       const record = ok
         ? this.mode === "drift-trial"
           ? saveRecord(p.records, p.mapId, this.mode, p.carId, driftScore)
-          : saveRecord(p.records, p.mapId, this.mode, p.carId, elapsed)
+          : saveRecord(p.records, p.mapId, this.mode, p.carId, elapsed, this.timeAttackCourse?.recordKey)
         : null;
       const reward = modeReward(this.mode, medal, driftScore, ok);
       const lines = this.mode === "drift-trial"
@@ -2838,6 +2891,19 @@ export class Game {
   private updateDriftHud(): void {
     this.hCombo.hidden = this.mode !== "drift-trial";
     if (this.hCombo.hidden) return;
+    if (isTokyoCareerDrift(this.activeEvent)) {
+      const seconds = Math.round(this.careerDriftSeconds * 1000) / 1000;
+      const stars = TOKYO_DRIFT.starSeconds.filter(target => target <= seconds).length;
+      this.hCombo.setAttribute("aria-label", "Время чистого заноса");
+      this.hComboTotal.textContent = `${(Math.floor(seconds * 10) / 10).toFixed(1).replace(".", ",")} с`;
+      this.hComboMultiplier.textContent = `${stars}/3 ★`;
+      this.hComboStatus.textContent = this.careerDriftThisStep ? "Чистый занос" : stars ? "Продли занос" : "Начни занос";
+      this.hCombo.dataset.state = this.careerDriftThisStep ? "live" : stars ? "banked" : "ready";
+      const target = TOKYO_DRIFT.starSeconds[stars] ?? TOKYO_DRIFT.starSeconds.at(-1)!;
+      this.hCombo.style.setProperty("--combo-progress", String(Math.min(1, seconds / target)));
+      return;
+    }
+    this.hCombo.setAttribute("aria-label", "Очки дрифта");
     this.hComboTotal.textContent = `${Math.round(this.driftScore)} очк.`;
     this.hComboMultiplier.textContent = `×${this.driftMultiplier}`;
     const live = this.driftChainScore > 0;
@@ -2861,7 +2927,7 @@ export class Game {
       ? `📦 ${CARGO_NAMES[o.id % CARGO_NAMES.length]} · ₽${o.reward}`
       : this.mode === "drift-trial" ? "DRIFT TRIAL · комбо до ×5" : `TIME ATTACK · КП ${Math.min(this.timeAttackCheckpointIndex + 1, this.timeAttackCourse?.checkpoints.length ?? 5)}/${this.timeAttackCourse?.checkpoints.length ?? 5}`;
     if (this.activeEvent) this.hOrder.textContent = this.activeEvent.mode === "time-attack"
-      ? `Этап ${this.activeEvent.number} · КП ${Math.min(this.timeAttackCheckpointIndex + 1, 5)}/5`
+      ? `КП ${Math.min(this.timeAttackCheckpointIndex + 1, this.timeAttackCourse?.checkpoints.length ?? 5)}/${this.timeAttackCourse?.checkpoints.length ?? 5} · ${this.timeAttackCourse?.checkpointNames?.[this.timeAttackCheckpointIndex] ?? `Этап ${this.activeEvent.number}`}`
       : this.careerHudGoal;
     const t = Math.max(0, this.timeLeft);
     const seconds = Math.ceil(t);
@@ -3027,6 +3093,10 @@ export class Game {
     if (this.nevaMarkings) {
       this.nevaMarkings.geometry.dispose();
       this.nevaMarkings.material.dispose();
+    }
+    if (this.careerDriftMarkings) {
+      disposeCarVisual(this.careerDriftMarkings);
+      this.careerDriftMarkings.removeFromParent();
     }
     this.activeTraffic?.dispose();
     this.police.dispose();

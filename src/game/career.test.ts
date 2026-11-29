@@ -4,6 +4,7 @@ import {
   canRace,
   mapOpen,
   nextEvent,
+  goal,
   settleEvent,
   targets,
 } from "./career";
@@ -29,6 +30,16 @@ it("links chapter finals to districts and pays only star improvements", () => {
   }
   expect(nextEvent(p.career)).toBeUndefined();
   expect(mergeProfileData(p).career).toEqual(p.career);
+});
+
+it("judges the first drift lesson by controlled seconds and leaves later chapters score-based", () => {
+  const tokyo = EVENTS.find(event => event.id === "tokyo-drift-trial")!;
+  const yokohama = EVENTS.find(event => event.id === "yokohama-drift-trial")!;
+  expect(targets(tokyo)).toEqual([0.6, 1.5, 2.5]);
+  expect(goal(tokyo, 1)).toContain("0,6 с");
+  expect(settleEvent(defaultProfile(), tokyo, true, 1.49).earned).toBe(1);
+  expect(settleEvent(defaultProfile(), tokyo, true, 2.5).earned).toBe(3);
+  expect(targets(yokohama)).toEqual([80, 160, 320]);
 });
 
 it("preserves earlier unlocks once, while new free-play records cannot unlock districts", () => {

@@ -1,5 +1,5 @@
 import { MAP_IDS, type MapId, type Profile } from "./types";
-import { timeAttackCourse } from "./modes";
+import { careerTimeAttackCourse, TOKYO_DRIFT } from "./career-routes";
 
 const chapterTitles = [
   ["Первый заказ", "Неоновая дуга", "Внешнее кольцо"],
@@ -21,6 +21,9 @@ export const EVENTS = MAP_IDS.flatMap((map, chapter) =>
   })),
 );
 export type CareerEvent = (typeof EVENTS)[number];
+export function isTokyoCareerDrift(event: CareerEvent | undefined): boolean {
+  return event?.map === "tokyo" && event.mode === "drift-trial";
+}
 export type Stars = Record<string, number>;
 export const nextEvent = (stars: Stars) =>
   EVENTS.find((event) => !stars[event.id]);
@@ -38,10 +41,11 @@ export function mapOpen(map: MapId, profile: Profile) {
 export function targets(event: CareerEvent): number[] {
   if (event.mode === "delivery") return [0, 75 + event.chapter * 3, 96];
   if (event.mode === "drift-trial") {
+    if (isTokyoCareerDrift(event)) return TOKYO_DRIFT.starSeconds;
     const base = 45 + event.chapter * 35;
     return [base, base * 2, base * 4];
   }
-  const course = timeAttackCourse(event.map);
+  const course = careerTimeAttackCourse(event.map);
   return [
     course.timeLimit,
     Math.ceil(course.bronzeTime),
@@ -52,6 +56,7 @@ export function goal(event: CareerEvent, tier: number) {
   const value = targets(event)[tier - 1];
   if (event.mode === "delivery")
     return tier === 1 ? "Доставить заказ" : `Сохранить ${value}% груза`;
+  if (isTokyoCareerDrift(event)) return `Накопить ${String(value).replace(".", ",")} с чистого заноса`;
   return event.mode === "drift-trial"
     ? `Набрать ${value} очк. за 60 с`
     : tier === 1 ? "Финишировать до конца таймера" : `Пройти круг за ${value} с`;

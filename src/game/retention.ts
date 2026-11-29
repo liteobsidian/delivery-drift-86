@@ -3,6 +3,7 @@ import { sampleDeliveryDestination } from "./delivery-routing";
 import { cityLayoutFor } from "./map-layouts";
 import { driftMedal, medalRank, timeAttackCourse, timeAttackMedal } from "./modes";
 import { radioMedal } from "./radio-silence";
+import { TOKYO_CAREER_COURSE_KEY, TOKYO_CAREER_COURSE_NAME } from "./career-routes";
 import { MAP_IDS, type ActivityMode, type MapId } from "./types";
 
 const TIME_ATTACK_RECORD_KEY = "time-attack-course-v1";
@@ -52,15 +53,18 @@ export function recordDetails(key: string) {
   const mapId = MAP_IDS.find((id) => id === map);
   const car = CARS.find((item) => item.id === carId);
   if (!mapId || !car) return;
+  if (mapId === "tokyo" && kind === TOKYO_CAREER_COURSE_KEY) {
+    return { mapId, mode: "time-attack" as const, car, courseName: TOKYO_CAREER_COURSE_NAME };
+  }
   const mode: ActivityMode | undefined = kind === TIME_ATTACK_RECORD_KEY ? "time-attack"
     : kind === "drift-trial" || kind === "delivery" || kind === "radio-silence" ? kind : undefined;
   if (mode) return { mapId, mode, car };
 }
 
 export function saveRecord(
-  records: Record<string, number>, map: MapId, mode: ActivityMode, carId: string, score: number,
+  records: Record<string, number>, map: MapId, mode: ActivityMode, carId: string, score: number, courseRecordKey?: string,
 ): number {
-  const recordMode = mode === "time-attack" ? TIME_ATTACK_RECORD_KEY : mode;
+  const recordMode = mode === "time-attack" ? courseRecordKey ?? TIME_ATTACK_RECORD_KEY : mode;
   const key = `${map}:${recordMode}:${carId}`;
   records[key] = mode === "time-attack"
     ? Math.min(records[key] ?? Infinity, score)
@@ -73,7 +77,7 @@ export function careerMedalPoints(records: Readonly<Record<string, number>>): nu
   const best = new Map<string, number>();
   for (const [key, value] of Object.entries(records)) {
     const entry = recordDetails(key);
-    if (!entry || entry.mode === "delivery") continue;
+    if (!entry || entry.mode === "delivery" || entry.courseName) continue;
     const { mapId, mode } = entry;
     const group = `${mapId}:${mode}`;
     const medal = mode === "drift-trial" ? driftMedal(value)

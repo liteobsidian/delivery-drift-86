@@ -12,6 +12,8 @@ export interface TimeAttackCourse {
   start: CityPoint;
   heading: number;
   checkpoints: CityPoint[];
+  checkpointNames?: readonly string[];
+  recordKey?: string;
   length: number;
   goldTime: number;
   silverTime: number;

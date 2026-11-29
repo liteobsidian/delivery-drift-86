@@ -761,12 +761,64 @@ await page.locator('[data-a="career"]').click();
 await page.locator('[data-a="chapter-1"]').click();
 if (!(await page.locator('[data-a="launch"]').isDisabled())) fail("Unplayed chapter let the player skip its qualifier");
 await page.locator('[data-a="chapter-0"]').click();
+if (!(await page.locator(".career-route-hint").isVisible())) fail("The first career delivery is missing its route briefing");
 await page.locator('[data-a="launch"]').click();
+const firstOrderStart = await page.evaluate(() => ({ position: window.__gameProbe(), dest: window.__gameDebug.orderDest() }));
+if (firstOrderStart.position.x !== 0 || firstOrderStart.position.z !== -64 || firstOrderStart.dest.x !== 58 || firstOrderStart.dest.z !== -116) {
+  fail("The first career delivery did not launch on its authored route");
+}
 await waitForRaceStart(page);
-await page.evaluate(() => window.__gameDebug.finishDelivery());
+await page.evaluate(() => window.__gameDebug.teleport(58, -116));
 await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
 await page.locator('[data-a="career-next"]').click();
 if (await page.locator('[data-a="stage-2"]').getAttribute("aria-pressed") !== "true") fail("Career did not select the next event");
+await page.locator('[data-a="launch"]').click();
+const driftStart = await page.evaluate(() => ({ position: window.__gameProbe(), visible: window.__gameDebug.scene.getObjectByName("career-drift-markings")?.visible }));
+if (driftStart.position.x !== 44 || driftStart.position.z !== -16 || !driftStart.visible) fail("Neon Arc did not start at the marked drift approach");
+const driftTutorial = page.locator('dialog.tutorial[open] [data-a="tut-ok"]');
+if (await driftTutorial.isVisible()) await driftTutorial.click();
+await waitForRaceStart(page);
+const arcOnMinimap = await page.locator("#minimap").evaluate((map) => {
+  const pixels = map.getContext("2d").getImageData(0, 0, map.width, map.height).data;
+  for (let i = 0; i < pixels.length; i += 4) {
+    if (pixels[i] === 255 && pixels[i + 1] === 146 && pixels[i + 2] === 214) return true;
+  }
+  return false;
+});
+if (!arcOnMinimap) fail("Neon Arc was missing from the minimap");
+await page.screenshot({path: join(SHOTS, "career-neon-arc.png")});
+await page.keyboard.down("KeyW");
+try {
+  await page.waitForFunction(() => window.__gameDebug.speed() >= 11);
+  await page.keyboard.down("KeyD");
+  await page.keyboard.down("Space");
+  await page.waitForFunction(() => window.__gameDebug.modeState().careerDriftSeconds >= 0.6);
+} finally {
+  await page.keyboard.up("Space");
+  await page.keyboard.up("KeyD");
+  await page.keyboard.up("KeyW");
+}
+await page.evaluate(() => window.__gameDebug.setElapsedForTest(59.98));
+await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
+await page.locator('[data-a="career-next"]').click();
+await page.locator('[data-a="launch"]').click();
+const careerFinal = await page.evaluate(() => ({ course: window.__gameDebug.modeState().course, guide: window.__gameDebug.scene.getObjectByName("career-drift-markings")?.visible }));
+if (careerFinal.guide || careerFinal.course.recordKey !== "career-outer-ring-v1" || careerFinal.course.checkpointNames.length !== 5) {
+  fail("Tokyo's final did not switch to its authored gates or leaked the drift guide");
+}
+const finalTutorial = page.locator('dialog.tutorial[open] [data-a="tut-ok"]');
+if (await finalTutorial.isVisible()) await finalTutorial.click();
+await waitForRaceStart(page);
+await page.locator(".hud-order").filter({hasText: "Восточный поворот"}).waitFor();
+const freeLapRecord = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")).records["tokyo:time-attack-course-v1:ae86"]);
+for (const [index, gate] of careerFinal.course.checkpoints.entries()) {
+  await page.evaluate(({x,z}) => window.__gameDebug.teleport(x,z), gate);
+  await page.waitForFunction(expected => window.__gameDebug.modeState().checkpoint === expected, index + 1);
+}
+await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
+const careerSave = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
+if (!careerSave.career["tokyo-time-attack"] || !careerSave.records["tokyo:career-outer-ring-v1:ae86"] ||
+  careerSave.records["tokyo:time-attack-course-v1:ae86"] !== freeLapRecord) fail("Career final did not preserve independent lap records");
 await page.close();
 
 const mobileContext = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });

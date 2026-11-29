@@ -275,6 +275,7 @@
 .career-docket small {color:var(--signal-blue)}
 .career-docket strong {color:#d3b7ff;font-size:clamp(10px,1vw,14px);text-transform:uppercase}
 .career-brief h3 {font-size:clamp(26px,min(4vw,6.8vh),70px);line-height:.98;color:var(--paper)}
+.career-route-hint {margin:5px 0 7px;font-size:clamp(11px,1.15vw,16px);line-height:1.32;color:#c5ddef}
 .career-brief ul {list-style:none;padding:0;margin:0}
 .career-brief li {display:flex;align-items:baseline;gap:6px;padding:clamp(3px,1.1dvh,12px) 0;border-bottom:1px dashed #54577c;font-size:clamp(12px,1.25vw,19px);line-height:1.2}
 .career-brief li b {flex:0 0 3.15em;color:var(--signal-blue);font-size:.9em;letter-spacing:.025em}
