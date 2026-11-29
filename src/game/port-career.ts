@@ -29,7 +29,7 @@ export const PORT_DELIVERIES = [
     line: [{ x: 139.34, z: -26.17 }, TERMINAL_GATE, { x: 121, z: 27 }, { x: 105, z: 42 }, { x: 94, z: 42.88 },
       { x: 90, z: 44 }, { x: 87.5, z: 46.5 }, { x: 88, z: 49.5 }, LOADING_GATE, { x: 103, z: 60 }, PIER],
   },
-].map(route => ({ ...route, distance: routeDistance(route.line) }));
+].map(route => ({ ...route, start: PORT_DELIVERY_START, distance: routeDistance(route.line) }));
 
 const ring = cityLayoutFor("yokohama").roads.find(({ id }) => id === "port-roundabout")!;
 export const PORT_DRIFT = {

@@ -1,11 +1,11 @@
 import * as THREE from "three";
-import { NEVA_CONTRACT, NEVA_SECTORS } from "./neva-contract";
+import { NEVA_CONTRACT, NEVA_SECTORS, type CleanSector } from "./neva-contract";
 import { cityLayoutFor, type CityPoint } from "./map-layouts";
 
 const { start: NEVA_START, finish: NEVA_FINISH } = NEVA_CONTRACT;
 
 /** Bake both sectors into a single road decal mesh. */
-export function buildNevaMarkings() {
+export function buildNevaMarkings(sectors: readonly CleanSector[] = NEVA_SECTORS) {
   const positions: number[] = [];
   const stripe = (a: CityPoint, b: CityPoint, width: number) => {
     const length = Math.hypot(b.x - a.x, b.z - a.z);
@@ -17,7 +17,7 @@ export function buildNevaMarkings() {
       a.x - x, h, a.z - z, b.x - x, h, b.z - z, b.x + x, h, b.z + z,
     );
   };
-  for (const { entry, corner, exit } of NEVA_SECTORS) {
+  for (const { entry, corner, exit } of sectors) {
     for (const gate of [entry, exit]) {
       const w = gate.halfWidth;
       stripe({ x: gate.x + gate.dz * w, z: gate.z - gate.dx * w },

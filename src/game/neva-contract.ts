@@ -1,7 +1,7 @@
 import type { CityPoint } from "./map-layouts";
 
 interface Gate extends CityPoint { dx: number; dz: number; halfWidth: number }
-interface Sector { name: string; entry: Gate; corner: CityPoint; exit: Gate }
+export interface CleanSector { name: string; entry: Gate; corner: CityPoint; exit: Gate }
 
 export const NEVA_CONTRACT = {
   id: "neva-v1",
@@ -18,7 +18,7 @@ export const NEVA_CONTRACT = {
   maxScore: 1000,
 } as const;
 
-export const NEVA_SECTORS: readonly Sector[] = [
+export const NEVA_SECTORS: readonly CleanSector[] = [
   {
     name: "Дворцовый поворот",
     entry: { x: 16, z: 58, dx: -1, dz: 0, halfWidth: 5.2 },
@@ -35,12 +35,6 @@ export const NEVA_SECTORS: readonly Sector[] = [
 
 const MIN_DRIFT_SECONDS = 0.3;
 const MAX_SECTOR_SECONDS = 6;
-const sectorBounds = NEVA_SECTORS.map(({ entry, exit }) => ({
-  minX: Math.min(entry.x, exit.x) - 7,
-  maxX: Math.max(entry.x, exit.x) + 7,
-  minZ: Math.min(entry.z, exit.z) - 7,
-  maxZ: Math.max(entry.z, exit.z) + 7,
-}));
 
 function crosses(gate: Gate, fromX: number, fromZ: number, x: number, z: number): boolean {
   const start = (fromX - gate.x) * gate.dx + (fromZ - gate.z) * gate.dz;
@@ -61,27 +55,36 @@ interface SectorAttempt {
 }
 
 export class NevaRun {
-  private sectors: SectorAttempt[] = NEVA_SECTORS.map(() => ({
-    state: "waiting", time: 0, driftTime: 0, points: 0, pendingPoints: 0,
-  }));
+  private readonly attempts: SectorAttempt[];
+  private readonly bounds: { minX: number; maxX: number; minZ: number; maxZ: number }[];
   cleanSectors = 0;
   bestSector = -1;
 
-  /** Two fixed sectors with constant memory and no allocations per step. Returns a finished sector index. */
+  constructor(private readonly sectors: readonly CleanSector[] = NEVA_SECTORS) {
+    this.attempts = sectors.map(() => ({ state: "waiting", time: 0, driftTime: 0, points: 0, pendingPoints: 0 }));
+    this.bounds = sectors.map(({ entry, corner, exit }) => ({
+      minX: Math.min(entry.x, corner.x, exit.x) - 7,
+      maxX: Math.max(entry.x, corner.x, exit.x) + 7,
+      minZ: Math.min(entry.z, corner.z, exit.z) - 7,
+      maxZ: Math.max(entry.z, corner.z, exit.z) + 7,
+    }));
+  }
+
+  /** Returns a finished sector index, without allocating per step. */
   update(
     fromX: number, fromZ: number, x: number, z: number, dt: number,
     speed: number, slip: number, clean: boolean,
   ): number {
-    for (let i = 0; i < NEVA_SECTORS.length; i++) {
-      const attempt = this.sectors[i];
+    for (let i = 0; i < this.sectors.length; i++) {
+      const attempt = this.attempts[i];
       if (attempt.state === "done") continue;
-      const sector = NEVA_SECTORS[i];
+      const sector = this.sectors[i];
       if (attempt.state === "waiting") {
         if (!crosses(sector.entry, fromX, fromZ, x, z)) continue;
         attempt.state = "active";
       }
 
-      const bounds = sectorBounds[i];
+      const bounds = this.bounds[i];
       attempt.time += dt;
       if (!clean || attempt.time > MAX_SECTOR_SECONDS ||
         x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ) {
@@ -98,7 +101,7 @@ export class NevaRun {
         if (attempt.driftTime >= MIN_DRIFT_SECONDS) {
           attempt.points = Math.min(100, Math.round(attempt.pendingPoints));
           this.cleanSectors++;
-          if (this.bestSector < 0 || attempt.points > this.sectors[this.bestSector].points) this.bestSector = i;
+          if (this.bestSector < 0 || attempt.points > this.attempts[this.bestSector].points) this.bestSector = i;
         }
         return i;
       }
@@ -106,9 +109,9 @@ export class NevaRun {
     return -1;
   }
 
-  pointsAt(index: number): number { return this.sectors[index].points; }
+  pointsAt(index: number): number { return this.attempts[index].points; }
 
-  activeSector(): number { return this.sectors.findIndex(({ state }) => state === "active"); }
+  activeSector(): number { return this.attempts.findIndex(({ state }) => state === "active"); }
 }
 
 export function nevaResult(cargo: number, timeLeft: number, cleanSectors: number) {

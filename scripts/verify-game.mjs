@@ -907,6 +907,97 @@ await page.locator('[data-a="launch"]').click();
 const portFinal = await page.evaluate(() => window.__gameDebug.modeState().course);
 if (portFinal.recordKey !== "career-freight-loop-v1" || portFinal.checkpointNames.length !== 5) fail("Freight Loop did not load its own ordered gates");
 await page.locator(".hud-order").filter({hasText:"Южные склады"}).waitFor();
+await waitForRaceStart(page);
+for (const [index, gate] of portFinal.checkpoints.entries()) {
+  await page.evaluate(({x,z}) => window.__gameDebug.teleport(x,z), gate);
+  await page.waitForFunction(expected => window.__gameDebug.modeState().checkpoint === expected, index + 1);
+}
+await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
+await page.locator('[data-a="career-next"]').click();
+await page.locator('[data-a="chapter-2"]').click();
+await page.locator('[data-a="launch"]').click();
+const bridgeStart = await page.evaluate(() => ({
+  position: window.__gameProbe(), target: window.__gameDebug.orderDest(),
+  visible: window.__gameDebug.scene.getObjectByName("career-west-bridge-markings")?.visible,
+}));
+if (bridgeStart.position.x !== -64 || bridgeStart.position.z !== 58 ||
+    bridgeStart.target.x !== -116 || bridgeStart.target.z !== 121 || !bridgeStart.visible) {
+  fail("Petersburg did not start on the marked west bridge route");
+}
+await waitForRaceStart(page);
+await page.evaluate(() => window.__gameDebug.teleport(-116, 121));
+await page.waitForFunction(() => {
+  const target = window.__gameDebug.orderDest();
+  return target?.x === 44 && target.z === 145;
+});
+const prematureBridgePay = await page.evaluate(() => {
+  const debug = window.__gameDebug;
+  const before = debug.profile().money;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    for (let step = 0; step < 30; step++) {
+      debug.driveCareerSectorStepForTest(-116, 135 + step / 3, -116, 135 + (step + 1) / 3, 12, 7, true);
+    }
+    for (let step = 0; step < 30; step++) {
+      debug.driveCareerSectorStepForTest(-116 + step / 2, 145, -116 + (step + 1) / 2, 145, 12, 7, true);
+    }
+  }
+  return debug.profile().money !== before;
+});
+if (prematureBridgePay) fail("The west bridge paid its bonus before the delivery finished");
+await page.locator(".hud-drift").filter({hasText:"Чистый сектор · +₽160 к доставке"}).waitFor();
+await page.evaluate(() => window.__gameDebug.teleport(44, 145));
+await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
+await page.locator(".finish-reward").filter({hasText:"Чистый съезд с моста"}).getByText("₽160", {exact:true}).waitFor();
+
+const laterChapters = [
+  { map: "spb", driftStart: [38, -16], final: "career-embankment-loop-v1" },
+  { map: "kazan", driftStart: [37, -16], final: "career-kremlin-ring-v1", stops: [[-50, 62.125], [73, 57]] },
+  { map: "sochi", driftStart: [8.64, 129.48], final: "career-black-sea-loop-v1", stops: [[16, -151], [-90, -121.931]] },
+];
+for (const chapter of laterChapters) {
+  if (chapter.stops) {
+    await page.locator('[data-a="career-next"]').click();
+    await page.locator('[data-a="launch"]').click();
+    await waitForRaceStart(page);
+    for (const [x, z] of chapter.stops) {
+      await page.waitForFunction(([x,z]) => {
+        const target = window.__gameDebug.orderDest();
+        return target?.x === x && target.z === z;
+      }, [x,z]);
+      await page.evaluate(([x,z]) => window.__gameDebug.teleport(x,z), [x,z]);
+    }
+    await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
+  }
+  await page.locator('[data-a="career-next"]').click();
+  await page.locator('[data-a="launch"]').click();
+  const drift = await page.evaluate(() => ({
+    position: window.__gameProbe(), map: window.__gameDebug.mapId(),
+    visible: window.__gameDebug.scene.getObjectByName("career-drift-markings")?.visible,
+  }));
+  if (drift.map !== chapter.map || !drift.visible || Math.hypot(drift.position.x - chapter.driftStart[0], drift.position.z - chapter.driftStart[1]) > 0.01) {
+    fail(`The marked drift stage in ${chapter.map} did not start on its own route`);
+  }
+  await waitForRaceStart(page);
+  await page.evaluate(() => {
+    window.__gameDebug.seedDriftChainForTest(200, 0);
+    window.__gameDebug.setElapsedForTest(59.98);
+  });
+  await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
+  await page.locator('[data-a="career-next"]').click();
+  await page.locator('[data-a="launch"]').click();
+  const final = await page.evaluate(() => window.__gameDebug.modeState().course);
+  if (final.recordKey !== chapter.final || final.checkpointNames?.length !== 5) fail(`Career gates were not loaded in ${chapter.map}`);
+  await waitForRaceStart(page);
+  for (const [index, gate] of final.checkpoints.entries()) {
+    await page.evaluate(({x,z}) => window.__gameDebug.teleport(x,z), gate);
+    await page.waitForFunction(expected => window.__gameDebug.modeState().checkpoint === expected, index + 1);
+  }
+  await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
+}
+const completedCareer = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
+if (Object.keys(completedCareer.career).length !== 15 || !completedCareer.records["sochi:career-black-sea-loop-v1:ae86"]) {
+  fail("The coast final did not persist completion of all career stages");
+}
 await page.close();
 
 const mobileContext = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });

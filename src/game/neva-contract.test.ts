@@ -3,9 +3,10 @@ import { cityLayoutFor, isOnLayoutRoad } from "./map-layouts";
 import type { CityPoint } from "./map-layouts";
 import { NEVA_CONTRACT, NEVA_SECTORS, NevaRun, nevaChallengeLink, nevaChallengeTarget, nevaResult } from "./neva-contract";
 import { mergeProfileData } from "./storage";
+import { PETERBURG_DELIVERY } from "./peterburg-career";
 
-function passSector(run: NevaRun, index: number, slip: number, hitAt = -1) {
-  const { entry, corner, exit } = NEVA_SECTORS[index];
+function passSector(run: NevaRun, index: number, slip: number, hitAt = -1, sector = NEVA_SECTORS[index]) {
+  const { entry, corner, exit } = sector;
   let p = { x: entry.x - entry.dx, z: entry.z - entry.dz };
   const targets: CityPoint[] = [corner, { x: exit.x + exit.dx, z: exit.z + exit.dz }];
   let step = 0;
@@ -35,6 +36,19 @@ describe("Neva contract", () => {
     expect(run.cleanSectors).toBe(2);
     expect(run.bestSector).toBe(1);
     expect(run.pointsAt(1)).toBeGreaterThan(run.pointsAt(0));
+  });
+
+  it("isolates the career west-bridge turn and never counts it twice", () => {
+    const sector = PETERBURG_DELIVERY.sector;
+    const run = new NevaRun([sector]);
+    passSector(run, 0, 8);
+    expect(run.cleanSectors).toBe(0);
+    passSector(run, 0, 7, -1, sector);
+    passSector(run, 0, 8, -1, sector);
+    expect(run.cleanSectors).toBe(1);
+    const hit = new NevaRun([sector]);
+    passSector(hit, 0, 8, 18, sector);
+    expect(hit.cleanSectors).toBe(0);
   });
 
   it("allows a safe delivery and rejects a turn spoiled by contact", () => {
