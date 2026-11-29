@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { careerMedalPoints, completeWeeklyRoute, mapAccessFor, saveRecord, weeklyRoutes } from "./retention";
-import { ProfileStore, PROFILE_KEY } from "./storage";
+import { careerMedalPoints, completeWeeklyRoute, mapAccessFor, saveRecord, saveTimeAttackResult, timeAttackRecordKey, weeklyRoutes } from "./retention";
+import { defaultProfile, mergeProfileData, ProfileStore, PROFILE_KEY } from "./storage";
 import { timeAttackCourse } from "./modes";
+import { careerTimeAttackCourse } from "./career-routes";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -72,6 +73,24 @@ describe("map-specific weekly routes", () => {
 });
 
 describe("career persistence", () => {
+  it("keeps gate references with the fastest run for the same route and car", () => {
+    const profile = defaultProfile();
+    const free = timeAttackCourse("tokyo");
+    const career = careerTimeAttackCourse("tokyo");
+    const stored = [10, 20, 30, 40, 50];
+    saveTimeAttackResult(profile, free, "ae86", 50, stored);
+    saveTimeAttackResult(profile, free, "ae86", 55, [11, 22, 33, 44, 55]);
+    saveTimeAttackResult(profile, career, "ae86", 45, [9, 18, 27, 36, 45]);
+    const freeKey = timeAttackRecordKey(free, "ae86");
+    const careerKey = timeAttackRecordKey(career, "ae86");
+    expect(mergeProfileData(profile).lapSplits).toEqual({ [freeKey]: stored, [careerKey]: [9, 18, 27, 36, 45] });
+    saveTimeAttackResult(profile, free, "ae86", 40, [8, 16, 24, 32, 40]);
+    expect(profile.lapSplits[freeKey]).toEqual([8, 16, 24, 32, 40]);
+    profile.lapSplits[freeKey] = [9, 18, 27, 36, 45];
+    expect(mergeProfileData(profile).lapSplits).toEqual({ [careerKey]: [9, 18, 27, 36, 45] });
+    expect(mergeProfileData({ records: profile.records }).records).toEqual(profile.records);
+  });
+
   it("saves an original backup and repairs invalid fields without losing the garage", () => {
     const storage = memoryStorage();
     vi.stubGlobal("localStorage", storage);

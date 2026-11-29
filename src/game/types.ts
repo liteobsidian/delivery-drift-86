@@ -65,6 +65,7 @@ export interface Profile {
   unlockedAch: string[];
   seenTutorials: Partial<Record<ActivityMode, true>>;
   records: Record<string, number>;
+  lapSplits: Record<string, number[]>;
   weeklyCompletions: Record<string, string[]>;
   weeklyEventWeek: string | null;
   neva: { bestScore: number; mastered: boolean; seenHelp: boolean };

@@ -470,6 +470,10 @@ for (const [mode, label] of [["drift-trial", "DRIFT TRIAL"], ["time-attack", "TI
   if (after.totalEarn < (before.totalEarn ?? 0) + expectedReward) fail(`${label} reward was not added to career earnings`);
   if (mode === "drift-trial" && !after.unlockedAch.includes("drifter-silver")) fail("Drift Trial silver achievement was not awarded");
   if (mode === "time-attack" && !after.unlockedAch.includes("time-attack-gold")) fail("Time Attack gold achievement was not awarded");
+  const freeLapKey = "tokyo:time-attack-course-v1:ae86";
+  if (mode === "time-attack" && (after.lapSplits[freeLapKey]?.length !== 5 || after.lapSplits[freeLapKey].at(-1) !== after.records[freeLapKey])) {
+    fail("Time Attack did not attach each gate to the matching personal best");
+  }
   await page.screenshot({ path: join(SHOTS, `mode-${mode}-result.png`) });
   const hasRecord = await page.evaluate((mode) => Object.keys((JSON.parse(localStorage.getItem("delivery-drift-86-save-v2") ?? "{}").records ?? {})).some((key) => key.includes(mode === "time-attack" ? ":time-attack-course-v1:" : `:${mode}:`)), mode);
   if (!hasRecord) fail(`${label} personal record was not saved`);
@@ -484,6 +488,15 @@ for (const [mode, label] of [["drift-trial", "DRIFT TRIAL"], ["time-attack", "TI
   if (await page.evaluate(() => window.__gameDebug?.mode?.()) !== mode) fail(`${label} paused retry did not restart the same mode`);
   if (!(await raceCountdown.isVisible())) fail(`${label} paused retry did not start a countdown`);
   if (mode === "time-attack" && (await page.evaluate(() => window.__gameDebug.modeState().checkpoint)) !== 0) fail("Time Attack retry did not reset its checkpoint sequence");
+  if (mode === "time-attack") {
+    await waitForRaceStart(page);
+    if (await page.locator(".hud-lap-split").isVisible()) fail("A lap retry retained the previous checkpoint delta");
+    await page.evaluate(({ elapsed, gate }) => {
+      window.__gameDebug.setElapsedForTest(elapsed);
+      window.__gameDebug.teleport(gate.x, gate.z);
+    }, { elapsed: after.lapSplits[freeLapKey][0] + 2, gate: modeState.course.checkpoints[0] });
+    await page.locator('.hud-lap-split[data-pace="behind"]').filter({hasText: /К рекорду · \+2,/}).waitFor();
+  }
   await page.evaluate(() => window.__gameDebug?.exitMode?.());
 }
 await page.locator('[data-a="cars"]').click();
@@ -819,6 +832,30 @@ await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
 const careerSave = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
 if (!careerSave.career["tokyo-time-attack"] || !careerSave.records["tokyo:career-outer-ring-v1:ae86"] ||
   careerSave.records["tokyo:time-attack-course-v1:ae86"] !== freeLapRecord) fail("Career final did not preserve independent lap records");
+const profileBeforePractice = await page.evaluate(() => localStorage.getItem("delivery-drift-86-save-v2"));
+await page.locator('[data-a="menu"]').click();
+await page.locator('[data-a="play"]').click();
+await page.locator('[data-a="drift-practice"]').click();
+const practiceStart = await page.evaluate(() => ({...window.__gameProbe(), ...window.__gameDebug.practice()}));
+if (practiceStart.x !== 44 || practiceStart.z !== -16 || practiceStart.phase !== "approach" || practiceStart.car !== "ae86") fail("The practice attempt did not use the fixed stock AE86 start");
+if (await page.locator(".hud-nitro").isVisible()) fail("Practice still shows a disabled nitro instrument");
+await page.locator('dialog.tutorial[open] [data-a="tut-ok"]').click();
+await waitForRaceStart(page);
+await page.keyboard.down("KeyW");
+try {
+  await page.waitForFunction(() => window.__gameDebug.practice()?.phase === "hold");
+} finally {
+  await page.keyboard.up("KeyW");
+}
+await page.locator(".hud-combo-status").filter({hasText: /Удержание/}).waitFor();
+await page.evaluate(() => window.__gameDebug.setElapsedForTest(19.98));
+await page.getByText("ЕЩЁ ПОПЫТКА", {exact:true}).waitFor();
+await page.getByRole("button", {name:"Повторить тренировку"}).click();
+const practiceRetry = await page.evaluate(() => ({...window.__gameProbe(), ...window.__gameDebug.practice()}));
+if (JSON.stringify(practiceStart) !== JSON.stringify(practiceRetry)) fail("A practice retry did not reset the same position and phase");
+await page.keyboard.press("Escape");
+await page.locator('[data-a="quit"]').click();
+if (await page.evaluate(() => localStorage.getItem("delivery-drift-86-save-v2")) !== profileBeforePractice) fail("Practice modified the saved profile");
 await page.close();
 
 const mobileContext = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });

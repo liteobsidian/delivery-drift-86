@@ -1,10 +1,11 @@
 import { CARS, WORLD_MAPS } from "./config";
 import { sampleDeliveryDestination } from "./delivery-routing";
 import { cityLayoutFor } from "./map-layouts";
-import { driftMedal, medalRank, timeAttackCourse, timeAttackMedal } from "./modes";
+import { driftMedal, medalRank, timeAttackCourse, timeAttackMedal, type TimeAttackCourse } from "./modes";
 import { radioMedal } from "./radio-silence";
 import { TOKYO_CAREER_COURSE_KEY, TOKYO_CAREER_COURSE_NAME } from "./career-routes";
-import { MAP_IDS, type ActivityMode, type MapId } from "./types";
+import { sanitizeLapSplits } from "./lap-splits";
+import { MAP_IDS, type ActivityMode, type MapId, type Profile } from "./types";
 
 const TIME_ATTACK_RECORD_KEY = "time-attack-course-v1";
 export interface WeeklyRoute {
@@ -70,6 +71,26 @@ export function saveRecord(
     ? Math.min(records[key] ?? Infinity, score)
     : Math.max(records[key] ?? 0, score);
   return records[key];
+}
+
+export function timeAttackRecordKey(course: TimeAttackCourse, carId: string): string {
+  return `${course.mapId}:${course.recordKey ?? TIME_ATTACK_RECORD_KEY}:${carId}`;
+}
+
+export function saveTimeAttackResult(
+  profile: Pick<Profile, "records" | "lapSplits">, course: TimeAttackCourse, carId: string, elapsed: number, splits: readonly number[],
+): number {
+  const key = timeAttackRecordKey(course, carId);
+  const previous = profile.records[key] ?? Infinity;
+  if (elapsed < previous) {
+    profile.records[key] = elapsed;
+    delete profile.lapSplits[key];
+  }
+  if (profile.records[key] === elapsed && !profile.lapSplits[key]) {
+    const valid = sanitizeLapSplits(splits, elapsed, course.checkpoints.length);
+    if (valid) profile.lapSplits[key] = valid;
+  }
+  return profile.records[key];
 }
 
 /** Only the best medal in each city and mode counts, across all cars. */

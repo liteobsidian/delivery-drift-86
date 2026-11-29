@@ -22,11 +22,13 @@ import {
 import { ACTIVITY_MODES, type ActivityMode, type CarSpec, type GameScreen, type HeroModelKey, type MapId, type Order, type UpgradeLevels } from "./types";
 import { PROFILE_KEY, ProfileStore, type SaveStatus } from "./storage";
 import { AudioSystem } from "./audio";
-import { Input } from "./input";
+import { Input, type InputState } from "./input";
 import { driftLinkTime, driftTip, isControlledDrift } from "./drift-pay";
 import { EVENTS, nextEvent, canRace, isTokyoCareerDrift, mapOpen, settleEvent, goal, type CareerEvent } from "./career";
 import { careerTimeAttackCourse, TOKYO_DELIVERY, TOKYO_DRIFT, TOKYO_FINAL_HINT, TOKYO_FINAL_TRAFFIC_SEED } from "./career-routes";
 import { buildCareerDriftMarkings } from "./career-visuals";
+import { DriftPractice, PRACTICE_LIMIT, PRACTICE_MIN_SECONDS } from "./drift-practice";
+import { formatLapSplitDelta, lapSplitDelta } from "./lap-splits";
 import { Roadside } from "./roadside";
 import { World } from "./world";
 import { CITY_STYLE } from "./city-style";
@@ -44,7 +46,7 @@ import { canUnlockCar, driftMedal, driftMultiplierForSeconds, finalDriftScore, m
 import { RADIO_CACHE_RADIUS, RADIO_GATE_RADIUS, RADIO_TIME, RADIO_TITLE, RADIO_TRAFFIC_SEED, RADIO_WAVES, RadioRun, radioCourse, radioMedal, radioScore } from "./radio-silence";
 import { createShowroom } from "./showroom";
 import {
-  completeWeeklyRoute, recordDetails, saveRecord,
+  completeWeeklyRoute, recordDetails, saveRecord, saveTimeAttackResult, timeAttackRecordKey,
   utcWeekKey, weeklyRouteIds, weeklyRoutes, type WeeklyRoute,
 } from "./retention";
 
@@ -52,6 +54,8 @@ const VERIFICATION = import.meta.env.DEV || import.meta.env.MODE === "verificati
 const COUNTDOWN_BEAT_MS = 1000;
 const DRIFT_BANK_DELAY = 0.7;
 const DRIFT_NOTICE_SECONDS = 1.5;
+const PRACTICE_TITLE = "Тренировка дрифта";
+const PRACTICE_PHASES = { approach: "Вход · разгон до линии", hold: "Удержание · держи занос", exit: "Выход · выпрями машину" };
 const WORLD_CACHE_LIMIT = 2;
 const NEVA_CAR = CARS.find(({ id }) => id === NEVA_CONTRACT.carId)!;
 const STOCK_UPGRADES: UpgradeLevels = { engine: 0, tires: 0, turbo: 0, suspension: 0 };
@@ -127,6 +131,9 @@ export class Game {
   private readonly careerCar: Car;
   private nevaCar: Car | null = null;
   private radioCar: Car | null = null;
+  private practiceCar: Car | null = null;
+  private practiceRun: DriftPractice | null = null;
+  private practiceSeenHelp = false;
   private radioRun: RadioRun | null = null;
   private radioCache: THREE.Group | null = null;
   private nevaMarkings: ReturnType<typeof buildNevaMarkings> | null = null;
@@ -188,6 +195,9 @@ export class Game {
   private driftNotice: { points: number; lost: boolean; left: number } | null = null;
   private timeAttackCourse: TimeAttackCourse | null = null;
   private timeAttackCheckpointIndex = 0;
+  private lapSplits: number[] = [];
+  private lapReference?: readonly number[];
+  private lapDelta?: number;
   private debris: THREE.Mesh[] = [];
   private shake = 0;
   private wreckTimer = -1; // >=0 while the burning wreck is counting down to order fail
@@ -228,6 +238,7 @@ export class Game {
   private hNavigation!: HTMLElement;
   private hArrow!: HTMLElement;
   private hTargetDistance!: HTMLElement;
+  private hLapSplit!: HTMLElement;
   private hCombo!: HTMLElement;
   private hComboTotal!: HTMLElement;
   private hComboMultiplier!: HTMLElement;
@@ -293,6 +304,7 @@ export class Game {
       else if (this.screen === "neva-contract") this.startNevaContract();
       else if (this.screen === "result") {
         if (this.activeEvent) this.continueCareer();
+        else if (this.practiceRun) this.startPractice();
         else if (this.nevaRun) this.startNevaContract();
         else if (this.lastResult.mode) this.startMode(this.lastResult.mode);
         else this.gotoOrders();
@@ -324,6 +336,7 @@ export class Game {
           return { x: pos.x, z: pos.z };
         },
         mode: () => this.mode,
+        practice: () => this.practiceRun && ({ phase: this.practiceRun.phase, seconds: this.practiceRun.driftSeconds, car: this.car.spec.id }),
         modeState: () => ({
           score: this.driftScore,
           driftMultiplier: this.driftMultiplier,
@@ -598,6 +611,7 @@ export class Game {
       if (this.nevaRun) this.exitNevaContract();
       else if (this.screen === "neva-contract" && s !== "neva-contract") this.clearNevaTarget();
       if (this.radioRun) this.exitRadioRun();
+      if (this.practiceRun) this.exitPractice();
     }
     if (s === "cars" && this.screen !== "cars") {
       this.garageReturn = this.screen === "garage" ? "garage" : "title";
@@ -606,7 +620,7 @@ export class Game {
     if (this.screen === "playing" && s !== "playing") this.creditDrift();
     if (!["playing", "paused", "settings", "result"].includes(s)) this.activeEvent = undefined;
     if (this.careerDriftMarkings) {
-      this.careerDriftMarkings.visible = s === "playing" && isTokyoCareerDrift(this.activeEvent);
+      this.careerDriftMarkings.visible = s === "playing" && (isTokyoCareerDrift(this.activeEvent) || !!this.practiceRun);
     }
     this.screen = s;
     if (s === "play" || s === "playing") this.prepareWorldModels();
@@ -748,6 +762,7 @@ export class Game {
       { action: "neva", title: NEVA_CONTRACT.title, detail: "Петербург · два поворота с премией за занос", art: "spb" },
       { action: "activity:delivery", title: "Доставка", detail: "Бесконечные заказы · деньги на гараж", art: "tokyo" },
       { action: "activity:drift-trial", title: "Drift Trial", detail: "60 секунд · комбо ×5 · Silvia за серебро", art: "yokohama" },
+      { action: "drift-practice", title: PRACTICE_TITLE, detail: "Токио · одна дуга на стоковой AE86", art: "tokyo" },
       { action: "activity:time-attack", title: "Time Attack", detail: "Круг на время · Evo за золото", art: "sochi" },
       { action: "activity:radio-silence", title: RADIO_TITLE, detail: "2 минуты · три погони за пакетами данных", art: "kazan" },
     ] as const;
@@ -766,7 +781,7 @@ export class Game {
             <img src="${MAP_PREVIEWS[mode.art]}" alt=""><span><b>${mode.title}</b><small>${mode.detail}</small></span><i aria-hidden="true">›</i>
           </button>`).join("")}</div>
       </div></section>`;
-    this.bindScreen({ career: () => this.openCareer(), back: () => this.showScreen("title"), neva: () => this.showScreen("neva-contract") });
+    this.bindScreen({ career: () => this.openCareer(), back: () => this.showScreen("title"), neva: () => this.showScreen("neva-contract"), "drift-practice": () => this.startPractice() });
   }
 
   private renderNevaContract(): void {
@@ -1104,7 +1119,7 @@ export class Game {
         <header style="--pause-art:url('${MAP_PREVIEWS[this.world.mapId]}')">
           <span>${WORLD_MAPS.find(map => map.id === this.world.mapId)?.name}</span>
           <h2 id="pause-heading">Пауза</h2>
-          <strong>${this.nevaRun ? NEVA_CONTRACT.title : MODE_NAMES[this.mode]}</strong>
+          <strong>${this.practiceRun ? PRACTICE_TITLE : this.nevaRun ? NEVA_CONTRACT.title : MODE_NAMES[this.mode]}</strong>
         </header>
         <div class="pit-actions">
           <nav aria-label="Действия в заезде">
@@ -1121,6 +1136,7 @@ export class Game {
       resume: () => this.togglePause(),
       retry: () => {
         if (this.activeEvent) this.startCareer(this.activeEvent);
+        else if (this.practiceRun) this.startPractice();
         else if (this.nevaRun) this.startNevaContract();
         else if (this.mode === "delivery" && this.order) this.startOrder(this.order);
         else if (this.mode !== "delivery") this.startMode(this.mode);
@@ -1287,7 +1303,7 @@ export class Game {
     const primaryAction = event ? "career-next" : r.mode || this.nevaRun ? "replay" : "more";
     const primaryLabel = event
       ? r.ok ? event.number === EVENTS.length ? "К итогам карьеры" : "К этапам" : "Повторить этап"
-      : primaryAction === "replay" ? "Повторить заезд" : "Ещё заказ";
+      : this.practiceRun ? "Повторить тренировку" : primaryAction === "replay" ? "Повторить заезд" : "Ещё заказ";
     const detailRows = r.lines.map(line => {
       const divider = line.indexOf(": ");
       if (divider < 0 || line.includes("<")) return `<li>${line}</li>`;
@@ -1329,7 +1345,8 @@ export class Game {
       "career-next": () => this.continueCareer(),
       more: () => this.gotoOrders(),
       replay: () => {
-        if (this.nevaRun) this.startNevaContract();
+        if (this.practiceRun) this.startPractice();
+        else if (this.nevaRun) this.startNevaContract();
         else if (r.mode) this.startMode(r.mode);
       },
       "share-neva": () => { if (r.nevaScore !== undefined) void this.shareNeva(r.nevaScore); },
@@ -1495,6 +1512,7 @@ export class Game {
       if (this.careerCar.spec.glb === key) this.careerCar.setHeroModel(model);
       if (this.nevaCar?.spec.glb === key) this.nevaCar.setHeroModel(model);
       if (this.radioCar?.spec.glb === key) this.radioCar.setHeroModel(model);
+      if (this.practiceCar?.spec.glb === key) this.practiceCar.setHeroModel(model);
     }, () => {
       if (!this.disposed) this.heroModels.set(key, "failed");
     }).then(() => {
@@ -1614,6 +1632,40 @@ export class Game {
       id: this.orderId++, title: `Time Attack · ${course.name}`, dest: course.checkpoints[0],
       reward: 0, timeLimit: course.timeLimit, fragility: 0, distance: course.length,
     }, mode);
+  }
+
+  private startPractice(): void {
+    if (!this.practiceCar) {
+      const stock = CARS.find(({ id }) => id === "ae86")!;
+      this.practiceCar = new Car(stock);
+      this.configureCar(this.practiceCar);
+      const hero = this.heroFor(stock);
+      if (hero) this.practiceCar.setHeroModel(hero);
+      else this.requestHero(stock.glb);
+      this.careerCar.group.removeFromParent();
+      this.car = this.practiceCar;
+      this.scene.add(this.car.group);
+      this.useWorld("tokyo");
+    }
+    this.practiceRun = new DriftPractice(TOKYO_DRIFT.line);
+    this.startOrder({ id: this.orderId++, title: PRACTICE_TITLE, dest: TOKYO_DRIFT.line.at(-1)!,
+      reward: 0, timeLimit: PRACTICE_LIMIT, fragility: 0, distance: 0 }, "drift-trial");
+    this.traffic.group.visible = false;
+    this.roadside.group.visible = false;
+  }
+
+  private exitPractice(): void {
+    this.practiceRun = null;
+    this.order = null;
+    this.practiceCar?.group.removeFromParent();
+    this.practiceCar?.dispose();
+    this.practiceCar = null;
+    this.car = this.careerCar;
+    this.scene.add(this.car.group);
+    this.traffic.group.visible = true;
+    this.roadside.group.visible = true;
+    delete this.hudEl.dataset.practice;
+    this.useWorld(this.profile.mapId);
   }
 
   private startRadioRun(): void {
@@ -1746,12 +1798,20 @@ export class Game {
   private startOrder(o: Order, mode: ActivityMode = "delivery"): void {
     this.mode = mode;
     this.hudEl.dataset.mode = mode;
+    this.hudEl.dataset.practice = String(!!this.practiceRun);
     this.order = o;
     if (mode !== "time-attack") this.timeAttackCourse = null;
     this.timeAttackCheckpointIndex = 0;
+    this.lapSplits = [];
+    this.lapDelta = undefined;
+    this.lapReference = this.timeAttackCourse
+      ? this.profile.lapSplits[timeAttackRecordKey(this.timeAttackCourse, this.profile.carId)] : undefined;
     this.orders = this.orders.filter((x) => x.id !== o.id);
     const tokyoCareer = this.activeEvent?.map === "tokyo";
-    if (this.nevaRun) {
+    if (this.practiceRun) {
+      const { x, z, heading } = TOKYO_DRIFT.start;
+      this.car.resetPose(x, z, heading);
+    } else if (this.nevaRun) {
       this.car.resetPose(NEVA_START.x, NEVA_START.z, NEVA_START.heading);
     } else if (this.radioRun) {
       const { x, z, dx, dz } = this.radioRun.course.start;
@@ -1778,7 +1838,7 @@ export class Game {
         light.phaseId = 0;
       }
       this.world.update(0);
-    } else if (tokyoCareer && mode === "drift-trial") {
+    } else if (this.practiceRun || (tokyoCareer && mode === "drift-trial")) {
       trafficSeed = TOKYO_DRIFT.trafficSeed;
       if (!this.careerDriftMarkings) {
         this.careerDriftMarkings = buildCareerDriftMarkings(TOKYO_DRIFT.line);
@@ -1832,7 +1892,8 @@ export class Game {
     this.countdownLeft = 3 * COUNTDOWN_BEAT_MS;
     this.showScreen("playing");
     this.updateHud();
-    if (!(this.nevaRun ? this.profile.neva.seenHelp : this.profile.seenTutorials[mode])) this.showTutorial();
+    const seenHelp = this.practiceRun ? this.practiceSeenHelp : this.nevaRun ? this.profile.neva.seenHelp : this.profile.seenTutorials[mode];
+    if (!seenHelp) this.showTutorial();
     else this.audio.startMusic();
   }
 
@@ -1899,6 +1960,9 @@ export class Game {
     routeData.append(this.hTargetDistance, el("small", "hud-route-caption", "по прямой"));
     this.hNavigation.appendChild(routeData);
     heading.appendChild(this.hNavigation);
+    this.hLapSplit = el("div", "hud-lap-split");
+    this.hLapSplit.hidden = true;
+    heading.appendChild(this.hLapSplit);
     this.hCombo = el("div", "hud-combo");
     this.hCombo.hidden = true;
     this.hCombo.setAttribute("role", "group");
@@ -1960,9 +2024,12 @@ export class Game {
     this.tutorialEl.addEventListener("click", (event) => {
       if (!(event.target as HTMLElement).closest("[data-a='tut-ok']")) return;
       this.audio.uiClick();
-      if (this.nevaRun) this.profile.neva.seenHelp = true;
-      else this.profile.seenTutorials[this.mode] = true;
-      this.persistProfile();
+      if (this.practiceRun) this.practiceSeenHelp = true;
+      else {
+        if (this.nevaRun) this.profile.neva.seenHelp = true;
+        else this.profile.seenTutorials[this.mode] = true;
+        this.persistProfile();
+      }
       this.tutorialEl.close();
       this.updateCountdown();
       if (this.screen === "playing" && this.saveStatus !== "conflict") {
@@ -1981,10 +2048,14 @@ export class Game {
   }
 
   private setTutorialContent(mode: ActivityMode): void {
-    const controls = this.input.isTouch
+    const controls = this.practiceRun ? (this.input.isTouch ? "Джойстик управляет газом и рулём. Справа тормоз и ручник."
+      : "WASD или стрелки для вождения. Пробел включает ручник, Esc ставит игру на паузу.") : this.input.isTouch
       ? "Газ, задний ход и руль на джойстике. Справа тормоз, ручник и нитро."
       : "WASD или стрелки для вождения. Пробел включает ручник, Shift включает нитро, Esc ставит игру на паузу.";
-    const activity = this.nevaRun
+    const activity = this.practiceRun ? [
+      ["Дуга", TOKYO_DRIFT.hint],
+      ["Цель", `Накопи ${String(PRACTICE_MIN_SECONDS).replace(".", ",")} с заноса между линиями и выезжай вперёд без касаний. Попытка длится ${PRACTICE_LIMIT} с.`],
+    ] : this.nevaRun
       ? [
           ["Повороты", "Начни занос между золотыми линиями и выезжай через вторую. Удар или выезд с дороги лишает премии за этот поворот."],
           ["Доставка", `Довези груз за ${NEVA_CONTRACT.timeLimit} с. Целый груз, запас времени и чистые повороты дают очки.`],
@@ -2014,7 +2085,7 @@ export class Game {
       ...activity,
     ];
     this.tutorialEl.innerHTML = `<div class="tutorial-box pit-guide">
-      <header><span>${this.nevaRun ? NEVA_CONTRACT.title : MODE_NAMES[mode]}</span><h3 id="tutorial-title">Как играть</h3></header>
+      <header><span>${this.practiceRun ? PRACTICE_TITLE : this.nevaRun ? NEVA_CONTRACT.title : MODE_NAMES[mode]}</span><h3 id="tutorial-title">Как играть</h3></header>
       <div class="pit-guide-scroll" tabindex="0" aria-label="Управление и цели заезда">
         ${hints.map(([title, hint]) => `<section class="pit-hint"><h4>${title}</h4><p>${hint}</p></section>`).join("")}
       </div>
@@ -2105,7 +2176,7 @@ export class Game {
     const scale = S / Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
     const u = (x: number) => S / 2 + (x - (bounds.minX + bounds.maxX) / 2) * scale;
     const v = (z: number) => S / 2 + (z - (bounds.minZ + bounds.maxZ) / 2) * scale;
-    if (isTokyoCareerDrift(this.activeEvent)) {
+    if (this.practiceRun || isTokyoCareerDrift(this.activeEvent)) {
       g.beginPath();
       TOKYO_DRIFT.line.forEach((point, i) => i === 0 ? g.moveTo(u(point.x), v(point.z)) : g.lineTo(u(point.x), v(point.z)));
       g.strokeStyle = "#ff92d6";
@@ -2204,6 +2275,10 @@ export class Game {
     this.world.update(dt);
     this.driftCrashThisStep = false;
     const inp = this.input.update();
+    if (this.practiceRun) {
+      this.stepPractice(this.practiceRun, inp, dt);
+      return;
+    }
     inp.nitro = inp.nitro && inp.throttle > 0 && this.nitroFuel > 0;
     if (inp.nitro) this.nitroFuel = Math.max(0, this.nitroFuel - dt * 28);
     // fully wrecked car explodes and ends the order
@@ -2451,12 +2526,45 @@ export class Game {
     }
     this.shake = Math.max(0, this.shake - dt * 2.2);
 
-    // HUD @10Hz
+    this.tickHud(dt);
+  }
+
+  private tickHud(dt: number): void {
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
       this.hudTimer = 0.1;
       this.updateHud();
     }
+  }
+
+  private stepPractice(practice: DriftPractice, input: InputState, dt: number): void {
+    const from = { x: this.car.pos.x, z: this.car.pos.z };
+    const result = this.car.step(dt, { ...input, nitro: false }, this.world);
+    const clean = !result.airborne && !result.offRoad && !result.rolled && !this.car.isFlipping && result.impact === 0;
+    const controlled = isControlledDrift(input.handbrake, input.steer, result.drift, result.speed, clean);
+    this.timeLeft -= dt;
+    const outcome = practice.update(from, this.car.pos, { clean, controlled, dt });
+    this.audio.updateEngine(Math.min(1, Math.abs(result.speed) / this.car.spec.topSpeed), input.throttle, Math.min(1, result.drift / 14));
+    if (!outcome && this.timeLeft > 0) {
+      this.tickHud(dt);
+      return;
+    }
+    const ok = outcome === "passed";
+    const feedback = ({
+      unclean: "Касание или выезд прервали попытку. Держи машину на розовой линии.",
+      "short-drift": "Удерживай ручник и руль чуть дольше между линиями.",
+      "missed-middle": "Пропущена середина. Следуй по розовым штрихам до золотой линии.",
+      passed: "Чистый занос и выезд через золотую линию.",
+      timeout: "Время вышло. Разгонись до голубой линии перед входом в дугу.",
+    })[outcome ?? "timeout"];
+    this.lastResult = { ok, mode: "drift-trial", title: ok ? "ДУГА ПРОЙДЕНА" : "ЕЩЁ ПОПЫТКА", lines: [feedback],
+      metric: { label: "Чистый занос", value: `${practice.driftSeconds.toFixed(1).replace(".", ",")} с` } };
+    this.order = null;
+    this.audio.stopMusic();
+    this.audio.updateEngine(0, 0, 0);
+    if (ok) this.audio.success();
+    else this.audio.fail();
+    this.showScreen("result");
   }
 
   private trafficSpawnVisible = (x: number, z: number): boolean => {
@@ -2579,6 +2687,9 @@ export class Game {
   private advanceTimeAttackCheckpoint(): void {
     const course = this.timeAttackCourse;
     if (!course || !this.order) return;
+    const elapsed = Math.max(0, this.order.timeLimit - this.timeLeft);
+    this.lapSplits.push(elapsed);
+    this.lapDelta = lapSplitDelta(elapsed, this.lapReference, this.timeAttackCheckpointIndex);
     this.timeAttackCheckpointIndex++;
     if (this.timeAttackCheckpointIndex >= course.checkpoints.length) {
       this.completeOrder(true, "Круг завершён");
@@ -2700,7 +2811,7 @@ export class Game {
       const record = ok
         ? this.mode === "drift-trial"
           ? saveRecord(p.records, p.mapId, this.mode, p.carId, driftScore)
-          : saveRecord(p.records, p.mapId, this.mode, p.carId, elapsed, this.timeAttackCourse?.recordKey)
+          : this.timeAttackCourse ? saveTimeAttackResult(p, this.timeAttackCourse, p.carId, elapsed, this.lapSplits) : null
         : null;
       const reward = modeReward(this.mode, medal, driftScore, ok);
       const lines = this.mode === "drift-trial"
@@ -2711,6 +2822,7 @@ export class Game {
       if (this.mode === "time-attack" && this.timeAttackCourse) {
         lines.push(this.timeAttackCourse.name);
         lines.push(`Пройдено контрольных точек: ${this.timeAttackCheckpointIndex}/${this.timeAttackCourse.checkpoints.length}`);
+        if (ok && this.lapDelta !== undefined) lines.push(`К личному времени: ${formatLapSplitDelta(this.lapDelta)}`);
       }
       const recordLabel = record === null ? undefined : this.mode === "drift-trial" ? `${Math.round(record)} очк.` : `${record.toFixed(1)} с`;
       if (this.mode === "time-attack" && medal) {
@@ -2891,6 +3003,17 @@ export class Game {
   private updateDriftHud(): void {
     this.hCombo.hidden = this.mode !== "drift-trial";
     if (this.hCombo.hidden) return;
+    if (this.practiceRun) {
+      const time = this.practiceRun.driftSeconds;
+      const reached = time + 1e-9 >= PRACTICE_MIN_SECONDS;
+      this.hCombo.setAttribute("aria-label", "Подсказка тренировки дрифта");
+      this.hComboTotal.textContent = `${(Math.floor(time * 10 + 1e-6) / 10).toFixed(1).replace(".", ",")} с`;
+      this.hComboMultiplier.textContent = reached ? "✓" : "/ 0,6 с";
+      this.hComboStatus.textContent = PRACTICE_PHASES[this.practiceRun.phase];
+      this.hCombo.dataset.state = reached ? "banked" : this.practiceRun.phase === "hold" ? "live" : "ready";
+      this.hCombo.style.setProperty("--combo-progress", String(Math.min(1, time / PRACTICE_MIN_SECONDS)));
+      return;
+    }
     if (isTokyoCareerDrift(this.activeEvent)) {
       const seconds = Math.round(this.careerDriftSeconds * 1000) / 1000;
       const stars = TOKYO_DRIFT.starSeconds.filter(target => target <= seconds).length;
@@ -2921,7 +3044,7 @@ export class Game {
     if (!this.order) return;
     const o = this.order;
     const radio = this.radioRun;
-    this.hOrder.textContent = this.nevaRun ? NEVA_CONTRACT.title : radio
+    this.hOrder.textContent = this.practiceRun ? PRACTICE_TITLE : this.nevaRun ? NEVA_CONTRACT.title : radio
       ? `${Math.min(radio.escapes + 1, RADIO_WAVES)}/${RADIO_WAVES} · ${radio.phase === "transmitter" ? "К передатчику" : "В зону тишины"}`
       : this.mode === "delivery"
       ? `📦 ${CARGO_NAMES[o.id % CARGO_NAMES.length]} · ₽${o.reward}`
@@ -2941,6 +3064,8 @@ export class Game {
     this.hCargoText.textContent = `груз ${cargo.toFixed(0)}%`;
     this.hCargo.style.display = this.mode === "delivery" ? "flex" : "none";
     this.hSpeed.innerHTML = `${speedKmh(this.car.speed)}<small>км/ч</small>`;
+    this.hMoney.hidden = !!this.practiceRun;
+    this.hNitro.hidden = !!this.practiceRun;
     const speed = Math.abs(this.car.speed);
     this.hMoney.textContent = radio ? `Кузов ${Math.round(this.car.hp)}%` : this.nevaRun && this.nevaTarget !== null
       ? `Цель ${this.nevaTarget} очк.`
@@ -2962,6 +3087,12 @@ export class Game {
     this.hChase.classList.toggle("radio-lead", !!radioPursuit && this.police.dist >= radio.leg.requiredGap);
     this.hChase.style.display = this.police.active ? "inline" : "none";
     this.updateNavigation(o.dest);
+    const delta = this.lapDelta;
+    this.hLapSplit.hidden = this.mode !== "time-attack" || delta === undefined;
+    if (delta !== undefined) {
+      this.hLapSplit.textContent = `К рекорду · ${formatLapSplitDelta(delta)}`;
+      this.hLapSplit.dataset.pace = delta <= -0.05 ? "ahead" : delta >= 0.05 ? "behind" : "even";
+    }
     this.updateDriftHud();
     this.drawMinimap();
   }
@@ -3079,6 +3210,7 @@ export class Game {
     this.careerCar.dispose();
     this.nevaCar?.dispose();
     this.radioCar?.dispose();
+    this.practiceCar?.dispose();
     this.roadside.dispose();
     this.showroom.dispose();
     for (const model of this.heroModels.values()) {

@@ -1,6 +1,9 @@
 import { CARS, UPGRADE_DEFS, UPGRADE_MAX } from "./config";
 import { NEVA_CONTRACT } from "./neva-contract";
 import { EVENTS } from "./career";
+import { careerTimeAttackCourse } from "./career-routes";
+import { sanitizeLapSplits } from "./lap-splits";
+import { timeAttackCourse } from "./modes";
 import { careerMedalPoints, mapAccessFor, recordDetails, weeklyRouteIds } from "./retention";
 import { ACTIVITY_MODES, MAP_IDS, type Profile } from "./types";
 
@@ -62,6 +65,7 @@ export function defaultProfile(): Profile {
     unlockedAch: [],
     seenTutorials: {},
     records: {},
+    lapSplits: {},
     weeklyCompletions: {},
     weeklyEventWeek: null,
     neva: { bestScore: 0, mastered: false, seenHelp: false },
@@ -105,6 +109,14 @@ export function mergeProfileData(input: unknown): Profile {
     const entry = recordDetails(key);
     if (entry && typeof value === "number" && Number.isFinite(value) && value >= 0 &&
       (entry.mode !== "time-attack" || value > 0)) profile.records[key] = value;
+  }
+  for (const [key, splits] of Object.entries(object(saved.lapSplits))) {
+    const entry = recordDetails(key);
+    const total = profile.records[key];
+    if (entry?.mode !== "time-attack" || total === undefined) continue;
+    const course = entry.courseName ? careerTimeAttackCourse(entry.mapId) : timeAttackCourse(entry.mapId);
+    const valid = sanitizeLapSplits(splits, total, course.checkpoints.length);
+    if (valid) profile.lapSplits[key] = valid;
   }
   if (!Object.hasOwn(saved, "career")) {
     const points = careerMedalPoints(profile.records);
