@@ -792,14 +792,32 @@ if (await mobile.evaluate(() => window.__gameDebug.modeState().elapsed) !== 0) f
 await touchTutorial.locator('[data-a="tut-ok"]').tap();
 await waitForRaceStart(mobile);
 if (!(await mobile.locator("#touch-controls").isVisible())) fail("Touch controls were not enabled after the countdown");
+const handbrake = mobile.locator("#tc-hb");
+const touch = await mobileContext.newCDPSession(mobile);
+const handbrakeBox = await handbrake.boundingBox();
+const touchPoint = { x: handbrakeBox.x + handbrakeBox.width / 2, y: handbrakeBox.y + handbrakeBox.height / 2 };
+await handbrake.evaluate((button) => {
+  button.addEventListener("pointerdown", (event) => {
+    button.dataset.testPointerId = String(event.pointerId);
+  }, { once: true });
+});
+const handbrakeCaptured = () => handbrake.evaluate((button) => button.hasPointerCapture(Number(button.dataset.testPointerId)));
+await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [touchPoint] });
+if (!(await handbrakeCaptured())) fail("A held touch did not capture the handbrake pointer");
 await mobile.setViewportSize({width:390,height:844});
 await mobile.locator("#turn-phone:modal").waitFor();
+if (await handbrakeCaptured()) fail("Rotation cleared the handbrake UI but left the old pointer captured");
+await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 const frozenTime = await mobile.evaluate(() => window.__gameDebug.modeState().elapsed);
 await mobile.waitForTimeout(350);
 if (await mobile.evaluate(() => window.__gameDebug.modeState().elapsed) !== frozenTime) fail("Portrait consumed race time");
 await mobile.setViewportSize({width:844,height:390});
 await mobile.locator("#turn-phone").waitFor({state:"hidden"});
 await mobile.waitForFunction(t => window.__gameDebug.modeState().elapsed > t, frozenTime);
+await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [touchPoint] });
+if (!(await handbrake.evaluate((button) => button.classList.contains("on")))) fail("The handbrake did not accept a new touch after rotation");
+await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+await touch.detach();
 await mobile.clock.setFixedTime(new Date("2026-11-23T00:00:02Z"));
 await mobile.evaluate(() => {
   window.denyProfileWrite = true;

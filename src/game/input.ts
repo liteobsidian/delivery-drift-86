@@ -38,6 +38,7 @@ export class Input {
   private hbTouch: number | null = null;
   private hb = false;
   private nitroTouch: number | null = null;
+  private readonly releaseTouchPointers: (() => void)[] = [];
 
   readonly isTouch: boolean;
 
@@ -72,16 +73,7 @@ export class Input {
 
   private clear = (): void => {
     this.keys.clear();
-    this.joy = null;
-    this.joySteer = 0;
-    this.joyThrottle = 0;
-    this.joyBrake = 0;
-    this.brakeTouch = null;
-    this.hbTouch = null;
-    this.nitroTouch = null;
-    this.hb = false;
-    this.joyKnob?.style.setProperty("transform", "translate(0px, 0px)");
-    this.touchRoot?.querySelectorAll(".on").forEach((button) => button.classList.remove("on"));
+    for (const release of this.releaseTouchPointers) release();
   };
 
   update(): InputState {
@@ -161,30 +153,20 @@ export class Input {
       });
       if (move) {
         el.addEventListener("pointermove", (e) => {
-          // accept either a captured pointer or the tracked id (synthetic
-          // test pointers cannot capture, so id matching keeps them working)
-          const mine =
-            activeId === e.pointerId ||
-            (() => {
-              try {
-                return el.hasPointerCapture(e.pointerId);
-              } catch {
-                return false;
-              }
-            })();
-          if (mine) move(e.clientX, e.clientY);
+          if (e.pointerId === activeId) move(e.clientX, e.clientY);
         });
       }
-      const release = (e: PointerEvent) => {
-        if (e.pointerId !== activeId) return;
+      const releaseActive = () => {
+        if (activeId === null) return;
+        const id = activeId;
         activeId = null;
-        try {
-          if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
-        } catch {
-          /* synthetic pointers */
-        }
+        if (el.hasPointerCapture(id)) el.releasePointerCapture(id);
         up?.();
       };
+      const release = (e: PointerEvent) => {
+        if (e.pointerId === activeId) releaseActive();
+      };
+      this.releaseTouchPointers.push(releaseActive);
       el.addEventListener("pointerup", release);
       el.addEventListener("pointercancel", release);
       el.addEventListener("lostpointercapture", release);
@@ -267,6 +249,7 @@ export class Input {
     window.removeEventListener("keydown", this.keyDown);
     window.removeEventListener("keyup", this.keyUp);
     window.removeEventListener("blur", this.clear);
+    this.clear();
     this.touchRoot?.remove();
     this.touchRoot = null;
   }
