@@ -856,6 +856,57 @@ if (JSON.stringify(practiceStart) !== JSON.stringify(practiceRetry)) fail("A pra
 await page.keyboard.press("Escape");
 await page.locator('[data-a="quit"]').click();
 if (await page.evaluate(() => localStorage.getItem("delivery-drift-86-save-v2")) !== profileBeforePractice) fail("Practice modified the saved profile");
+
+await page.locator('[data-a="play"]').click();
+await page.locator('[data-a="career"]').click();
+await page.locator('[data-a="chapter-1"]').click();
+const widePort = page.locator('[data-a="port-route:avenue"]');
+const shortPort = page.locator('[data-a="port-route:terminal"]');
+if ((await widePort.getAttribute("aria-pressed")) !== "true" || !(await shortPort.isVisible())) fail("Yokohama is missing its two route choices");
+await page.locator('[data-a="launch"]').click();
+const portStart = await page.evaluate(() => window.__gameProbe());
+const wideTarget = await page.evaluate(() => window.__gameDebug.orderDest());
+if (wideTarget.x !== 0 || wideTarget.z !== 17) fail("The wide port route did not start at its avenue gate");
+await page.keyboard.press("Escape");
+await page.locator('[data-a="quit"]').click();
+await page.locator('[data-a="play"]').click();
+await page.locator('[data-a="career"]').click();
+await page.locator('[data-a="chapter-1"]').click();
+await shortPort.focus();
+await shortPort.press("Enter");
+if ((await shortPort.getAttribute("aria-pressed")) !== "true") fail("The shortcut could not be selected");
+if (!(await shortPort.evaluate(button => document.activeElement === button))) fail("Choosing the shortcut lost keyboard focus");
+await page.locator('[data-a="launch"]').click();
+const shortcutStart = await page.evaluate(() => window.__gameProbe());
+if (JSON.stringify(portStart) !== JSON.stringify(shortcutStart) || Math.abs(shortcutStart.x - 156) > 0.01) fail("Port route choices did not share the same start");
+await waitForRaceStart(page);
+await page.evaluate(() => window.__gameDebug.teleport(103, 85));
+await page.waitForFunction(() => window.__gameDebug.modeState().elapsed > 0.2);
+const stopAfterSkip = await page.evaluate(() => window.__gameDebug.orderDest());
+if (stopAfterSkip.x !== 130 || stopAfterSkip.z !== -5) fail("Skipping the terminal finished the shortcut");
+const portStops = [{ x:130, z:-5 }, {x:91, z:52.5}, {x:103, z:85}];
+for (const [index, stop] of portStops.entries()) {
+  await page.evaluate(({x,z}) => window.__gameDebug.teleport(x,z), stop);
+  if (index < portStops.length - 1) {
+    await page.waitForFunction(({x,z}) => {
+      const target = window.__gameDebug.orderDest();
+      return target?.x === x && target.z === z;
+    }, portStops[index + 1]);
+  }
+}
+await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
+await page.locator('[data-a="career-next"]').click();
+await page.locator('[data-a="launch"]').click();
+const portDrift = await page.evaluate(() => ({ position: window.__gameProbe(), map: window.__gameDebug.mapId(), visible: window.__gameDebug.scene.getObjectByName("career-drift-markings")?.visible }));
+if (portDrift.map !== "yokohama" || portDrift.position.x !== 0 || portDrift.position.z !== -16 || !portDrift.visible) fail("Container Slalom did not start on the marked port roundabout");
+await waitForRaceStart(page);
+await page.evaluate(() => { window.__gameDebug.seedDriftChainForTest(160, 0); window.__gameDebug.setElapsedForTest(59.98); });
+await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
+await page.locator('[data-a="career-next"]').click();
+await page.locator('[data-a="launch"]').click();
+const portFinal = await page.evaluate(() => window.__gameDebug.modeState().course);
+if (portFinal.recordKey !== "career-freight-loop-v1" || portFinal.checkpointNames.length !== 5) fail("Freight Loop did not load its own ordered gates");
+await page.locator(".hud-order").filter({hasText:"Южные склады"}).waitFor();
 await page.close();
 
 const mobileContext = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });

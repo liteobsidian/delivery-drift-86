@@ -3,7 +3,7 @@ import { sampleDeliveryDestination } from "./delivery-routing";
 import { cityLayoutFor } from "./map-layouts";
 import { driftMedal, medalRank, timeAttackCourse, timeAttackMedal, type TimeAttackCourse } from "./modes";
 import { radioMedal } from "./radio-silence";
-import { TOKYO_CAREER_COURSE_KEY, TOKYO_CAREER_COURSE_NAME } from "./career-routes";
+import { careerFinals } from "./career-routes";
 import { sanitizeLapSplits } from "./lap-splits";
 import { MAP_IDS, type ActivityMode, type MapId, type Profile } from "./types";
 
@@ -54,8 +54,9 @@ export function recordDetails(key: string) {
   const mapId = MAP_IDS.find((id) => id === map);
   const car = CARS.find((item) => item.id === carId);
   if (!mapId || !car) return;
-  if (mapId === "tokyo" && kind === TOKYO_CAREER_COURSE_KEY) {
-    return { mapId, mode: "time-attack" as const, car, courseName: TOKYO_CAREER_COURSE_NAME };
+  const final = careerFinals[mapId];
+  if (final && kind === final.recordKey) {
+    return { mapId, mode: "time-attack" as const, car, courseName: final.name };
   }
   const mode: ActivityMode | undefined = kind === TIME_ATTACK_RECORD_KEY ? "time-attack"
     : kind === "drift-trial" || kind === "delivery" || kind === "radio-silence" ? kind : undefined;

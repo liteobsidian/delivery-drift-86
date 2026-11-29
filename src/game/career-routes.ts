@@ -1,6 +1,7 @@
 import { cityLayoutFor, type CityPoint } from "./map-layouts";
 import { timeAttackCourse, type TimeAttackCourse } from "./modes";
 import type { MapId } from "./types";
+import { PORT_DRIFT, PORT_FINAL } from "./port-career";
 
 const tokyoRing = cityLayoutFor("tokyo").roads.find(({ id }) => id === "drift-ring")!;
 
@@ -21,27 +22,27 @@ export const TOKYO_DRIFT = {
   hint: "Разгонись до голубой линии, удержи занос по розовой дуге и выпрямись у золотой линии.",
 };
 
-export const TOKYO_CAREER_COURSE_KEY = "career-outer-ring-v1";
-export const TOKYO_CAREER_COURSE_NAME = "Внешнее кольцо · карьера";
-export const TOKYO_FINAL_TRAFFIC_SEED = 86103;
-export const TOKYO_FINAL_HINT = "Пройди четыре контрольные точки на внешнем кольце и вернись к линии старта.";
+const TOKYO_FINAL = {
+  recordKey: "career-outer-ring-v1", name: "Внешнее кольцо · карьера", trafficSeed: 86103,
+  hint: "Пройди четыре контрольные точки на внешнем кольце и вернись к линии старта.",
+  gates: [{ x: 116, z: -96 }, { x: 96, z: 116 }, { x: -116, z: 96 }, { x: -116, z: -58 }],
+  gateNames: ["Восточный поворот", "Южный поворот", "Западный поворот", "Западная прямая", "Финиш"],
+};
 
-const TOKYO_FINAL_GATES: CityPoint[] = [
-  { x: 116, z: -96 },
-  { x: 96, z: 116 },
-  { x: -116, z: 96 },
-  { x: -116, z: -58 },
-];
-const TOKYO_FINAL_GATE_NAMES = ["Восточный поворот", "Южный поворот", "Западный поворот", "Западная прямая", "Финиш"];
+export const careerFinals: Partial<Record<MapId, typeof TOKYO_FINAL>> = { tokyo: TOKYO_FINAL, yokohama: PORT_FINAL };
+export const careerDriftRoutes: Partial<Record<MapId, { start: CityPoint & { heading: number }; line: readonly CityPoint[]; hint: string; trafficSeed: number }>> = {
+  tokyo: TOKYO_DRIFT, yokohama: PORT_DRIFT,
+};
 
 export function careerTimeAttackCourse(map: MapId): TimeAttackCourse {
   const base = timeAttackCourse(map);
-  if (map !== "tokyo") return base;
+  const final = careerFinals[map];
+  if (!final) return base;
   return {
     ...base,
-    name: TOKYO_CAREER_COURSE_NAME,
-    checkpoints: [...TOKYO_FINAL_GATES, base.start],
-    checkpointNames: TOKYO_FINAL_GATE_NAMES,
-    recordKey: TOKYO_CAREER_COURSE_KEY,
+    name: final.name,
+    checkpoints: [...final.gates, base.start],
+    checkpointNames: final.gateNames,
+    recordKey: final.recordKey,
   };
 }

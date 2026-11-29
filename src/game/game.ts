@@ -25,7 +25,8 @@ import { AudioSystem } from "./audio";
 import { Input, type InputState } from "./input";
 import { driftLinkTime, driftTip, isControlledDrift } from "./drift-pay";
 import { EVENTS, nextEvent, canRace, isTokyoCareerDrift, mapOpen, settleEvent, goal, type CareerEvent } from "./career";
-import { careerTimeAttackCourse, TOKYO_DELIVERY, TOKYO_DRIFT, TOKYO_FINAL_HINT, TOKYO_FINAL_TRAFFIC_SEED } from "./career-routes";
+import { careerDriftRoutes, careerFinals, careerTimeAttackCourse, TOKYO_DELIVERY, TOKYO_DRIFT } from "./career-routes";
+import { PORT_DELIVERIES, PORT_DELIVERY_START } from "./port-career";
 import { buildCareerDriftMarkings } from "./career-visuals";
 import { DriftPractice, PRACTICE_LIMIT, PRACTICE_MIN_SECONDS } from "./drift-practice";
 import { formatLapSplitDelta, lapSplitDelta } from "./lap-splits";
@@ -163,9 +164,19 @@ export class Game {
   private activeEvent?: CareerEvent;
   private careerHudGoal = "";
   private careerDriftMarkings?: THREE.Group;
+  private careerDriftMarkingsMap?: MapId;
+  private selectedPortRoute = PORT_DELIVERIES[0];
+  private portStopIndex = 0;
   private careerDriftSeconds = 0;
   private careerDriftThisStep = false;
   private pendingMode: ActivityMode = "delivery";
+  private get careerDriftRoute() {
+    if (this.practiceRun) return TOKYO_DRIFT;
+    return this.activeEvent?.mode === "drift-trial" ? careerDriftRoutes[this.activeEvent.map] : undefined;
+  }
+  private get portOrderRoute() {
+    return this.activeEvent?.map === "yokohama" && this.activeEvent.mode === "delivery" ? this.selectedPortRoute : undefined;
+  }
   orders: Order[] = [];
   timeLeft = 0;
   driftScore = 0;
@@ -620,7 +631,7 @@ export class Game {
     if (this.screen === "playing" && s !== "playing") this.creditDrift();
     if (!["playing", "paused", "settings", "result"].includes(s)) this.activeEvent = undefined;
     if (this.careerDriftMarkings) {
-      this.careerDriftMarkings.visible = s === "playing" && (isTokyoCareerDrift(this.activeEvent) || !!this.practiceRun);
+      this.careerDriftMarkings.visible = s === "playing" && !!this.careerDriftRoute;
     }
     this.screen = s;
     if (s === "play" || s === "playing") this.prepareWorldModels();
@@ -813,13 +824,26 @@ export class Game {
     const stars = this.profile.career;
     const district = WORLD_MAPS[event.chapter];
     const available = canRace(event, stars);
-    const routeHint = event.map === "tokyo" ? event.mode === "delivery" ? TOKYO_DELIVERY.hint
-      : event.mode === "drift-trial" ? TOKYO_DRIFT.hint : TOKYO_FINAL_HINT : "";
+    const portDelivery = event.map === "yokohama" && event.mode === "delivery";
+    const routeHint = event.mode === "drift-trial" ? careerDriftRoutes[event.map]?.hint
+      : event.mode === "time-attack" ? careerFinals[event.map]?.hint
+        : portDelivery ? this.selectedPortRoute.detail : event.map === "tokyo" ? TOKYO_DELIVERY.hint : "";
     const count = Object.values(stars).reduce((sum, n) => sum + n, 0);
     const buttons: Record<string, () => void> = {
       back: () => this.showScreen("play"),
       launch: () => this.startCareer(event),
     };
+    const portChoices = portDelivery ? PORT_DELIVERIES.map(route => {
+      buttons[`port-route:${route.id}`] = () => {
+        this.selectedPortRoute = route;
+        for (const button of this.screenEl.querySelectorAll<HTMLElement>(".career-route-choice button")) {
+          button.setAttribute("aria-pressed", String(button.dataset.a === `port-route:${route.id}`));
+        }
+        this.screenEl.querySelector(".career-route-hint")!.textContent = route.detail;
+      };
+      return `<button type="button" data-a="port-route:${route.id}" aria-pressed="${route === this.selectedPortRoute}">
+        <b>${route.title}</b><small>${Math.round(route.distance)} м · ${route.timeLimit} с · ₽${route.reward}</small></button>`;
+    }).join("") : "";
     const cities = ["Токио", "Ёкохама", "Петербург", "Казань", "Сочи"];
     const chapters = WORLD_MAPS.map((map, index) => {
       buttons["chapter-" + index] = () => this.openCareer(EVENTS.find(e => e.map === map.id && !stars[e.id]) ?? EVENTS[index * 3 + 2]);
@@ -848,6 +872,7 @@ export class Game {
         <aside class="career-brief" aria-label="Задание этапа">
           <div class="career-objectives"><div class="career-docket"><small>ЭТАП ${String(event.number).padStart(2,"0")} / 15</small><strong>${MODE_NAMES[event.mode]}</strong></div>
           <h3>${event.title}</h3>
+          ${portChoices ? `<div class="career-route-choice" role="group" aria-label="Маршрут до причала">${portChoices}</div>` : ""}
           ${routeHint ? `<p class="career-route-hint">${routeHint}</p>` : ""}
           <ul>${[1,2,3].map(t => `<li><b aria-label="Звёзд: ${t}">${"★".repeat(t)}</b><span>${goal(event,t)}</span></li>`).join("")}</ul>
           <div class="career-prize"><span>За новую звезду</span><strong>+ ₽${100+50*event.chapter}</strong></div></div>
@@ -882,6 +907,12 @@ export class Game {
     if (event.map === "tokyo") {
       this.startOrder({ id: this.orderId++, title: event.title, dest: TOKYO_DELIVERY.dest,
         reward: 400, timeLimit: TOKYO_DELIVERY.timeLimit, fragility: 1, distance: 110 });
+      return;
+    }
+    if (event.map === "yokohama") {
+      const route = this.selectedPortRoute;
+      this.startOrder({ id: this.orderId++, title: event.title, dest: route.stops[0],
+        reward: route.reward, timeLimit: route.timeLimit, fragility: 1.12, distance: route.distance });
       return;
     }
     let seed = 86 + event.chapter;
@@ -1802,14 +1833,18 @@ export class Game {
     this.order = o;
     if (mode !== "time-attack") this.timeAttackCourse = null;
     this.timeAttackCheckpointIndex = 0;
+    this.portStopIndex = 0;
     this.lapSplits = [];
     this.lapDelta = undefined;
     this.lapReference = this.timeAttackCourse
       ? this.profile.lapSplits[timeAttackRecordKey(this.timeAttackCourse, this.profile.carId)] : undefined;
     this.orders = this.orders.filter((x) => x.id !== o.id);
     const tokyoCareer = this.activeEvent?.map === "tokyo";
-    if (this.practiceRun) {
-      const { x, z, heading } = TOKYO_DRIFT.start;
+    const driftRoute = this.careerDriftRoute;
+    const portRoute = this.portOrderRoute;
+    const final = this.activeEvent?.mode === "time-attack" ? careerFinals[this.activeEvent.map] : undefined;
+    if (driftRoute) {
+      const { x, z, heading } = driftRoute.start;
       this.car.resetPose(x, z, heading);
     } else if (this.nevaRun) {
       this.car.resetPose(NEVA_START.x, NEVA_START.z, NEVA_START.heading);
@@ -1820,8 +1855,8 @@ export class Game {
       const tangent = { x: Math.sin(this.timeAttackCourse.heading), z: Math.cos(this.timeAttackCourse.heading) };
       const start = trafficLanePosition(this.timeAttackCourse.start, tangent, ROAD_W / 4);
       this.car.resetPose(start.x, start.z, this.timeAttackCourse.heading);
-    } else if (tokyoCareer) {
-      const { x, z, heading } = mode === "drift-trial" ? TOKYO_DRIFT.start : TOKYO_DELIVERY.start;
+    } else if (tokyoCareer || portRoute) {
+      const { x, z, heading } = portRoute ? PORT_DELIVERY_START : TOKYO_DELIVERY.start;
       this.car.resetPose(x, z, heading);
     } else {
       this.car.resetPose(0, 0, Math.PI);
@@ -1838,17 +1873,24 @@ export class Game {
         light.phaseId = 0;
       }
       this.world.update(0);
-    } else if (this.practiceRun || (tokyoCareer && mode === "drift-trial")) {
-      trafficSeed = TOKYO_DRIFT.trafficSeed;
-      if (!this.careerDriftMarkings) {
-        this.careerDriftMarkings = buildCareerDriftMarkings(TOKYO_DRIFT.line);
+    } else if (driftRoute) {
+      trafficSeed = driftRoute.trafficSeed;
+      if (!this.careerDriftMarkings || this.careerDriftMarkingsMap !== this.world.mapId) {
+        if (this.careerDriftMarkings) {
+          disposeCarVisual(this.careerDriftMarkings);
+          this.careerDriftMarkings.removeFromParent();
+        }
+        this.careerDriftMarkings = buildCareerDriftMarkings(driftRoute.line);
+        this.careerDriftMarkingsMap = this.world.mapId;
         this.scene.add(this.careerDriftMarkings);
       }
-    } else if (tokyoCareer && mode === "time-attack") {
-      trafficSeed = TOKYO_FINAL_TRAFFIC_SEED;
+    } else if (portRoute) {
+      trafficSeed = portRoute.trafficSeed;
+    } else if (final) {
+      trafficSeed = final.trafficSeed;
     }
     this.traffic.resetForPlayer(this.car.pos, trafficSeed);
-    if (tokyoCareer) this.nitroFuel = 100;
+    if (tokyoCareer || portRoute || driftRoute || final) this.nitroFuel = 100;
     this.car.cargo = 100;
     this.timeLeft = o.timeLimit;
     this.driftScore = 0;
@@ -2072,7 +2114,7 @@ export class Game {
             ]
           : mode === "drift-trial"
             ? [
-                ["Серия", this.activeEvent?.map === "tokyo" ? TOKYO_DRIFT.hint : "Держи занос, чтобы поднять множитель до ×5. При выходе из заноса очки серии засчитаются."],
+                ["Серия", this.careerDriftRoute?.hint ?? "Держи занос, чтобы поднять множитель до ×5. При выходе из заноса очки серии засчитаются."],
                 ["Медаль", "Сильный удар сбрасывает незабранные очки серии. Итоговый счёт определяет медаль и выплату."],
               ]
             : [
@@ -2176,10 +2218,15 @@ export class Game {
     const scale = S / Math.max(bounds.maxX - bounds.minX, bounds.maxZ - bounds.minZ);
     const u = (x: number) => S / 2 + (x - (bounds.minX + bounds.maxX) / 2) * scale;
     const v = (z: number) => S / 2 + (z - (bounds.minZ + bounds.maxZ) / 2) * scale;
-    if (this.practiceRun || isTokyoCareerDrift(this.activeEvent)) {
+    const driftRoute = this.careerDriftRoute;
+    const portRoute = this.portOrderRoute;
+    const markedLine = driftRoute?.line ?? portRoute?.line;
+    if (markedLine) {
       g.beginPath();
-      TOKYO_DRIFT.line.forEach((point, i) => i === 0 ? g.moveTo(u(point.x), v(point.z)) : g.lineTo(u(point.x), v(point.z)));
-      g.strokeStyle = "#ff92d6";
+      const start = driftRoute?.line[0] ?? PORT_DELIVERY_START;
+      g.moveTo(u(start.x), v(start.z));
+      for (const point of markedLine) g.lineTo(u(point.x), v(point.z));
+      g.strokeStyle = driftRoute ? "#ff92d6" : portRoute?.id === "terminal" ? "#ffcc72" : "#80f5eb";
       g.lineWidth = 3;
       g.stroke();
     }
@@ -2505,6 +2552,8 @@ export class Game {
           this.car.pos.z - this.order.dest.z
         )
       : 999;
+    const portRoute = this.portOrderRoute;
+    const nextPortStop = portRoute?.stops[this.portStopIndex + 1];
     if (this.mode === "delivery" && this.car.cargo <= 0) {
       this.completeOrder(false, "Груз разбит вдребезги");
     } else if (this.timeLeft <= 0) {
@@ -2513,8 +2562,13 @@ export class Game {
         : this.mode === "radio-silence" ? "Время эфира истекло" : "Время вышло — клиент ушёл");
     } else if (this.radioRun) {
       this.updateRadioRun(this.radioRun, dt);
-    } else if (this.mode === "delivery" && dDest < 4.2) {
-      this.completeOrder(true, "Точка назначения достигнута");
+    } else if (this.mode === "delivery" && dDest < (nextPortStop ? 8.5 : 4.2)) {
+      if (portRoute && nextPortStop) {
+        this.portStopIndex++;
+        this.order.dest = nextPortStop;
+        this.world.setDestination(nextPortStop.x, nextPortStop.z);
+        this.toast(`Далее · ${portRoute.labels[this.portStopIndex]}`);
+      } else this.completeOrder(true, "Точка назначения достигнута");
     } else if (this.mode === "time-attack" && dDest < 8.5) {
       this.advanceTimeAttackCheckpoint();
     }
@@ -3052,6 +3106,8 @@ export class Game {
     if (this.activeEvent) this.hOrder.textContent = this.activeEvent.mode === "time-attack"
       ? `КП ${Math.min(this.timeAttackCheckpointIndex + 1, this.timeAttackCourse?.checkpoints.length ?? 5)}/${this.timeAttackCourse?.checkpoints.length ?? 5} · ${this.timeAttackCourse?.checkpointNames?.[this.timeAttackCheckpointIndex] ?? `Этап ${this.activeEvent.number}`}`
       : this.careerHudGoal;
+    const portRoute = this.portOrderRoute;
+    if (portRoute) this.hOrder.textContent = `${this.portStopIndex + 1}/${portRoute.stops.length} · ${portRoute.labels[this.portStopIndex]}`;
     const t = Math.max(0, this.timeLeft);
     const seconds = Math.ceil(t);
     this.hTimer.textContent = radio ? `⏱ ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}` : this.mode === "time-attack"
