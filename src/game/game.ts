@@ -48,6 +48,8 @@ import {
 
 const VERIFICATION = import.meta.env.DEV || import.meta.env.MODE === "verification";
 const COUNTDOWN_BEAT_MS = 1000;
+const DRIFT_BANK_DELAY = 0.7;
+const DRIFT_NOTICE_SECONDS = 1.5;
 const WORLD_CACHE_LIMIT = 2;
 const NEVA_CAR = CARS.find(({ id }) => id === NEVA_CONTRACT.carId)!;
 const STOCK_UPGRADES: UpgradeLevels = { engine: 0, tires: 0, turbo: 0, suspension: 0 };
@@ -178,6 +180,7 @@ export class Game {
   private driftMultiplier = 1;
   private driftCrashThisStep = false;
   private driftLinkLeft = 0;
+  private driftNotice: { points: number; lost: boolean; left: number } | null = null;
   private timeAttackCourse: TimeAttackCourse | null = null;
   private timeAttackCheckpointIndex = 0;
   private debris: THREE.Mesh[] = [];
@@ -219,6 +222,11 @@ export class Game {
   private hChase!: HTMLElement;
   private hNavigation!: HTMLElement;
   private hArrow!: HTMLElement;
+  private hTargetDistance!: HTMLElement;
+  private hCombo!: HTMLElement;
+  private hComboTotal!: HTMLElement;
+  private hComboMultiplier!: HTMLElement;
+  private hComboStatus!: HTMLElement;
   private routeGuide: { world: World; x: number; z: number; aim: (point: CityPoint) => CityPoint } | null = null;
   private arrowAngle: number | null = null;
   private popups!: HTMLElement;
@@ -1752,6 +1760,7 @@ export class Game {
     this.driftMultiplier = 1;
     this.driftCrashThisStep = false;
     this.driftLinkLeft = 0;
+    this.driftNotice = null;
     this.orderFines = 0;
     this.bonusMoney = 0;
     this.trafficHits = 0;
@@ -1844,7 +1853,20 @@ export class Game {
     this.hNavigation.setAttribute("aria-label", "Направление к цели");
     this.hArrow = el("span", "hud-arrow");
     this.hNavigation.appendChild(this.hArrow);
+    const routeData = el("span", "hud-route-data");
+    this.hTargetDistance = el("span", "hud-route-distance");
+    routeData.append(this.hTargetDistance, el("small", "hud-route-caption", "по прямой"));
+    this.hNavigation.appendChild(routeData);
     heading.appendChild(this.hNavigation);
+    this.hCombo = el("div", "hud-combo");
+    this.hCombo.hidden = true;
+    this.hCombo.setAttribute("role", "group");
+    this.hCombo.setAttribute("aria-label", "Очки дрифта");
+    this.hComboTotal = el("strong", "hud-combo-total");
+    this.hComboMultiplier = el("b", "hud-combo-multiplier");
+    this.hComboStatus = el("span", "hud-combo-status");
+    this.hCombo.append(this.hComboTotal, this.hComboMultiplier, this.hComboStatus);
+    heading.appendChild(this.hCombo);
     this.hudEl.appendChild(heading);
 
     const right = el("div", "hud-right");
@@ -2130,6 +2152,7 @@ export class Game {
       return;
     }
     this.elapsed += dt;
+    if (this.driftNotice && (this.driftNotice.left -= dt) <= 0) this.driftNotice = null;
     this.world.update(dt);
     this.driftCrashThisStep = false;
     const inp = this.input.update();
@@ -2467,6 +2490,7 @@ export class Game {
     const active = !this.driftCrashThisStep && drift > 5 && Math.abs(speed) > 8;
     if (active) {
       this.driftIdleTime = 0;
+      this.driftNotice = null;
       this.driftChainTime += dt;
       this.driftMultiplier = driftMultiplierForSeconds(this.driftChainTime);
       this.driftChainScore += drift * Math.abs(speed) * dt * 0.09 * this.driftMultiplier;
@@ -2475,11 +2499,15 @@ export class Game {
     }
     if (this.driftChainScore <= 0) return;
     this.driftIdleTime += dt;
-    if (this.driftIdleTime >= 0.7) this.bankDriftChain();
+    if (this.driftIdleTime >= DRIFT_BANK_DELAY) this.bankDriftChain();
   }
 
   private bankDriftChain(): void {
-    if (this.driftChainScore > 0) this.driftBankedScore += this.driftChainScore;
+    if (this.driftChainScore > 0) {
+      this.driftBankedScore += this.driftChainScore;
+      const points = Math.round(this.driftChainScore);
+      if (points > 0) this.driftNotice = { points, lost: false, left: DRIFT_NOTICE_SECONDS };
+    }
     this.driftChainScore = 0;
     this.driftChainTime = 0;
     this.driftIdleTime = 0;
@@ -2489,6 +2517,8 @@ export class Game {
 
   private breakDriftChain(): void {
     if (this.driftChainScore <= 0) return;
+    const points = Math.round(this.driftChainScore);
+    if (points > 0) this.driftNotice = { points, lost: true, left: DRIFT_NOTICE_SECONDS };
     this.driftChainScore = 0;
     this.driftChainTime = 0;
     this.driftIdleTime = 0;
@@ -2786,6 +2816,9 @@ export class Game {
   private updateNavigation(dest: CityPoint): void {
     this.hNavigation.hidden = this.mode === "drift-trial";
     if (this.hNavigation.hidden) return;
+    const distance = Math.round(Math.hypot(dest.x - this.car.pos.x, dest.z - this.car.pos.z));
+    this.hTargetDistance.textContent = `${distance} м`;
+    this.hNavigation.setAttribute("aria-label", `Направление к цели, ${distance} м по прямой`);
     let guide = this.routeGuide;
     if (!guide || guide.world !== this.world || guide.x !== dest.x || guide.z !== dest.z) {
       guide = { world: this.world, ...dest, aim: guideAlongRoads(this.world.layout, dest) };
@@ -2800,6 +2833,22 @@ export class Game {
     const change = angle - previous;
     this.arrowAngle = previous + Math.atan2(Math.sin(change), Math.cos(change));
     this.hArrow.style.transform = `rotate(${this.arrowAngle}rad)`;
+  }
+
+  private updateDriftHud(): void {
+    this.hCombo.hidden = this.mode !== "drift-trial";
+    if (this.hCombo.hidden) return;
+    this.hComboTotal.textContent = `${Math.round(this.driftScore)} очк.`;
+    this.hComboMultiplier.textContent = `×${this.driftMultiplier}`;
+    const live = this.driftChainScore > 0;
+    const notice = this.driftNotice;
+    this.hCombo.dataset.state = live ? "live" : notice ? (notice.lost ? "lost" : "banked") : "ready";
+    const progress = live ? 1 - this.driftIdleTime / DRIFT_BANK_DELAY : (notice?.left ?? 0) / DRIFT_NOTICE_SECONDS;
+    this.hCombo.style.setProperty("--combo-progress", String(progress));
+    this.hComboStatus.textContent = live
+      ? this.driftIdleTime > 0 ? `Выход · ${Math.round(this.driftChainScore)}`
+        : this.driftLinkLeft > 0 && !this.input.state.handbrake ? "Перекладка" : `Серия +${Math.round(this.driftChainScore)}`
+      : notice ? (notice.lost ? `Серия потеряна −${notice.points}` : `Зачёт +${notice.points}`) : "Начни занос";
   }
 
   private updateHud(): void {
@@ -2834,19 +2883,20 @@ export class Game {
     this.hDrift.textContent = this.nevaRun
       ? sector >= 0 ? `ЗОНА ЗАНОСА · ${NEVA_SECTORS[sector].name}` : `Чистые повороты ${this.nevaRun.cleanSectors}/${NEVA_SECTORS.length}`
       : radio ? `Побеги ${radio.escapes}/${RADIO_WAVES} · Пакеты ${radio.packets}${radio.carryingPacket ? "+1" : ""}/${RADIO_WAVES}`
-      : this.mode === "drift-trial"
-      ? `дрифт ${Math.round(this.driftScore)} · ×${this.driftMultiplier}${this.driftChainScore > 0 ? ` · серия ${Math.round(this.driftChainScore)}` : ""}`
       : this.mode === "delivery" && this.paidDriftSeconds > 0
         ? `Занос ${this.paidDriftSeconds.toFixed(1)} с · +₽${this.driftCredited}`
         : "";
-    if ((this.mode !== "delivery" || this.nevaRun) && this.driftCredited > 0)
-      this.hDrift.textContent += ` · занос +₽${this.driftCredited}`;
+    if ((this.mode !== "delivery" || this.nevaRun) && this.driftCredited > 0) {
+      const prefix = this.hDrift.textContent ? " · " : "";
+      this.hDrift.textContent += `${prefix}занос +₽${this.driftCredited}`;
+    }
     this.hNitro.querySelector("i")!.setAttribute("style", `transform:scaleX(${this.nitroFuel / 100})`);
     const radioPursuit = radio?.phase === "pursuit" && this.police.active;
     this.hChase.textContent = radioPursuit ? `🚔 Отрыв ${Math.floor(this.police.dist)}/${radio.leg.requiredGap} м` : "🚔 ПОГОНЯ!";
     this.hChase.classList.toggle("radio-lead", !!radioPursuit && this.police.dist >= radio.leg.requiredGap);
     this.hChase.style.display = this.police.active ? "inline" : "none";
     this.updateNavigation(o.dest);
+    this.updateDriftHud();
     this.drawMinimap();
   }
 

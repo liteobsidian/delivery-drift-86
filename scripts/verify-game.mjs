@@ -411,6 +411,10 @@ for (const [mode, label] of [["drift-trial", "DRIFT TRIAL"], ["time-attack", "TI
   if (await page.locator(".hud-cargo").isVisible()) fail(`${label} still shows irrelevant cargo damage`);
   if ((await page.evaluate(() => window.__gameDebug.destinationVisible())) !== (mode === "time-attack")) fail(`${label} showed the wrong destination marker`);
   if ((await page.locator(".hud-navigation").isVisible()) !== (mode === "time-attack")) fail(`${label} showed the wrong route arrow state`);
+  if ((await page.locator(".hud-combo").isVisible()) !== (mode === "drift-trial")) fail(`${label} showed the wrong drift panel state`);
+  if (mode === "time-attack" && !(await page.locator(".hud-route-distance").filter({ hasText: /^\d+ м$/ }).count())) {
+    fail("The route arrow did not show distance to the next gate");
+  }
   const tutorial = page.locator("dialog.tutorial[open]");
   if (!(await tutorial.isVisible())) fail(`${label} did not show its own tutorial`);
   if (/груз|красн.{0,10}сигнал|штраф/i.test(await tutorial.textContent() ?? "")) fail(`${label} still shows delivery-only hints`);
@@ -449,6 +453,8 @@ for (const [mode, label] of [["drift-trial", "DRIFT TRIAL"], ["time-attack", "TI
     }, modeState.course.checkpoints[4]);
     await page.locator(".result").waitFor();
   } else {
+    await page.evaluate(() => window.__gameDebug.seedDriftChainForTest(0, 40));
+    await page.getByText("Зачёт +40", { exact: true }).waitFor();
     await page.evaluate(() => {
       window.__gameDebug.seedDriftChainForTest(260, 240);
       window.__gameDebug.setElapsedForTest(59.95);
@@ -792,6 +798,31 @@ if (await mobile.evaluate(() => window.__gameDebug.modeState().elapsed) !== 0) f
 await touchTutorial.locator('[data-a="tut-ok"]').tap();
 await waitForRaceStart(mobile);
 if (!(await mobile.locator("#touch-controls").isVisible())) fail("Touch controls were not enabled after the countdown");
+for (const [width, height] of [[568, 320], [844, 390]]) {
+  await mobile.setViewportSize({width,height});
+  const overlaps = await mobile.locator(".hud-right").evaluate((instrument) => {
+    const a = instrument.getBoundingClientRect();
+    const overlapsInstrument = (control) => {
+      const b = control.getBoundingClientRect();
+      return a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+    };
+    return a.left < 0 || a.right > innerWidth || a.bottom > innerHeight ||
+      [...document.querySelectorAll("#touch-controls > *, .hud-pause")].some(overlapsInstrument);
+  });
+  if (overlaps) fail(`At ${width}px the driving instruments overlap a touch control or leave the viewport`);
+  const radioTextFits = await mobile.locator(".hud-drift").evaluate((readout) => {
+    const hud = readout.closest(".hud");
+    const mode = hud.dataset.mode;
+    const text = readout.textContent;
+    hud.dataset.mode = "radio-silence";
+    readout.textContent = "Побеги 1/3 · Пакеты 0/3 · занос +₽30";
+    const fits = readout.scrollWidth <= readout.clientWidth + 1;
+    readout.textContent = text;
+    hud.dataset.mode = mode;
+    return fits;
+  });
+  if (!radioTextFits) fail(`At ${width}px the Radio Silence readout overflows the touch HUD`);
+}
 const handbrake = mobile.locator("#tc-hb");
 const touch = await mobileContext.newCDPSession(mobile);
 const handbrakeBox = await handbrake.boundingBox();

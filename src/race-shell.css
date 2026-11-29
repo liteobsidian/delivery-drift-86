@@ -22,6 +22,88 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .race-countdown-digit { opacity: 1 !important; transform: none !important; }
+  .hud-timer.low, .hud-chase { animation: none; }
+}
+
+.hud-navigation {
+  display: flex;
+  width: auto;
+  height: 34px;
+  gap: 7px;
+  padding-inline: 8px 11px;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.hud-navigation .hud-arrow { width: 21px; height: 21px; }
+.hud-route-data { display: grid; gap: 1px; min-width: 6ch; line-height: 1; }
+.hud-route-distance { color: #d1fbf7; }
+.hud-route-caption { font-size: 8px; font-weight: 500; color: #b8c9d9; }
+.hud-combo {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  width: clamp(148px, 22vw, 210px);
+  box-sizing: border-box;
+  gap: 2px 10px;
+  overflow: hidden;
+  padding: 6px 10px 8px;
+  border: 1px solid #7164b0;
+  border-radius: 8px;
+  background: linear-gradient(115deg, #16132eeb, #191632f5);
+  color: #f5efff;
+}
+.hud-combo[hidden] { display: none; }
+.hud-combo::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: currentColor;
+  transform: scaleX(var(--combo-progress, 0));
+  transform-origin: left;
+}
+.hud-combo-total { font: italic 800 clamp(16px, 3.5dvh, 25px)/1.1 var(--race-display); }
+.hud-combo-multiplier { align-self: center; color: #ffaddd; }
+.hud-combo-status { grid-column: 1 / -1; font-size: 11px; font-weight: 700; }
+.hud-combo[data-state="live"] { color: #ffbee8; }
+.hud-combo[data-state="banked"] { color: #a5ffe0; border-color: #56af9b; }
+.hud-combo[data-state="lost"] { color: #ffb5bd; border-color: #ca687f; }
+.hud-drift:empty { display: none; }
+
+@media (pointer: coarse) and (orientation: landscape) {
+  .hud .hud-heading { width: min(56vw, 510px); }
+  .hud-top { box-sizing: border-box; max-width: 100%; gap: 7px; padding: 5px 8px; }
+  .hud-order { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .hud-timer, .hud-cargo, .hud-chase { flex-shrink: 0; }
+  .hud-cargo-bar { width: 35px; height: 6px; }
+  .hud .hud-right, .hud[data-mode] .hud-right {
+    top: auto;
+    right: auto;
+    bottom: max(8px, env(safe-area-inset-bottom));
+    left: calc(50% - 42px + (env(safe-area-inset-left) - env(safe-area-inset-right)) / 2);
+    width: clamp(128px, calc(100% - 376px - env(safe-area-inset-left) - env(safe-area-inset-right)), 248px);
+    box-sizing: border-box;
+    transform: translateX(-50%);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: end;
+    gap: 3px 9px;
+    padding: 5px 8px;
+    border: 1px solid #465780;
+    border-radius: 8px;
+    background: #0e142bec;
+    text-align: left;
+  }
+  .hud .hud-speed { font-size: clamp(20px, 6dvh, 28px); }
+  .hud-speed small { margin-left: 2px; font-size: 10px; }
+  .hud .hud-money { margin: 0; font-size: 11px; text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .hud .hud-drift, .hud .hud-nitro { grid-column: 1 / -1; width: auto; margin: 0; font-size: 10px; }
+  .hud .hud-drift { min-height: 0; }
+  .hud[data-mode="radio-silence"] .hud-drift { white-space: normal; overflow-wrap: anywhere; }
+  .hud .hud-nitro { display: flex; align-items: center; gap: 6px; }
+  .hud .nitro-track { flex: 1; height: 4px; margin: 0; }
 }
 #ui-overlay .screen-wrap :is(h1,h2), .pit-guide h3 {
   font-family: var(--race-display);
