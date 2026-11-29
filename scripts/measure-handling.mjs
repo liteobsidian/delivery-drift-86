@@ -17,24 +17,26 @@ try {
   await page.goto(`http://127.0.0.1:${port}/handling-probe`);
 
   const results = await page.evaluate(async () => {
-    const [{ Car }, { CARS, DT }, { World }, { driftTip, isControlledDrift }] = await Promise.all([
+    const [{ Car }, { CARS, DT, tunedSpec }, { World }, { driftTip, isControlledDrift }] = await Promise.all([
       import("/src/game/car.ts"), import("/src/game/config.ts"),
       import("/src/game/world.ts"), import("/src/game/drift-pay.ts"),
     ]);
-    const stock = CARS.find(({ id }) => id === "ae86");
     const round = (value, digits = 2) => Number(value.toFixed(digits));
     const routes = [
-      { map: "tokyo", roadId: "drift-ring", startIndex: 0, steer: 0.38 },
-      { map: "yokohama", roadId: "port-roundabout", startIndex: 0, steer: 0.55 },
+      { map: "tokyo", roadId: "drift-ring", steer: 0.38 },
+      { map: "yokohama", roadId: "port-roundabout", steer: 0.55 },
     ];
+    const tokyo = routes[0];
+    routes.push({ ...tokyo, wet: true }, { ...tokyo, carId: "vaz2107turbo" }, { ...tokyo, carId: "vaz2107turbo", tires: 3 });
 
-    return routes.map(({ map, roadId, startIndex, steer }) => {
+    return routes.map(({ map, roadId, steer, carId = "ae86", tires = 0, wet = false }) => {
       const world = new World(map);
-      const car = new Car(stock);
+      if (wet) world.puddleAt = (x, z) => ({ x, z, r: 1 });
+      const stock = CARS.find(({ id }) => id === carId);
+      const car = new Car(tunedSpec(stock, { engine: 0, suspension: 0, turbo: 0, tires }));
       try {
         const road = world.layout.roads.find(({ id }) => id === roadId);
-        const start = road.points[startIndex];
-        const next = road.points[startIndex + 1];
+        const [start, next] = road.points;
         const heading = Math.atan2(next.x - start.x, next.z - start.z);
         const entrySpeed = 12;
         const steerStart = 12;
@@ -74,7 +76,7 @@ try {
           };
         };
         return {
-          map, roadId, start, entrySpeed, steer,
+          map, roadId, start, entrySpeed, steer, carId, tires, wet,
           runs: Array.from({ length: 5 }, run),
         };
       } finally {

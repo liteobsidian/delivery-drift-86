@@ -3,6 +3,7 @@ import type { CarSpec } from "./types";
 import type { InputState } from "./input";
 import type { World } from "./world";
 import type { LoadedModel } from "./assets";
+import { handbrakeGrip } from "./handling";
 import { prepareCarLivery, prepareHeroLivery, setCarLiveryVisible, type PaintSurface } from "./car-livery";
 
 export interface CarStepResult {
@@ -60,6 +61,7 @@ export class Car {
   private animT = 0;
   onSmoke: ((x: number, z: number, strong: boolean) => void) | null = null;
   private curbBump = 0;
+  private lateralGripScale = 1;
 
   constructor(spec: CarSpec) {
     this.spec = spec;
@@ -128,6 +130,7 @@ export class Car {
     this.inFlight = false;
     this.flipT = -1;
     this.curbBump = 0;
+    this.lateralGripScale = 1;
     this.body.position.y = 0;
     this.body.rotation.x = 0;
     this.body.rotation.z = 0;
@@ -308,11 +311,12 @@ export class Car {
     speed = this.vel.dot(fwd2);
     tmpLat.copy(this.vel).addScaledVector(fwd2, -speed);
     const latMag = tmpLat.length();
+    this.lateralGripScale = handbrakeGrip(this.lateralGripScale, input.handbrake, dt);
     const gripRate =
       this.spec.grip *
       surfaceGrip *
       (this.gripPenalty ? 0.72 : 1) *
-      (input.handbrake ? 0.16 : 1);
+      this.lateralGripScale;
     const kill = Math.min(1, gripRate * dt);
     this.vel.addScaledVector(tmpLat, -kill);
     res.drift = latMag;

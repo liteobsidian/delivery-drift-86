@@ -23,7 +23,7 @@ import { ACTIVITY_MODES, type ActivityMode, type CarSpec, type GameScreen, type 
 import { PROFILE_KEY, ProfileStore, type SaveStatus } from "./storage";
 import { AudioSystem } from "./audio";
 import { Input } from "./input";
-import { driftTip, isControlledDrift } from "./drift-pay";
+import { driftLinkTime, driftTip, isControlledDrift } from "./drift-pay";
 import { EVENTS, nextEvent, canRace, mapOpen, settleEvent, goal, type CareerEvent } from "./career";
 import { Roadside } from "./roadside";
 import { World } from "./world";
@@ -177,6 +177,7 @@ export class Game {
   private driftIdleTime = 0;
   private driftMultiplier = 1;
   private driftCrashThisStep = false;
+  private driftLinkLeft = 0;
   private timeAttackCourse: TimeAttackCourse | null = null;
   private timeAttackCheckpointIndex = 0;
   private debris: THREE.Mesh[] = [];
@@ -1750,6 +1751,7 @@ export class Game {
     this.driftIdleTime = 0;
     this.driftMultiplier = 1;
     this.driftCrashThisStep = false;
+    this.driftLinkLeft = 0;
     this.orderFines = 0;
     this.bonusMoney = 0;
     this.trafficHits = 0;
@@ -2324,8 +2326,8 @@ export class Game {
       }
     }
 
-    const controlledDrift = isControlledDrift(inp.handbrake, inp.steer, res.drift, res.speed,
-      !res.airborne && !res.rolled && !this.car.isFlipping && !this.car.wrecked && !this.driftCrashThisStep);
+    const canDrift = !res.airborne && !res.rolled && !this.car.isFlipping && !this.car.wrecked && !this.driftCrashThisStep;
+    const controlledDrift = isControlledDrift(inp.handbrake, inp.steer, res.drift, res.speed, canDrift);
     if (this.nevaRun) {
       const clean = !lamp && !res.offRoad && !res.airborne && !res.rolled && !this.car.isFlipping && !this.car.wrecked
         && res.impact <= 3 && tHit <= 0;
@@ -2336,7 +2338,9 @@ export class Game {
         if (points) this.audio.uiClick();
       }
     } else if (this.mode === "drift-trial") {
-      this.updateDriftChain(controlledDrift ? res.drift : 0, res.speed, dt);
+      const clean = canDrift && !lamp && res.impact === 0 && tHit <= 0;
+      this.driftLinkLeft = driftLinkTime(this.driftLinkLeft, controlledDrift, inp.handbrake, res.drift, res.speed, clean, dt);
+      this.updateDriftChain(controlledDrift || this.driftLinkLeft > 0 ? res.drift : 0, res.speed, dt);
     }
     if (controlledDrift) this.paidDriftSeconds += dt;
     if (!controlledDrift || driftTip(this.paidDriftSeconds) - this.driftCredited >= 5) this.creditDrift();
