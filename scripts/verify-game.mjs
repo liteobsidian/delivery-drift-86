@@ -382,6 +382,7 @@ await page.locator('[data-a="weekly:0"]').click();
 await waitForRaceStart(page);
 await page.evaluate(() => window.__gameDebug?.finishWeekly?.());
 if ((await page.evaluate(() => window.__gameDebug?.weeklyProgress?.()?.completed?.length)) !== 1) fail("Completing a weekly route was not saved");
+if (await page.locator('.finish-puzzle').count()) fail("The puzzle appeared after the first race");
 await page.locator('[data-a="menu"]').click();
 await page.locator('[data-a="profile"]').click();
 await page.locator('[data-a="weekly-tab"]').click();
@@ -389,6 +390,7 @@ await page.locator('[data-a="weekly:0"]').click();
 await waitForRaceStart(page);
 await page.evaluate(() => window.__gameDebug?.finishWeekly?.());
 if ((await page.evaluate(() => window.__gameDebug?.weeklyProgress?.()?.completed?.length)) !== 1) fail("Replaying a weekly route changed completed route progress");
+if (await page.locator('.finish-puzzle').count()) fail("The puzzle appeared after the second race");
 await page.locator('[data-a="menu"]').click();
 await page.locator('[data-a="profile"]').click();
 if (!(await page.evaluate(() => Object.keys((JSON.parse(localStorage.getItem("delivery-drift-86-save-v2") ?? "{}").records ?? {})).some((key) => key.includes(":delivery:"))))) fail("Delivery personal records were not saved");
@@ -473,6 +475,30 @@ for (const [mode, label] of [["drift-trial", "DRIFT TRIAL"], ["time-attack", "TI
   const freeLapKey = "tokyo:time-attack-course-v1:ae86";
   if (mode === "time-attack" && (after.lapSplits[freeLapKey]?.length !== 5 || after.lapSplits[freeLapKey].at(-1) !== after.records[freeLapKey])) {
     fail("Time Attack did not attach each gate to the matching personal best");
+  }
+  if (mode === "drift-trial") {
+    const offer = page.locator(".finish-puzzle");
+    const puzzle = page.locator("dialog.reward-puzzle[open]");
+    await page.setViewportSize({ width: 568, height: 320 });
+    await offer.click();
+    if (!(await puzzle.locator("img").evaluate(img => img.decode().then(() => img.naturalWidth > 0)))) fail("The puzzle illustration did not load");
+    const boardFits = await puzzle.locator(".reward-puzzle-board").evaluate(board => {
+      const { left, right, top, bottom } = board.getBoundingClientRect();
+      return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight;
+    });
+    if (!boardFits) fail("The whole puzzle board did not fit a small handset");
+    await puzzle.getByRole("button", {name: "Позже"}).click();
+    await offer.click();
+    for (const [a,b] of [[1,8],[3,5],[4,9]]) {
+      await puzzle.getByRole("button", {name: `Плитка ${a}, место ${b}`, exact:true}).click();
+      await puzzle.getByRole("button", {name: `Плитка ${b}, место ${a}`, exact:true}).click();
+    }
+    await puzzle.getByText('Открыта ливрея «Янтарь порта»!').waitFor();
+    await puzzle.getByRole("button", {name:"Готово"}).click();
+    await offer.waitFor({state:"hidden"});
+    const claimed = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")).rewardPuzzle);
+    if (claimed.fragments !== 1 || claimed.available) fail("Solving the puzzle did not consume the offer and save its reward");
+    await page.setViewportSize({ width: 1280, height: 720 });
   }
   await page.screenshot({ path: join(SHOTS, `mode-${mode}-result.png`) });
   const hasRecord = await page.evaluate((mode) => Object.keys((JSON.parse(localStorage.getItem("delivery-drift-86-save-v2") ?? "{}").records ?? {})).some((key) => key.includes(mode === "time-attack" ? ":time-attack-course-v1:" : `:${mode}:`)), mode);

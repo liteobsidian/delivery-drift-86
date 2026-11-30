@@ -26,7 +26,7 @@ const BAKED_ROOF_FLOOR = 0.91;
 
 const stripeColor = new THREE.Color(0xeef2f8);
 const stripeEmissive = new THREE.Color(0xbfc8dd).multiplyScalar(0.12);
-const liveryByCar = new WeakMap<THREE.Object3D, (visible: boolean) => void>();
+const liveryByCar = new WeakMap<THREE.Object3D, { setVisible(visible: boolean): void; setColor(color?: number): void }>();
 
 export function prepareHeroLivery(
   root: THREE.Group,
@@ -34,16 +34,17 @@ export function prepareHeroLivery(
   key: HeroModelKey,
   body: THREE.Mesh,
   paintSurfaces: PaintSurface[],
+  customColor?: number,
 ): void {
   if (paintSurfaces.length > 0) {
-    prepareCarLivery(root, paintSurfaces, new THREE.Box3().setFromObject(model), [[0.08, 0.92]]);
+    prepareCarLivery(root, paintSurfaces, new THREE.Box3().setFromObject(model), [[0.08, 0.92]], undefined, customColor);
     return;
   }
   const sections = BAKED_PAINT_SECTIONS[key];
   const material = body.material as THREE.MeshStandardMaterial | THREE.Material[];
   if (sections && !Array.isArray(material) && material.isMeshStandardMaterial &&
       material.map && !/glass|window/i.test(material.name)) {
-    prepareCarLivery(root, [{ mesh: body, material }], new THREE.Box3().setFromObject(model), sections, BAKED_ROOF_FLOOR);
+    prepareCarLivery(root, [{ mesh: body, material }], new THREE.Box3().setFromObject(model), sections, BAKED_ROOF_FLOOR, customColor);
   }
 }
 
@@ -54,6 +55,7 @@ export function prepareCarLivery(
   bounds: THREE.Box3,
   sections: PaintSections,
   roofFloor = -1,
+  customColor?: number,
 ): void {
   const size = bounds.getSize(new THREE.Vector3());
   if (size.x <= 0 || size.z <= 0) return;
@@ -65,6 +67,8 @@ export function prepareCarLivery(
   const starts = { value: new THREE.Vector3(first[0], second[0], third[0]) };
   const ends = { value: new THREE.Vector3(first[1], second[1], third[1]) };
   const enabled = { value: false };
+  const color = { value: stripeColor.clone() };
+  const stripeWidth = { value: 0.10 };
   const fits = surfaces.map(({ mesh, material }) => {
     mesh.updateWorldMatrix(true, false);
     return {
@@ -74,10 +78,14 @@ export function prepareCarLivery(
     };
   });
   let installed = false;
+  let standardVisible = false;
 
-  liveryByCar.set(root, (visible) => {
-    enabled.value = visible;
-    if (installed || !visible) return;
+  const update = () => {
+    enabled.value = standardVisible || customColor !== undefined;
+    stripeWidth.value = customColor === undefined ? 0.10 : 0.16;
+    if (customColor === undefined) color.value.copy(stripeColor);
+    else color.value.setHex(customColor);
+    if (installed || !enabled.value) return;
     installed = true;
     for (const { material, frame, normals } of fits) {
       material.customProgramCacheKey = () => "car-livery";
@@ -89,7 +97,8 @@ export function prepareCarLivery(
         shader.uniforms.carLiveryStarts = starts;
         shader.uniforms.carLiveryEnds = ends;
         shader.uniforms.carLiveryRoofFloor = { value: roofFloor };
-        shader.uniforms.carStripeColor = { value: stripeColor };
+        shader.uniforms.carStripeColor = color;
+        shader.uniforms.carStripeWidth = stripeWidth;
         shader.uniforms.carStripeEmissive = { value: stripeEmissive };
         shader.vertexShader = shader.vertexShader
           .replace("#include <common>", `#include <common>
@@ -110,6 +119,7 @@ export function prepareCarLivery(
             uniform vec3 carLiveryEnds;
             uniform float carLiveryRoofFloor;
             uniform vec3 carStripeColor;
+            uniform float carStripeWidth;
             uniform vec3 carStripeEmissive;
           `)
           .replace("#include <emissivemap_fragment>", `#include <emissivemap_fragment>
@@ -117,7 +127,7 @@ export function prepareCarLivery(
               vec3 panels = min(vCarLivery.z - carLiveryStarts, carLiveryEnds - vCarLivery.z);
               panels.y = mix(-1.0, panels.y, step(carLiveryRoofFloor, vCarLivery.y));
               float frontToBack = max(panels.x, max(panels.y, panels.z));
-              float across = 0.10 - abs(abs(vCarLivery.x) - carLiveryCenter);
+              float across = carStripeWidth - abs(abs(vCarLivery.x) - carLiveryCenter);
               float edge = min(frontToBack, across);
               float paint = smoothstep(0.0, max(fwidth(edge), 0.0001), edge)
                 * smoothstep(0.2, 0.55, vCarLivery.w);
@@ -130,9 +140,18 @@ export function prepareCarLivery(
       };
       material.needsUpdate = true;
     }
+  };
+  liveryByCar.set(root, {
+    setVisible(visible) { standardVisible = visible; update(); },
+    setColor(tint) { customColor = tint; update(); },
   });
+  if (customColor !== undefined) update();
 }
 
 export function setCarLiveryVisible(root: THREE.Object3D, visible: boolean): void {
-  liveryByCar.get(root)?.(visible);
+  liveryByCar.get(root)?.setVisible(visible);
+}
+
+export function setCarLiveryColor(root: THREE.Object3D, color?: number): void {
+  liveryByCar.get(root)?.setColor(color);
 }

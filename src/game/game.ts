@@ -30,6 +30,8 @@ import { PORT_DELIVERIES } from "./port-career";
 import { PETERBURG_DELIVERY } from "./peterburg-career";
 import { buildCareerDriftMarkings } from "./career-visuals";
 import { DriftPractice, PRACTICE_LIMIT, PRACTICE_MIN_SECONDS } from "./drift-practice";
+import { GARAGE_PAINTS, grantGarageReward, nextGaragePaint, recordRewardRace } from "./reward-puzzle";
+import { showRewardPuzzle } from "./reward-puzzle-dialog";
 import { formatLapSplitDelta, lapSplitDelta } from "./lap-splits";
 import { Roadside } from "./roadside";
 import { World } from "./world";
@@ -57,6 +59,7 @@ const COUNTDOWN_BEAT_MS = 1000;
 const DRIFT_BANK_DELAY = 0.7;
 const DRIFT_NOTICE_SECONDS = 1.5;
 const SINK_SECONDS = 0.9;
+const PUZZLE_ENTRY = `<span><small>Чертёж AE86</small><strong>Ночной причал</strong></span><i aria-hidden="true">›</i>`;
 const PRACTICE_TITLE = "Тренировка дрифта";
 const PRACTICE_PHASES = { approach: "Вход · разгон до линии", hold: "Удержание · держи занос", exit: "Выход · выпрями машину" };
 const WORLD_CACHE_LIMIT = 2;
@@ -136,6 +139,8 @@ export class Game {
   private radioCar: Car | null = null;
   private practiceCar: Car | null = null;
   private practiceRun: DriftPractice | null = null;
+  private rewardPrompt = false;
+  private rewardDialog?: HTMLDialogElement;
   private practiceSeenHelp = false;
   private radioRun: RadioRun | null = null;
   private radioCache: THREE.Group | null = null;
@@ -289,7 +294,7 @@ export class Game {
     this.scene.add(this.ambientLight, this.keyLight, this.accentLight);
 
     const upgrades = this.currentUpgrades();
-    this.careerCar = new Car(tunedSpec(this.currentCarSpec(), upgrades));
+    this.careerCar = new Car(tunedSpec(this.withGaragePaint(this.currentCarSpec()), upgrades));
     this.careerCar.setUpgrades(upgrades);
     this.configureCar(this.careerCar);
     this.car = this.careerCar;
@@ -608,9 +613,9 @@ export class Game {
   }
 
   private showroomSpec(): CarSpec {
-    if (this.screen === "cars") return CARS[this.garageIndex];
+    if (this.screen === "cars") return this.withGaragePaint(CARS[this.garageIndex]);
     if (this.screen === "neva-contract") return NEVA_CAR;
-    return this.currentCarSpec();
+    return this.withGaragePaint(this.currentCarSpec());
   }
 
   private refreshShowroom(): void {
@@ -700,6 +705,7 @@ export class Game {
     });
     if (conflict) {
       this.tutorialEl.close();
+      this.rewardDialog?.close();
       this.updateCountdown();
       this.input.setDriving(false);
       this.audio.stopMusic();
@@ -1097,6 +1103,9 @@ export class Game {
     const missing = complete ? 0 : Math.max(0, cost - this.profile.money);
     const detail = this.screenEl.querySelector<HTMLElement>(".pit-detail")!;
     detail.dataset.part = key;
+    const progress = this.profile.rewardPuzzle;
+    const unlocked = body && car.id === "ae86" ? GARAGE_PAINTS.filter((paint) => paint.fragments <= progress.fragments) : [];
+    const liveries = unlocked.length ? [{ id: 0, name: "Заводская", color: car.color }, ...unlocked] : [];
     detail.innerHTML = `
       <div class="pit-readout"><small>${body ? "ОБСЛУЖИВАНИЕ" : `ТЮНИНГ / УРОВЕНЬ ${level} ИЗ ${UPGRADE_MAX}`}</small>
       <h3>${def?.name ?? "Кузов"}</h3>
@@ -1104,8 +1113,24 @@ export class Game {
       <div class="pit-stat"><span>${metric}</span><b>${from}${complete ? "" : ` <em>→ ${to}</em>`} ${unit}</b></div>
       ${missing ? `<span class="pit-missing">Не хватает ₽ ${rubles.format(missing)}</span>` : ""}</div>
       <button class="pit-install" data-a="${body ? "repair" : `up:${key}`}" ${complete || missing ? "disabled" : ""}>
-        ${complete ? (body ? "Кузов исправен" : "Макс. уровень") : `${body ? "Ремонт" : "Установить"} <b>₽ ${rubles.format(cost)}</b>`}</button>`;
-    this.bindScreen({ repair: () => this.repairCar() }, detail);
+        ${complete ? (body ? "Кузов исправен" : "Макс. уровень") : `${body ? "Ремонт" : "Установить"} <b>₽ ${rubles.format(cost)}</b>`}</button>
+      ${liveries.length ? `<div class="garage-liveries" role="group" aria-label="Ливреи AE86"><small>Ливрея AE86</small>
+        <div class="garage-livery-options">${liveries.map(({ id, name, color }) => `<button type="button" data-a="paint:${id}" aria-pressed="${id === progress.paint}">
+          <i aria-hidden="true" style="--livery-color:#${color.toString(16).padStart(6, "0")}"></i>${name}</button>`).join("")}</div></div>` : ""}
+      ${progress.available ? `<button type="button" class="puzzle-entry garage-puzzle-link" data-a="reward-puzzle">${PUZZLE_ENTRY}</button>` : ""}`;
+    this.bindScreen({
+      repair: () => this.repairCar(),
+      "reward-puzzle": () => this.openRewardPuzzle(),
+      ...Object.fromEntries(liveries.map(({ id }) => [`paint:${id}`, () => {
+        progress.paint = id;
+        this.careerCar.setLiveryColor(this.withGaragePaint(car).liveryColor);
+        this.refreshShowroom();
+        this.persistProfile();
+        for (const option of detail.querySelectorAll<HTMLButtonElement>(".garage-livery-options button")) {
+          option.setAttribute("aria-pressed", String(option.dataset.a === `paint:${id}`));
+        }
+      }])),
+    }, detail);
     for (const tab of this.screenEl.querySelectorAll<HTMLButtonElement>(".pit-rack button")) {
       const selected = tab.dataset.a === `part:${key}`;
       tab.setAttribute("aria-pressed", String(selected));
@@ -1348,6 +1373,9 @@ export class Game {
       <span>${label}</span><strong>${Math.round(value)}<small>%</small></strong>
       <i aria-hidden="true" style="--level:${Math.max(0,Math.min(100,value))}%"></i></div>`).join("") ?? "";
     const rewards = r.rewards?.map(({label,amount}) => `<div class="finish-reward"><span>${label}</span><b>₽${rubles.format(amount)}</b></div>`).join("") ?? "";
+    const puzzleEntry = this.rewardPrompt && this.profile.rewardPuzzle.available
+      ? `<button class="puzzle-entry finish-puzzle" type="button" data-a="reward-puzzle">${PUZZLE_ENTRY}</button>` : "";
+    const shareBox = r.nevaScore === undefined ? "" : `<div class="neva-share" hidden><input aria-label="Ссылка на вызов" readonly><small role="status"></small></div>`;
     this.screenEl.style.display = "flex";
     this.screenEl.innerHTML = `
       <section class="race-finish result ${r.ok ? "ok" : "bad"}" aria-labelledby="finish-heading" style="--finish-art:url('${MAP_PREVIEWS[this.world.mapId]}')">
@@ -1367,7 +1395,7 @@ export class Game {
             ${r.record ? `<div class="finish-record"><i aria-hidden="true">★</i><span>Личный рекорд</span><strong>${r.record}</strong></div>` : ""}
             <ul class="result-lines">${detailRows}</ul>
           </div>
-          ${r.nevaScore === undefined ? "" : `<div class="neva-share" hidden><input aria-label="Ссылка на вызов" readonly><small role="status"></small></div>`}
+          ${puzzleEntry || shareBox ? `<div class="finish-extras">${puzzleEntry}${shareBox}</div>` : ""}
         </div>
         <footer class="finish-actions">
           <button type="button" class="finish-back" data-a="menu"><i aria-hidden="true">‹</i> В меню</button>
@@ -1378,6 +1406,7 @@ export class Game {
       </section>`;
     this.bindScreen({
       "career-next": () => this.continueCareer(),
+      "reward-puzzle": () => this.openRewardPuzzle(),
       more: () => this.gotoOrders(),
       replay: () => {
         if (this.practiceRun) this.startPractice();
@@ -1387,6 +1416,36 @@ export class Game {
       "share-neva": () => { if (r.nevaScore !== undefined) void this.shareNeva(r.nevaScore); },
       garage: () => this.showScreen("garage"),
       menu: () => this.showScreen("title"),
+    });
+  }
+
+  private openRewardPuzzle(): void {
+    const progress = this.profile.rewardPuzzle;
+    const next = nextGaragePaint(progress);
+    if (this.rewardDialog || !progress.available || !next) return;
+    const origin = this.screen;
+    const trigger = this.screenEl.querySelector<HTMLButtonElement>('[data-a="reward-puzzle"]');
+    const { paint, earned, needed } = next;
+    this.rewardDialog = showRewardPuzzle(this.overlay, progress.fragments, { name: paint.name, color: `#${paint.color.toString(16).padStart(6, "0")}`, earned, needed }, () => {
+      if (this.saveStatus === "conflict" || this.profileStore.changedElsewhere()) {
+        this.showSaveStatus("conflict");
+        return "Сохранение изменилось в другой вкладке.";
+      }
+      const reward = grantGarageReward(progress);
+      if (!reward) return "Пазл собран.";
+      if (reward.unlocked && this.profile.carId === "ae86") this.garagePart = "body";
+      this.persistProfile();
+      if (this.saveStatus !== "saved") return "Награда ждёт сохранения. Закрой пазл, чтобы повторить запись.";
+      this.audio.success();
+      return reward.unlocked ? `Открыта ливрея «${reward.paint.name}»!` : `Фрагменты чертежа ${reward.earned} из ${reward.needed}.`;
+    }, () => {
+      this.rewardDialog = undefined;
+      if (this.disposed || this.screen !== origin || this.saveStatus === "conflict") return;
+      if (progress.available) trigger?.focus();
+      else {
+        this.showScreen(origin);
+        this.screenEl.querySelector<HTMLElement>(origin === "garage" ? '.pit-rack [aria-pressed="true"]' : ".finish-next")?.focus();
+      }
     });
   }
 
@@ -1530,6 +1589,11 @@ export class Game {
     return CARS.find((c) => c.id === this.profile.carId) ?? CARS[0];
   }
 
+  private withGaragePaint(car: CarSpec): CarSpec {
+    const paint = car.id === "ae86" ? GARAGE_PAINTS.find((item) => item.id === this.profile.rewardPuzzle.paint) : undefined;
+    return paint ? { ...car, liveryColor: paint.color } : car;
+  }
+
   private heroFor(car: CarSpec): LoadedModel | undefined {
     const model = this.heroModels.get(car.glb);
     return typeof model === "object" ? model : undefined;
@@ -1610,7 +1674,7 @@ export class Game {
 
   private applyCarSpec(): void {
     const up = this.currentUpgrades();
-    const car = this.currentCarSpec();
+    const car = this.withGaragePaint(this.currentCarSpec());
     this.careerCar.setSpec(tunedSpec(car, up), this.heroFor(car) ?? null);
     this.careerCar.setUpgrades(up);
     this.requestHero(car.glb);
@@ -1831,6 +1895,7 @@ export class Game {
   }
 
   private startOrder(o: Order, mode: ActivityMode = "delivery"): void {
+    this.rewardPrompt = false;
     this.mode = mode;
     this.hudEl.dataset.mode = mode;
     this.hudEl.dataset.practice = String(!!this.practiceRun);
@@ -2887,6 +2952,7 @@ export class Game {
 
   private completeOrder(ok: boolean, reason: string): void {
     if (!this.order) return;
+    this.rewardPrompt = recordRewardRace(this.profile.rewardPuzzle);
     const o = this.order;
     this.creditDrift();
     this.world.hideDestination();
@@ -3330,6 +3396,7 @@ export class Game {
 
   dispose(): void {
     this.disposed = true;
+    this.rewardDialog?.close();
     this.stop();
     document.removeEventListener("visibilitychange", this.visibilityChanged);
     window.removeEventListener("storage", this.storageChanged);

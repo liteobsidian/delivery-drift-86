@@ -4,7 +4,7 @@ import type { InputState } from "./input";
 import type { World } from "./world";
 import type { LoadedModel } from "./assets";
 import { handbrakeGrip } from "./handling";
-import { prepareCarLivery, prepareHeroLivery, setCarLiveryVisible, type PaintSurface } from "./car-livery";
+import { prepareCarLivery, prepareHeroLivery, setCarLiveryColor, setCarLiveryVisible, type PaintSurface } from "./car-livery";
 
 export interface CarStepResult {
   speed: number;
@@ -82,6 +82,11 @@ export class Car {
   /** Attach/detach a detailed library body (used when assets finish loading). */
   setHeroModel(model: LoadedModel | null): void {
     if (model !== this.heroModel) this.setSpec(this.spec, model);
+  }
+
+  setLiveryColor(color?: number): void {
+    this.spec = { ...this.spec, liveryColor: color };
+    setCarLiveryColor(this.body, color);
   }
 
   /** Full visual reset — used after repairs too. */
@@ -576,7 +581,7 @@ export function buildCarMesh(
   prepareCarLivery(root, [{ mesh: bodyMesh, material: bodyMat }], bodyBounds, [
     [0.08, cabinFront - 0.01],
     [cabinRear + 0.01, 0.92],
-  ]);
+  ], undefined, spec.liveryColor);
 
   // bumpers / skirt
   const skirt = new THREE.Mesh(
@@ -862,7 +867,7 @@ export function buildHeroMesh(
   glow.userData.ownCarGeometry = true;
   root.add(glow);
 
-  prepareHeroLivery(root, inner, spec.glb, bodyMesh, paintSurfaces);
+  prepareHeroLivery(root, inner, spec.glb, bodyMesh, paintSurfaces, spec.liveryColor);
   onParts?.({
     bodyMesh: bodyMesh as THREE.Mesh,
     glassMats,

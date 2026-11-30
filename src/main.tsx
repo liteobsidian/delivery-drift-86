@@ -9,6 +9,7 @@ import "./event-select.css";
 import "./race-result.css";
 import "./player-hub.css";
 import "./race-shell.css";
+import "./reward-puzzle.css";
 import App from './App.tsx'
 
 createRoot(document.getElementById('root')!).render(

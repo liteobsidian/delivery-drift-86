@@ -1,4 +1,5 @@
 /** Shared game types. */
+import type { RewardProgress } from "./reward-puzzle";
 
 export interface Vec3Like {
   x: number;
@@ -68,6 +69,7 @@ export interface Profile {
   lapSplits: Record<string, number[]>;
   weeklyCompletions: Record<string, string[]>;
   weeklyEventWeek: string | null;
+  rewardPuzzle: RewardProgress;
   neva: { bestScore: number; mastered: boolean; seenHelp: boolean };
 }
 
@@ -90,6 +92,7 @@ export interface CarSpec {
   /** Achievement that can also unlock the car, as an alternative to deliveries. */
   unlockAchievement?: string;
   color: number;
+  liveryColor?: number;
   accent: number;
   /** silhouette style for the procedural body */
   body?: "hatch" | "coupe" | "low" | "sedan";
