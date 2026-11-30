@@ -19,6 +19,7 @@ import { perimeterBounds, buildPerimeter } from "./city-perimeter";
 import { StreetLights } from "./street-lights";
 import { paintRoadSurface, transverseMarking } from "./road-surface";
 import { buildRampArrows, buildRampSurface, rampProfileHeight, RAMP_ARROW_LEAD, RAMP_HEIGHT, type Ramp } from "./ramps";
+import { isOpenWater } from "./water-hazard";
 
 export type { Ramp } from "./ramps";
 
@@ -190,6 +191,10 @@ export class World {
   /** true when the point is over a road surface (not inside a block) */
   isOnRoad(x: number, z: number): boolean {
     return this.roadIndex.covers(x, z);
+  }
+
+  isOpenWater(x: number, z: number): boolean {
+    return isOpenWater(this.layout.waterAreas, this.deckSites, x, z);
   }
 
   nearestRoadDist(x: number, z: number): number {

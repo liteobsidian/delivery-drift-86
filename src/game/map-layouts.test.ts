@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { ROAD_W } from "./config";
+import { isOpenWater } from "./water-hazard";
 import { CITY_LAYOUTS, cityLayoutFor, distanceToRoad, distanceToRoadPath, gantrySupports, isOnLayoutRoad, parcelClearOfRoads, sampleRoadPoint, worldLengthToTexturePixels, worldToTextureCoordinate, type CityLayout, type CityParcel, type CityPoint } from "./map-layouts";
 
 function inPolygon({ x, z }: CityPoint, points: readonly CityPoint[]): boolean {
@@ -12,12 +13,15 @@ function inPolygon({ x, z }: CityPoint, points: readonly CityPoint[]): boolean {
   return inside;
 }
 
-function onDeck(layout: CityLayout, point: CityPoint): boolean {
-  const decks = [
+function decksFor(layout: CityLayout) {
+  return [
     ...layout.landmarks.filter((site) => site.kind === "bridge"),
     ...layout.portSites.filter((site) => site.kind === "pier"),
   ];
-  return decks.some((deck) => {
+}
+
+function onDeck(layout: CityLayout, point: CityPoint): boolean {
+  return decksFor(layout).some((deck) => {
     const dx = point.x - deck.x;
     const dz = point.z - deck.z;
     const c = Math.cos(deck.rotation);
@@ -27,6 +31,18 @@ function onDeck(layout: CityLayout, point: CityPoint): boolean {
 }
 
 describe("hand-authored city layouts", () => {
+  it.each([
+    ["yokohama", { x: 85, z: 90 }, { x: 103, z: 85 }],
+    ["spb", { x: -80, z: 120 }, { x: -116, z: 121 }],
+    ["kazan", { x: 155, z: 50 }, { x: 153, z: 50 }],
+    ["sochi", { x: 0, z: -161 }, { x: 0, z: -159 }],
+  ] as const)("distinguishes open water from dry ground or a deck in %s", (id, water, safe) => {
+    const layout = cityLayoutFor(id);
+    const decks = decksFor(layout);
+    expect(isOpenWater(layout.waterAreas, decks, water.x, water.z)).toBe(true);
+    expect(isOpenWater(layout.waterAreas, decks, safe.x, safe.z)).toBe(false);
+    expect(isOpenWater(layout.waterAreas, decks, 0, 0)).toBe(false);
+  });
   it("maps world geometry into the same ground-plane scale used by road queries", () => {
     const textureSize = 2048;
     const groundSize = 436;
@@ -160,8 +176,9 @@ describe("hand-authored city layouts", () => {
   it("puts a deck under every segment of roadway crossing water", () => {
     for (const layout of Object.values(CITY_LAYOUTS)) {
       if (!layout.waterAreas.length) continue;
+      const decks = decksFor(layout);
       for (const road of layout.roads) {
-        const unsupported = (point: CityPoint) => layout.waterAreas.some((water) => inPolygon(point, water.points)) && !onDeck(layout, point);
+        const unsupported = (point: CityPoint) => isOpenWater(layout.waterAreas, decks, point.x, point.z);
         const radius = road.width / 2;
         for (const [index, a] of road.points.entries()) {
           // Round joins and caps can touch a bank even when the straight sides are clear.

@@ -857,6 +857,7 @@ await page.keyboard.press("Escape");
 await page.locator('[data-a="quit"]').click();
 if (await page.evaluate(() => localStorage.getItem("delivery-drift-86-save-v2")) !== profileBeforePractice) fail("Practice modified the saved profile");
 
+await page.setViewportSize({ width: 960, height: 540 });
 await page.locator('[data-a="play"]').click();
 await page.locator('[data-a="career"]').click();
 await page.locator('[data-a="chapter-1"]').click();
@@ -925,6 +926,22 @@ if (bridgeStart.position.x !== -64 || bridgeStart.position.z !== 58 ||
   fail("Petersburg did not start on the marked west bridge route");
 }
 await waitForRaceStart(page);
+await page.evaluate(() => {
+  const debug = window.__gameDebug;
+  debug.damageTest();
+  debug.damageTest();
+  debug.teleport(-80, 120);
+});
+await page.waitForFunction(() => window.__gameDebug.carVisualHeight() < -0.5);
+await page.locator(".result.bad").getByText("Машина затонула.").waitFor();
+const drownedSave = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
+if (drownedSave.career["spb-delivery"]) fail("A run that ended in open water awarded career stars");
+await page.locator('[data-a="career-next"]').click();
+await waitForRaceStart(page);
+if (!(await page.evaluate(() => {
+  const debug = window.__gameDebug;
+  return debug.carVisualHeight() === 0 && debug.hp() > 0 && !debug.wrecked();
+}))) fail("Retry did not recover the submerged wreck");
 await page.evaluate(() => window.__gameDebug.teleport(-116, 121));
 await page.waitForFunction(() => {
   const target = window.__gameDebug.orderDest();

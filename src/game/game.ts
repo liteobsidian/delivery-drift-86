@@ -56,6 +56,7 @@ const VERIFICATION = import.meta.env.DEV || import.meta.env.MODE === "verificati
 const COUNTDOWN_BEAT_MS = 1000;
 const DRIFT_BANK_DELAY = 0.7;
 const DRIFT_NOTICE_SECONDS = 1.5;
+const SINK_SECONDS = 0.9;
 const PRACTICE_TITLE = "Тренировка дрифта";
 const PRACTICE_PHASES = { approach: "Вход · разгон до линии", hold: "Удержание · держи занос", exit: "Выход · выпрями машину" };
 const WORLD_CACHE_LIMIT = 2;
@@ -199,6 +200,7 @@ export class Game {
   private chaseTimedOut = 0;
   private orderId = 1;
   private wasInPuddle = false;
+  private sinkLeft = 0;
   private redFinedX = new Map<World["lights"][number], number>();
   private greenCooldown = new Map<World["lights"][number], number>();
   private scrapeCooldown = 0;
@@ -446,6 +448,7 @@ export class Game {
           if (heading !== undefined) this.car.heading = heading;
         },
         cargo: () => this.car.cargo,
+        carVisualHeight: () => this.car.group.position.y,
         screen: () => this.screen,
         orderDest: () =>
           this.order ? { x: this.order.dest.x, z: this.order.dest.z } : null,
@@ -1928,6 +1931,7 @@ export class Game {
     }
     this.debris = [];
     this.wasInPuddle = false;
+    this.sinkLeft = 0;
     this.shake = 0;
     this.wreckTimer = -1;
     this.routeGuide = null;
@@ -2340,6 +2344,12 @@ export class Game {
     this.elapsed += dt;
     if (this.driftNotice && (this.driftNotice.left -= dt) <= 0) this.driftNotice = null;
     this.world.update(dt);
+    if (this.sinkLeft > 0) {
+      this.sinkLeft = Math.max(0, this.sinkLeft - dt);
+      this.car.group.position.y = -2.2 * (1 - this.sinkLeft / SINK_SECONDS);
+      if (this.sinkLeft === 0) this.completeOrder(false, "Машина затонула");
+      return;
+    }
     this.driftCrashThisStep = false;
     const inp = this.input.update();
     if (this.practiceRun) {
@@ -2357,15 +2367,14 @@ export class Game {
       this.effects.spawnSmoke(this.car.pos.x, this.car.pos.z, true);
       if (this.wreckTimer <= 0) {
         this.completeOrder(false, "Машина уничтожена");
-        this.car.hp = 20; // эвакуатор оттащил обломки, машина на ходу
-        this.car.wrecked = false;
-        this.wreckTimer = -1;
+        this.recoverWreck();
         return; // order is null now — nothing else to do this frame
       }
     }
     const prevX = this.car.pos.x;
     const prevZ = this.car.pos.z;
     const res = this.car.step(dt, inp, this.world);
+    if (this.beginSinkingIfInWater()) return;
     const signs = this.roadside.update(dt, {x:prevX,z:prevZ}, this.car.pos,
       !this.car.isFlipping && !this.car.wrecked && this.car.airY<1 && this.car.vel.lengthSq()>16);
     if (signs) {
@@ -2397,6 +2406,8 @@ export class Game {
       this.profile.stats.maxSpeedKmh = kmhNow;
 
     // traffic
+    const beforeTrafficX = this.car.pos.x;
+    const beforeTrafficZ = this.car.pos.z;
     const tHit = this.traffic.update(
       dt,
       this.car.pos,
@@ -2422,6 +2433,7 @@ export class Game {
         this.car.startRoll(Math.random() < 0.5 ? 1 : -1);
       }
     }
+    if ((this.car.pos.x !== beforeTrafficX || this.car.pos.z !== beforeTrafficZ) && this.beginSinkingIfInWater()) return;
 
     // police pursuit
     if (this.mode === "delivery" && !this.nevaRun && this.police.active) {
@@ -2809,6 +2821,27 @@ export class Game {
     this.audio.thud(1);
     this.audio.crack();
     this.toast("Машина взорвалась!", true);
+  }
+
+  private recoverWreck(): void {
+    this.car.hp = 20; // The tow makes the car drivable again.
+    this.car.wrecked = false;
+    this.wreckTimer = -1;
+  }
+
+  private beginSinkingIfInWater(): boolean {
+    const { x, z } = this.car.pos;
+    if (this.car.airY > 0 || !this.world.isOpenWater(x, z)) return false;
+    if (this.car.hp === 0) this.recoverWreck();
+    this.sinkLeft = SINK_SECONDS;
+    this.car.vel.set(0, 0, 0);
+    this.car.group.position.copy(this.car.pos);
+    this.breakDriftChain();
+    this.effects.spawnSplash(x, z);
+    this.audio.updateEngine(0, 0, 0);
+    this.audio.splash();
+    this.toast("Машина тонет!", true);
+    return true;
   }
 
   private updateRadioRun(run: RadioRun, dt: number): void {
