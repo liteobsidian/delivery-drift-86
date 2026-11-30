@@ -101,7 +101,8 @@ export function createShowroom() {
       camera.updateProjectionMatrix();
     },
     setCar(spec: CarSpec, up: UpgradeLevels, model: LoadedModel): void {
-      const tune = `${up.engine}${up.tires}${up.suspension}${up.turbo}:${spec.liveryColor ?? ""}`;
+      const style = spec.vehicleLook;
+      const tune = `${up.engine}${up.tires}${up.suspension}${up.turbo}:${spec.liveryColor ?? ""}:${style?.paint ?? ""}:${style?.wrap ?? ""}:${style?.rims ?? ""}`;
       if (activeModel === model && activeTune === tune) return;
       const changedCar = activeModel !== model;
 

@@ -1,5 +1,6 @@
 /** Shared game types. */
 import type { RewardProgress } from "./reward-puzzle";
+import type { VehicleLook } from "./vehicle-customization";
 
 export interface Vec3Like {
   x: number;
@@ -70,6 +71,7 @@ export interface Profile {
   weeklyCompletions: Record<string, string[]>;
   weeklyEventWeek: string | null;
   rewardPuzzle: RewardProgress;
+  vehicleLooks: Partial<Record<HeroModelKey, VehicleLook>>;
   neva: { bestScore: number; mastered: boolean; seenHelp: boolean };
 }
 
@@ -93,6 +95,7 @@ export interface CarSpec {
   unlockAchievement?: string;
   color: number;
   liveryColor?: number;
+  vehicleLook?: VehicleLook;
   accent: number;
   /** silhouette style for the procedural body */
   body?: "hatch" | "coupe" | "low" | "sedan";

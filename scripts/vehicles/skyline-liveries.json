@@ -1,0 +1,22 @@
+[
+  {
+    "id": "rainline-86",
+    "number": "86",
+    "name": "RAINLINE",
+    "primary": "#133781",
+    "secondary": "#278df0",
+    "accent": "#ecfc48",
+    "lettering": "#fffdf1",
+    "layout": "sweep"
+  },
+  {
+    "id": "ghost-grid",
+    "number": "04",
+    "name": "GHOST GRID",
+    "primary": "#242346",
+    "secondary": "#aa62fb",
+    "accent": "#ff7bac",
+    "lettering": "#fff9ff",
+    "layout": "grid"
+  }
+]

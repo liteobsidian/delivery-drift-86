@@ -7,6 +7,7 @@ import { timeAttackCourse } from "./modes";
 import { careerMedalPoints, mapAccessFor, recordDetails, weeklyRouteIds } from "./retention";
 import { ACTIVITY_MODES, MAP_IDS, type Profile } from "./types";
 import { readRewardProgress } from "./reward-puzzle";
+import { readVehicleLooks } from "./vehicle-customization";
 
 export const PROFILE_KEY = "delivery-drift-86-save-v2";
 const LEGACY_PROFILE_KEY = "delivery-drift-86-save-v1";
@@ -70,6 +71,7 @@ export function defaultProfile(): Profile {
     weeklyCompletions: {},
     weeklyEventWeek: null,
     rewardPuzzle: readRewardProgress(undefined),
+    vehicleLooks: {},
     neva: { bestScore: 0, mastered: false, seenHelp: false },
   };
 }
@@ -139,6 +141,7 @@ export function mergeProfileData(input: unknown): Profile {
   }
   if (weekKey(saved.weeklyEventWeek)) profile.weeklyEventWeek = saved.weeklyEventWeek;
   profile.rewardPuzzle = readRewardProgress(saved.rewardPuzzle);
+  profile.vehicleLooks = readVehicleLooks(object(saved.vehicleLooks));
   const neva = object(saved.neva);
   profile.neva.bestScore = Math.floor(number(neva.bestScore, 0, NEVA_CONTRACT.maxScore));
   profile.neva.mastered = neva.mastered === true;

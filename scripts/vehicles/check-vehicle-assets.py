@@ -1,0 +1,65 @@
+"""Check the model and texture contracts used by vehicle customization."""
+import json
+import struct
+from pathlib import Path
+
+from PIL import Image
+
+ASSETS = Path(__file__).resolve().parents[2] / "src/assets"
+CORNERS = ("FL", "FR", "RL", "RR")
+
+
+def gltf(name):
+    data = (ASSETS / "vehicles2" / name).read_bytes()
+    magic, version, length, chunk, kind = struct.unpack_from("<5I", data)
+    assert (magic, version, length, kind) == (0x46546C67, 2, len(data), 0x4E4F534A), name
+    return json.loads(data[20:20 + chunk])
+
+
+def check_body(model, material):
+    material_index = next(i for i, item in enumerate(model["materials"]) if item["name"] == material)
+    primitives = [primitive for mesh in model["meshes"] for primitive in mesh["primitives"]
+                  if primitive.get("material") == material_index]
+    assert primitives and all("TEXCOORD_0" in primitive["attributes"] for primitive in primitives), material
+
+
+def check_wheels(model, replaceable_rims=()):
+    nodes = {node["name"]: node for node in model["nodes"]}
+    hubs = {corner: nodes[f"hub_center_{corner}"] for corner in CORNERS}
+    for corner, hub in hubs.items():
+        x, y, z = hub["translation"]
+        other_axle = hubs[("R" if corner[0] == "F" else "F") + corner[1]]
+        assert (x < 0) == (corner[1] == "L") and y > 0, corner
+        assert (z < other_axle["translation"][2]) == (corner[0] == "F"), corner
+        children = {model["nodes"][index]["name"] for index in hub["children"]}
+        assert children and all(f"rim_{rim}_{corner}" in children for rim in replaceable_rims), corner
+
+
+def check_textures(prefix, wraps, mask=None):
+    if mask:
+        with Image.open(ASSETS / "vehicle-liveries" / f"{prefix}-paint-mask.webp") as image:
+            assert image.size == mask and image.convert("L").getextrema() == (0, 255), prefix
+    for wrap, size, translucent in wraps:
+        with Image.open(ASSETS / "vehicle-liveries" / f"{prefix}-{wrap}.webp") as image:
+            assert image.size == size and image.format == "WEBP", wrap
+            assert ("A" in image.getbands()) == translucent, wrap
+            if translucent:
+                assert image.getchannel("A").getextrema() == (0, 255), wrap
+
+
+skyline = gltf("r34-rig.glb")
+check_body(skyline, "r34_atlas")
+check_wheels(skyline, ("factory", "mesh"))
+skyline_size = (2048, 2048)
+check_textures("skyline", [(item, skyline_size, True) for item in ("rainline-86", "ghost-grid")], skyline_size)
+
+lada = gltf("vaz2107-rig.glb")
+check_body(lada, "bodypaint")
+check_wheels(lada)
+check_textures("lada", [("neva-rally", (1536, 1280), False)])
+
+ae86 = gltf("ae86.glb")
+check_body(ae86, "material_fd41c581-4839-4537-9de4-ec14a7e6dde8")
+ae86_size = (1024, 1024)
+check_textures("ae86", [(item, ae86_size, True) for item in ("amber-port", "pier-neon", "midnight-pearl")], ae86_size)
+print("Vehicle asset contracts OK: R34, LADA 2107, AE86")

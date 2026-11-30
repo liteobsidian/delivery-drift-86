@@ -1,0 +1,80 @@
+import type { HeroModelKey } from "./types";
+
+export interface VehicleLook {
+  paint: string;
+  wrap: string;
+  rims: string;
+}
+
+export const FACTORY_LOOK: Readonly<VehicleLook> = { paint: "factory", wrap: "none", rims: "factory" };
+
+interface PaintOption { id: string; name: string; color: number }
+interface WrapOption extends PaintOption { url: string }
+interface RimOption { id: string; name: string }
+interface VehicleCatalog {
+  material: string;
+  paints: readonly PaintOption[];
+  wraps: readonly WrapOption[];
+  rims: readonly RimOption[];
+  paintMask?: string;
+  rewardWraps?: Readonly<Record<number, WrapOption>>;
+}
+
+const SKYLINE_PAINTS = [
+  { id: "silver", name: "Ледяное серебро", color: 0xb9cbe1 },
+  { id: "red", name: "Гранат", color: 0xa92b3e },
+  { id: "jade", name: "Холодный нефрит", color: 0x28a899 },
+];
+
+export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
+  ae86: {
+    material: "material_fd41c581-4839-4537-9de4-ec14a7e6dde8",
+    paints: [
+      { id: "ivory", name: "Слоновая кость", color: 0xe7d8bd },
+      { id: "red", name: "Гранат", color: 0xa92b3e },
+      { id: "jade", name: "Холодный нефрит", color: 0x28a899 },
+    ],
+    wraps: [],
+    rims: [],
+    paintMask: new URL("../assets/vehicle-liveries/ae86-paint-mask.webp", import.meta.url).href,
+    rewardWraps: {
+      0xf3a648: { id: "amber-port", name: "Янтарь порта", color: 0xf3a648, url: new URL("../assets/vehicle-liveries/ae86-amber-port.webp", import.meta.url).href },
+      0x45d3c7: { id: "pier-neon", name: "Неон причала", color: 0x45d3c7, url: new URL("../assets/vehicle-liveries/ae86-pier-neon.webp", import.meta.url).href },
+      0xb48cff: { id: "midnight-pearl", name: "Полночный перламутр", color: 0xb48cff, url: new URL("../assets/vehicle-liveries/ae86-midnight-pearl.webp", import.meta.url).href },
+    },
+  },
+  r34: {
+    material: "r34_atlas",
+    paints: SKYLINE_PAINTS,
+    paintMask: new URL("../assets/vehicle-liveries/skyline-paint-mask.webp", import.meta.url).href,
+    wraps: [
+      { id: "rainline-86", name: "Rainline 86", color: 0xaabbd3, url: new URL("../assets/vehicle-liveries/skyline-rainline-86.webp", import.meta.url).href },
+      { id: "ghost-grid", name: "Ghost Grid", color: 0xe0d4f1, url: new URL("../assets/vehicle-liveries/skyline-ghost-grid.webp", import.meta.url).href },
+    ],
+    rims: [{ id: "mesh", name: "Бронза · 12" }],
+  },
+  vaz2107turbo: {
+    material: "bodypaint",
+    paints: [
+      { id: "ivory", name: "Слоновая кость", color: 0xe7d8bd },
+      { id: "red", name: "Ралли-красный", color: 0xb42b45 },
+      { id: "ice", name: "Ледяной синий", color: 0x3492c7 },
+    ],
+    wraps: [{ id: "neva-rally", name: "Нева Ралли", color: 0xffffff, url: new URL("../assets/vehicle-liveries/lada-neva-rally.webp", import.meta.url).href }],
+    rims: [],
+  },
+};
+
+export function readVehicleLooks(value: Record<string, unknown>): Partial<Record<HeroModelKey, VehicleLook>> {
+  const result: Partial<Record<HeroModelKey, VehicleLook>> = {};
+  for (const [id, catalog] of Object.entries(VEHICLE_CATALOG)) {
+    const saved = value[id] as Partial<VehicleLook> | undefined;
+    if (!saved || typeof saved !== "object") continue;
+    result[id as HeroModelKey] = {
+      paint: catalog.paints.find((option) => option.id === saved.paint)?.id ?? FACTORY_LOOK.paint,
+      wrap: catalog.wraps.find((option) => option.id === saved.wrap)?.id ?? FACTORY_LOOK.wrap,
+      rims: catalog.rims.find((option) => option.id === saved.rims)?.id ?? FACTORY_LOOK.rims,
+    };
+  }
+  return result;
+}

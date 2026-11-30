@@ -32,6 +32,7 @@ import { buildCareerDriftMarkings } from "./career-visuals";
 import { DriftPractice, PRACTICE_LIMIT, PRACTICE_MIN_SECONDS } from "./drift-practice";
 import { GARAGE_PAINTS, grantGarageReward, nextGaragePaint, recordRewardRace } from "./reward-puzzle";
 import { showRewardPuzzle } from "./reward-puzzle-dialog";
+import { FACTORY_LOOK, VEHICLE_CATALOG, type VehicleLook } from "./vehicle-customization";
 import { formatLapSplitDelta, lapSplitDelta } from "./lap-splits";
 import { Roadside } from "./roadside";
 import { World } from "./world";
@@ -1053,10 +1054,13 @@ export class Game {
     }
   }
 
-  private garagePart: keyof UpgradeLevels | "body" = "engine";
+  private garagePart: keyof UpgradeLevels | "body" | "appearance" = "engine";
 
   private renderGarage(): void {
-    const parts = [...UPGRADE_DEFS, { key: "body" as const, name: "Кузов" }];
+    const customizable = !!VEHICLE_CATALOG[this.currentCarSpec().glb];
+    if (!customizable && this.garagePart === "appearance") this.garagePart = "body";
+    const parts = [...UPGRADE_DEFS, { key: "body" as const, name: "Кузов" },
+      ...(customizable ? [{ key: "appearance" as const, name: "Стиль" }] : [])];
     this.screenEl.style.display = "grid";
     this.screenEl.innerHTML = `
       <section class="garage pit">
@@ -1067,7 +1071,7 @@ export class Game {
         </header>
         <div class="pit-car"><h2>${this.currentCarSpec().name}</h2><button data-a="cars">Сменить машину ›</button></div>
         <article class="pit-detail" aria-live="polite"></article>
-        <nav class="pit-rack" aria-label="Оборудование машины">${parts.map(part => `
+        <nav class="pit-rack" data-style="${customizable}" aria-label="Оборудование машины">${parts.map(part => `
           <button data-a="part:${part.key}" data-part="${part.key}"><i></i><span>${part.name}</span></button>`).join("")}</nav>
       </section>`;
     this.bindScreen({
@@ -1083,6 +1087,15 @@ export class Game {
 
   private renderGaragePart(): void {
     const key = this.garagePart;
+    for (const tab of this.screenEl.querySelectorAll<HTMLButtonElement>(".pit-rack button")) {
+      const selected = tab.dataset.a === `part:${key}`;
+      tab.setAttribute("aria-pressed", String(selected));
+      if (selected) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+    if (key === "appearance") {
+      this.renderVehicleStyle();
+      return;
+    }
     const def = UPGRADE_DEFS.find(item => item.key === key);
     const upgrade = this.currentUpgrades();
     const car = this.currentCarSpec();
@@ -1104,8 +1117,6 @@ export class Game {
     const detail = this.screenEl.querySelector<HTMLElement>(".pit-detail")!;
     detail.dataset.part = key;
     const progress = this.profile.rewardPuzzle;
-    const unlocked = body && car.id === "ae86" ? GARAGE_PAINTS.filter((paint) => paint.fragments <= progress.fragments) : [];
-    const liveries = unlocked.length ? [{ id: 0, name: "Заводская", color: car.color }, ...unlocked] : [];
     detail.innerHTML = `
       <div class="pit-readout"><small>${body ? "ОБСЛУЖИВАНИЕ" : `ТЮНИНГ / УРОВЕНЬ ${level} ИЗ ${UPGRADE_MAX}`}</small>
       <h3>${def?.name ?? "Кузов"}</h3>
@@ -1114,27 +1125,58 @@ export class Game {
       ${missing ? `<span class="pit-missing">Не хватает ₽ ${rubles.format(missing)}</span>` : ""}</div>
       <button class="pit-install" data-a="${body ? "repair" : `up:${key}`}" ${complete || missing ? "disabled" : ""}>
         ${complete ? (body ? "Кузов исправен" : "Макс. уровень") : `${body ? "Ремонт" : "Установить"} <b>₽ ${rubles.format(cost)}</b>`}</button>
-      ${liveries.length ? `<div class="garage-liveries" role="group" aria-label="Ливреи AE86"><small>Ливрея AE86</small>
-        <div class="garage-livery-options">${liveries.map(({ id, name, color }) => `<button type="button" data-a="paint:${id}" aria-pressed="${id === progress.paint}">
-          <i aria-hidden="true" style="--livery-color:#${color.toString(16).padStart(6, "0")}"></i>${name}</button>`).join("")}</div></div>` : ""}
       ${progress.available ? `<button type="button" class="puzzle-entry garage-puzzle-link" data-a="reward-puzzle">${PUZZLE_ENTRY}</button>` : ""}`;
     this.bindScreen({
       repair: () => this.repairCar(),
       "reward-puzzle": () => this.openRewardPuzzle(),
-      ...Object.fromEntries(liveries.map(({ id }) => [`paint:${id}`, () => {
+    }, detail);
+  }
+
+  private renderVehicleStyle(): void {
+    const model = this.currentCarSpec().glb;
+    const catalog = VEHICLE_CATALOG[model]!;
+    const look = this.profile.vehicleLooks[model] ?? FACTORY_LOOK;
+    const detail = this.screenEl.querySelector<HTMLElement>(".pit-detail")!;
+    detail.dataset.part = "appearance";
+    const progress = this.profile.rewardPuzzle;
+    const unlocked = model === "ae86" ? GARAGE_PAINTS.filter((paint) => paint.fragments <= progress.fragments) : [];
+    const controls: { field: keyof VehicleLook; label: string; entries: readonly { id: string; name: string }[] }[] = [
+      { field: "paint", label: "Краска", entries: [{ id: "factory", name: "Заводская" }, ...catalog.paints] },
+    ];
+    if (catalog.wraps.length) controls.push({ field: "wrap", label: "Ливрея", entries: [{ id: "none", name: "Без ливреи" }, ...catalog.wraps] });
+    if (catalog.rims.length) controls.push({ field: "rims", label: "Диски", entries: [{ id:"factory", name:"Серебро · 6" }, ...catalog.rims] });
+    detail.innerHTML = `<div class="pit-readout"><h3>Стиль</h3></div><div class="vehicle-style-controls">
+      ${controls.map(({field,label,entries}) => `<label><span>${label}</span><select data-look="${field}">
+        ${entries.map(({id,name}) => `<option value="${id}" ${look[field] === id ? "selected" : ""}>${name}</option>`).join("")}</select></label>`).join("")}
+      ${unlocked.length ? `<label><span>Ливрея</span><select data-look="reward-wrap">
+        ${[{ id: 0, name: "Без ливреи" }, ...unlocked].map(({ id, name }) =>
+          `<option value="${id}" ${progress.paint === id ? "selected" : ""}>${name}</option>`).join("")}</select></label>` : ""}</div>`;
+    const rewardSelect = detail.querySelector<HTMLSelectElement>('[data-look="reward-wrap"]');
+    if (rewardSelect) {
+      rewardSelect.onchange = () => {
+        const id = Number(rewardSelect.value);
+        if (this.saveStatus === "conflict" || (id && !unlocked.some((item) => item.id === id))) return;
         progress.paint = id;
-        this.careerCar.setLiveryColor(this.withGaragePaint(car).liveryColor);
+        this.careerCar.setLiveryColor(this.withGaragePaint(this.currentCarSpec()).liveryColor);
         this.refreshShowroom();
         this.persistProfile();
-        for (const option of detail.querySelectorAll<HTMLButtonElement>(".garage-livery-options button")) {
-          option.setAttribute("aria-pressed", String(option.dataset.a === `paint:${id}`));
+      };
+    }
+    for (const { field, entries } of controls) {
+      const select = detail.querySelector<HTMLSelectElement>(`[data-look="${field}"]`)!;
+      select.onchange = () => {
+        if (this.saveStatus === "conflict" || !entries.some(({id}) => id === select.value)) return;
+        const next = { ...(this.profile.vehicleLooks[model] ?? FACTORY_LOOK), [field]: select.value };
+        // A pre-painted atlas on the Lada replaces the whole color texture.
+        if (!catalog.paintMask && catalog.wraps.length && field === "paint") {
+          next.wrap = "none";
+          detail.querySelector<HTMLSelectElement>('[data-look="wrap"]')!.value = next.wrap;
         }
-      }])),
-    }, detail);
-    for (const tab of this.screenEl.querySelectorAll<HTMLButtonElement>(".pit-rack button")) {
-      const selected = tab.dataset.a === `part:${key}`;
-      tab.setAttribute("aria-pressed", String(selected));
-      if (selected) tab.scrollIntoView({ block: "nearest", inline: "nearest" });
+        this.profile.vehicleLooks[model] = next;
+        this.careerCar.setVehicleLook(next);
+        this.refreshShowroom();
+        this.persistProfile();
+      };
     }
   }
 
@@ -1590,8 +1632,9 @@ export class Game {
   }
 
   private withGaragePaint(car: CarSpec): CarSpec {
+    const look = this.profile.vehicleLooks[car.glb];
     const paint = car.id === "ae86" ? GARAGE_PAINTS.find((item) => item.id === this.profile.rewardPuzzle.paint) : undefined;
-    return paint ? { ...car, liveryColor: paint.color } : car;
+    return look || paint ? { ...car, vehicleLook: look, liveryColor: paint?.color } : car;
   }
 
   private heroFor(car: CarSpec): LoadedModel | undefined {

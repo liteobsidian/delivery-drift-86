@@ -120,3 +120,43 @@
 .garage-inspection h3,.pit-readout h3,.career-caption h3,.career-objectives h3 {
   font-family:var(--race-display,"Arial Narrow",sans-serif);font-style:italic;font-weight:800
 }
+
+.pit-rack[data-style="true"] button[data-part="appearance"] i {
+  inset: 14px 27% 28px;
+  max-height: 44px;
+  background: linear-gradient(125deg,#d9e7fa 0 34%,#823fa0 35% 54%,#ed84d7 55% 78%,#181a34 79%);
+  border: 1px solid #bc9fd7;
+  clip-path: polygon(14% 0,100% 0,87% 100%,0 100%);
+}
+.pit .pit-detail[data-part="appearance"] {
+  grid-template-rows: auto auto;
+  align-content: center;
+  gap: clamp(5px, 2vh, 16px);
+}
+.vehicle-style-controls { display: grid; gap: 5px; }
+.vehicle-style-controls label {
+  display: grid;
+  grid-template-columns: minmax(46px, .34fr) minmax(0, 1fr);
+  align-items: center;
+  gap: 6px;
+  font: 700 12px/1.1 system-ui,sans-serif;
+  color: #e4d8f6;
+}
+.vehicle-style-controls select {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 5px 6px;
+  color: #f0efff;
+  border: 1px solid #78679c;
+  border-radius: 0;
+  background: #302748;
+  font: inherit;
+}
+.vehicle-style-controls select:focus-visible { outline: 2px solid #a6efff; outline-offset: -2px; }
+@media (orientation: landscape) {
+  .pit-rack[data-style="true"] button { flex: 1 1 0; min-width: 0; }
+}
+@media (orientation: landscape) and (max-width: 740px) {
+  .pit .pit-detail[data-part="appearance"] h3 { font-size: 23px; }
+}

@@ -5,6 +5,8 @@ import type { World } from "./world";
 import type { LoadedModel } from "./assets";
 import { handbrakeGrip } from "./handling";
 import { prepareCarLivery, prepareHeroLivery, setCarLiveryColor, setCarLiveryVisible, type PaintSurface } from "./car-livery";
+import { prepareVehicleAppearance, setVehicleAppearance } from "./vehicle-materials";
+import { FACTORY_LOOK, type VehicleLook } from "./vehicle-customization";
 
 export interface CarStepResult {
   speed: number;
@@ -87,6 +89,12 @@ export class Car {
   setLiveryColor(color?: number): void {
     this.spec = { ...this.spec, liveryColor: color };
     setCarLiveryColor(this.body, color);
+    setVehicleAppearance(this.body, this.spec.vehicleLook ?? FACTORY_LOOK, color);
+  }
+
+  setVehicleLook(look: VehicleLook): void {
+    this.spec = { ...this.spec, vehicleLook: look };
+    setVehicleAppearance(this.body, look, this.spec.liveryColor);
   }
 
   /** Full visual reset — used after repairs too. */
@@ -867,7 +875,9 @@ export function buildHeroMesh(
   glow.userData.ownCarGeometry = true;
   root.add(glow);
 
-  prepareHeroLivery(root, inner, spec.glb, bodyMesh, paintSurfaces, spec.liveryColor);
+  if (!prepareVehicleAppearance(root, spec)) {
+    prepareHeroLivery(root, inner, spec.glb, bodyMesh, paintSurfaces, spec.liveryColor);
+  }
   onParts?.({
     bodyMesh: bodyMesh as THREE.Mesh,
     glassMats,
