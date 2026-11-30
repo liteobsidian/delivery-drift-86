@@ -16,14 +16,15 @@ interface VehicleCatalog {
   paints: readonly PaintOption[];
   wraps: readonly WrapOption[];
   rims: readonly RimOption[];
+  factoryRimName?: string;
   paintMask?: string;
   rewardWraps?: Readonly<Record<number, WrapOption>>;
 }
 
-const SKYLINE_PAINTS = [
-  { id: "silver", name: "Ледяное серебро", color: 0xb9cbe1 },
+const ATLAS_PAINTS = [
+  { id: "silver", name: "Серебро", color: 0xb9cbe1 },
   { id: "red", name: "Гранат", color: 0xa92b3e },
-  { id: "jade", name: "Холодный нефрит", color: 0x28a899 },
+  { id: "jade", name: "Нефрит", color: 0x28a899 },
 ];
 
 export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
@@ -32,7 +33,7 @@ export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
     paints: [
       { id: "ivory", name: "Слоновая кость", color: 0xe7d8bd },
       { id: "red", name: "Гранат", color: 0xa92b3e },
-      { id: "jade", name: "Холодный нефрит", color: 0x28a899 },
+      { id: "jade", name: "Нефрит", color: 0x28a899 },
     ],
     wraps: [],
     rims: [],
@@ -43,14 +44,55 @@ export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
       0xb48cff: { id: "midnight-pearl", name: "Полночный перламутр", color: 0xb48cff, url: new URL("../assets/vehicle-liveries/ae86-midnight-pearl.webp", import.meta.url).href },
     },
   },
+  supra: {
+    material: "supra_atlas",
+    paints: ATLAS_PAINTS,
+    paintMask: new URL("../assets/vehicle-liveries/supra-paint-mask.webp", import.meta.url).href,
+    wraps: [{ id: "apex-signal", name: "Apex Signal", color: 0x176b83, url: new URL("../assets/vehicle-liveries/supra-apex-signal.webp", import.meta.url).href }],
+    factoryRimName: "Графит",
+    rims: [{ id: "mesh", name: "Титан · 12" }],
+  },
+  silvia: {
+    material: "silvia_atlas",
+    paints: ATLAS_PAINTS,
+    paintMask: new URL("../assets/vehicle-liveries/silvia-paint-mask.webp", import.meta.url).href,
+    wraps: [{ id: "night-relay", name: "Night Relay", color: 0x254557, url: new URL("../assets/vehicle-liveries/silvia-night-relay.webp", import.meta.url).href }],
+    factoryRimName: "Серебро",
+    rims: [{ id: "mesh", name: "Бронза" }],
+  },
+  rx7: {
+    material: "rx7_atlas",
+    paints: ATLAS_PAINTS,
+    paintMask: new URL("../assets/vehicle-liveries/rx7-paint-mask.webp", import.meta.url).href,
+    wraps: [{ id: "solar-sprint", name: "Solar Sprint", color: 0x25354f, url: new URL("../assets/vehicle-liveries/rx7-solar-sprint.webp", import.meta.url).href }],
+    factoryRimName: "Серебро · 5",
+    rims: [{ id: "mesh", name: "Бронза" }],
+  },
   r34: {
     material: "r34_atlas",
-    paints: SKYLINE_PAINTS,
+    paints: ATLAS_PAINTS,
     paintMask: new URL("../assets/vehicle-liveries/skyline-paint-mask.webp", import.meta.url).href,
     wraps: [
       { id: "rainline-86", name: "Rainline 86", color: 0xaabbd3, url: new URL("../assets/vehicle-liveries/skyline-rainline-86.webp", import.meta.url).href },
       { id: "ghost-grid", name: "Ghost Grid", color: 0xe0d4f1, url: new URL("../assets/vehicle-liveries/skyline-ghost-grid.webp", import.meta.url).href },
     ],
+    factoryRimName: "Серебро · 6",
+    rims: [{ id: "mesh", name: "Бронза · 12" }],
+  },
+  nsx: {
+    material: "nsx_atlas",
+    paints: ATLAS_PAINTS,
+    paintMask: new URL("../assets/vehicle-liveries/nsx-paint-mask.webp", import.meta.url).href,
+    wraps: [{ id: "vector-six", name: "Vector Six", color: 0xc9cadb, url: new URL("../assets/vehicle-liveries/nsx-vector-six.webp", import.meta.url).href }],
+    factoryRimName: "Графит · 6",
+    rims: [{ id: "mesh", name: "Бронза · 12" }],
+  },
+  evo: {
+    material: "evo_atlas",
+    paints: ATLAS_PAINTS,
+    paintMask: new URL("../assets/vehicle-liveries/evo-paint-mask.webp", import.meta.url).href,
+    wraps: [{ id: "stage-19", name: "Stage 19", color: 0x237874, url: new URL("../assets/vehicle-liveries/evo-stage-19.webp", import.meta.url).href }],
+    factoryRimName: "Золото · 6",
     rims: [{ id: "mesh", name: "Бронза · 12" }],
   },
   vaz2107turbo: {

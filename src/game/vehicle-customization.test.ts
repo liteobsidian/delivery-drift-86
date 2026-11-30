@@ -16,11 +16,13 @@ describe("saved vehicle appearance", () => {
       r34: skyline,
       vaz2107turbo: { ...skyline, wrap: "neva-rally" },
       ae86: ["mesh"],
-      supra: skyline,
+      unknownVehicle: skyline,
+      nsx: { ...skyline, wrap: "vector-six" },
     })).toEqual({
       r34: skyline,
       vaz2107turbo: { ...FACTORY_LOOK, wrap: "neva-rally" },
       ae86: FACTORY_LOOK,
+      nsx: { ...skyline, wrap: "vector-six" },
     });
   });
 });

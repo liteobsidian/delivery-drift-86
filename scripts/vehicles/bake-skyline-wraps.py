@@ -9,6 +9,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+from vehicle_uv import pad_chart_edges, rasterize_uv
+
 HERE = Path(__file__).resolve().parent
 PROJECT = HERE.parents[1]
 MODEL = PROJECT / "src/assets/vehicles2/r34.glb"
@@ -46,52 +48,6 @@ def source_data():
     offset = view.get("byteOffset", 0)
     factory = Image.open(io.BytesIO(binary[offset:offset + view["byteLength"]])).convert("RGB")
     return faces, position, normal, uv, factory
-
-
-def uv_projection(faces, position, normal, uv, width, height):
-    # Rasterize once for the full batch. Coordinates are authored in local car metres
-    # then mapped to the atlas. The browser only samples UVs and never projects art.
-    positions = np.zeros((height, width, 3), dtype=np.float32)
-    normals = np.zeros_like(positions)
-    valid = np.zeros((height, width), dtype=bool)
-    pixels = uv * [width, height] - .5
-    for face in faces:
-        points = pixels[face]
-        mn = np.maximum(0, np.ceil(points.min(axis=0)).astype(int))
-        mx = np.minimum([width - 1, height - 1], np.floor(points.max(axis=0)).astype(int))
-        if (mx < mn).any():
-            continue
-        a, b = points[1:] - points[0]
-        determinant = a[0] * b[1] - a[1] * b[0]
-        if abs(determinant) < 1e-10:
-            continue
-        y, x = np.mgrid[mn[1]:mx[1]+1, mn[0]:mx[0]+1]
-        qx, qy = x - points[0, 0], y - points[0, 1]
-        u = (qx * b[1] - qy * b[0]) / determinant
-        v = (a[0] * qy - a[1] * qx) / determinant
-        inside = (u >= -1e-6) & (v >= -1e-6) & (u + v <= 1 + 1e-6)
-        weights = np.stack((1 - u - v, u, v), axis=-1)[inside]
-        yp, xp = y[inside], x[inside]
-        positions[yp, xp] = weights @ position[face]
-        normals[yp, xp] = weights @ normal[face]
-        valid[yp, xp] = True
-    return positions, normals, valid
-
-
-def pad_chart_edges(positions, normals, valid, margin=6):
-    """Extend samples around UV islands so mipmaps/filtering do not show triangle cracks."""
-    for _ in range(margin):
-        current = valid.copy()
-        for dy, dx in ((0, -1), (0, 1), (-1, 0), (1, 0)):
-            from_y, to_y = (slice(1, None), slice(None, -1)) if dy < 0 else (
-                (slice(None, -1), slice(1, None)) if dy > 0 else (slice(None), slice(None)))
-            from_x, to_x = (slice(1, None), slice(None, -1)) if dx < 0 else (
-                (slice(None, -1), slice(1, None)) if dx > 0 else (slice(None), slice(None)))
-            source, target = (from_y, from_x), (to_y, to_x)
-            fill = current[source] & ~valid[target]
-            positions[target][fill] = positions[source][fill]
-            normals[target][fill] = normals[source][fill]
-            valid[target][fill] = True
 
 
 def polygons(draw, sz, examples):
@@ -209,7 +165,7 @@ def main():
     w, h = factory.size
     w, h = 2 * w, 2 * h
     factory = factory.resize((w, h), Image.Resampling.BILINEAR)
-    position, normal, valid = uv_projection(faces, source_positions, source_normals, uv, w, h)
+    position, normal, valid = rasterize_uv(faces, source_positions, source_normals, uv, w, h)
     mapped = valid.sum()
     pad_chart_edges(position, normal, valid, margin=10)
     channels = np.asarray(factory, dtype=np.float32) / 255

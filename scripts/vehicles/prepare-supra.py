@@ -1,0 +1,321 @@
+"""Rebuild the four Supra wheel assemblies while retaining the factory chassis UV0.
+
+Run from the repo with Blender 4.x:
+    blender -b -t 3 --factory-startup --python-exit-code 1 --python scripts/vehicles/prepare-supra.py
+"""
+
+import json
+import math
+from pathlib import Path
+import struct
+
+import bmesh
+import bpy
+from mathutils import Matrix
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[2]
+ASSETS = ROOT / "src/assets/vehicles2"
+SOURCE = ASSETS / "supra.glb"
+OUTPUT = ASSETS / "supra-rig.glb"
+BODY_LENGTH = 4.5
+# Metres in the game frame, measured at the centre of the factory rim lips.
+AXLES = {"F": (-1.25, .824, .366), "R": (1.24, .825, .360)}
+
+
+def material(name, color, metallic, roughness):
+    mat = bpy.data.materials.new(name)
+    mat.diffuse_color = (*color, 1)
+    mat.use_nodes = True
+    surface = mat.node_tree.nodes.get("Principled BSDF")
+    surface.inputs["Base Color"].default_value = (*color, 1)
+    surface.inputs["Metallic"].default_value = metallic
+    surface.inputs["Roughness"].default_value = roughness
+    return mat
+
+
+def part(name, parent, vertices, faces, mat, smooth=False):
+    data = bpy.data.meshes.new(name)
+    data.from_pydata(vertices, [], faces)
+    data.materials.append(mat)
+    data.update()
+    bm = bmesh.new()
+    bm.from_mesh(data)
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    for face in bm.faces:
+        face.smooth = smooth
+    bm.to_mesh(data)
+    bm.free()
+    result = bpy.data.objects.new(name, data)
+    bpy.context.collection.objects.link(result)
+    if parent is not None:
+        result.parent = parent
+    return result
+
+
+def lathe(name, parent, profile, mat, segments=48):
+    angles = [math.tau * i / segments for i in range(segments)]
+    vertices = [(x, radius * math.cos(angle), radius * math.sin(angle))
+                for x, radius in profile for angle in angles]
+    faces = []
+    for row in range(len(profile)):
+        next_row = (row + 1) % len(profile)
+        for i in range(segments):
+            n = (i + 1) % segments
+            faces.append((row * segments + i, row * segments + n,
+                          next_row * segments + n, next_row * segments + i))
+    return part(name, parent, vertices, faces, mat, smooth=True)
+
+
+def rim(name, hub, side, count, narrow, finish, lip, polished):
+    vertices, faces = [], []
+    for i in range(count):
+        angle = math.tau * i / count
+        points = [(.064, -.26), (.066, .25), (.159, .17), (.264, .14),
+                  (.268, -.125), (.172, -.182)]
+        if narrow:
+            points = [(.066, -.17), (.068, .17), (.153, .15), (.267, .135),
+                      (.268, -.145), (.172, -.135)]
+        start = len(vertices)
+        for depth in (.102, .136):
+            vertices.extend((side * (depth + radius * .034),
+                             radius * math.cos(angle + offset),
+                             radius * math.sin(angle + offset))
+                            for radius, offset in points)
+        size = len(points)
+        faces.extend([tuple(start + j for j in reversed(range(size))),
+                      tuple(start + size + j for j in range(size))])
+        for j in range(size):
+            following = (j + 1) % size
+            faces.append((start + j, start + following, start + size + following, start + size + j))
+    result = part(name, hub, vertices, faces, finish)
+    bevel = result.modifiers.new("Machined spoke edges", "BEVEL")
+    bevel.width, bevel.segments = .004, 2
+    # The extra rim pieces are children of the selected variant rather than
+    # of the spinning hub so their finishes follow the rim selection.
+    lathe(name + "_lip", result, [(side * x, r) for x, r in (
+        (.11, .259), (.151, .259), (.16, .268), (.158, .279),
+        (.143, .286), (.115, .280))], lip)
+    lathe(name + "_center", result, [(side * x, r) for x, r in (
+        (.092, .002), (.151, .002), (.151, .066), (.132, .079),
+        (.102, .079))], finish)
+    lathe(name + "_badge", result, [(side * x, r) for x, r in (
+        (.15, .001), (.155, .001), (.155, .023), (.15, .027))], polished)
+
+
+def wheel(name, forward, side, track, radius, materials):
+    tire, steel, graphite, polished, titanium, brake = materials
+    carrier = bpy.data.objects.new("wheel_carrier_" + name, None)
+    bpy.context.collection.objects.link(carrier)
+    carrier.location = (side * track, -forward, radius)
+    hub = bpy.data.objects.new("hub_center_" + name, None)
+    bpy.context.collection.objects.link(hub)
+    hub.parent = carrier
+    lathe("tire_" + name, hub, [(side * x, r) for x, r in (
+        (-.174, .267), (-.178, .308), (-.159, radius - .015), (-.124, radius),
+        (.108, radius), (.142, radius - .013), (.166, radius - .039),
+        (.165, .283), (.148, .269), (.105, .256), (-.141, .254)
+    )], tire)
+    lathe("wheel_barrel_" + name, hub, [(side * x, r) for x, r in (
+        (-.143, .252), (.114, .252), (.126, .257), (.123, .271), (-.142, .270)
+    )], graphite)
+    lathe("brake_disc_" + name, hub, [(side * x, r) for x, r in (
+        (.036, .068), (.076, .068), (.076, .223), (.050, .224), (.036, .218)
+    )], steel)
+    rim("rim_factory_" + name, hub, side, 5, False, graphite, polished, polished)
+    rim("rim_mesh_" + name, hub, side, 12, True, titanium, titanium, polished)
+    # Anchor the fixed caliper at the top rear quadrant. The hub spins the
+    # disc and wheel around it, while the caliper stays on the upright.
+    min_y, max_y = (.075, .193)
+    min_z, max_z = (.121, .225)
+    vertices = [(side * x, y, z) for x in (.035, .096)
+                for y, z in ((min_y, min_z), (min_y, max_z),
+                             (max_y, max_z), (max_y, min_z))]
+    caliper = part("brake_caliper_" + name, carrier, vertices,
+                   [(0, 1, 2, 3), (4, 7, 6, 5), (0, 4, 5, 1), (2, 6, 7, 3),
+                    (3, 7, 4, 0), (1, 5, 6, 2)], brake)
+    bevel = caliper.modifiers.new("Rounded casting edges", "BEVEL")
+    bevel.width, bevel.segments = .018, 2
+    wheel_well(name, carrier.location, side, radius, tire)
+
+
+def wheel_well(name, center, side, radius, tire):
+    # The source mesh merged the wheel and inner arch. This fixed liner
+    # closes the cavity left by the cut, behind the original painted lip.
+    steps = 30
+    angles = [math.radians(-25 + 225 * i / steps) for i in range(steps + 1)]
+    profile = [(-.236, .23), (-.236, radius + .046), (.137, radius + .046)]
+    vertices = [(side * x, r * math.cos(angle), r * math.sin(angle))
+                for x, r in profile for angle in angles]
+    stride = len(angles)
+    faces = [(base + i, base + i + 1, base + stride + i + 1, base + stride + i)
+             for base in (0, stride) for i in range(steps)]
+    # The liner is seen from inside the cavity.
+    if side < 0:
+        faces = [face[::-1] for face in faces]
+    liner = part("wheel_well_" + name, None, vertices, faces, tire, smooth=True)
+    liner.location = center.copy()
+    thickness = liner.modifiers.new("Liner thickness", "SOLIDIFY")
+    thickness.thickness = .004
+
+
+def remove_baked_wheels(chassis, image, transform):
+    source = chassis.data
+    positions = [transform @ vertex.co for vertex in source.vertices]
+    pixels = list(image.pixels)
+    width, height = image.size
+    uv = source.uv_layers.active
+
+    def orange_at(coord):
+        x = min(width - 1, max(0, int(coord.x * width)))
+        y = min(height - 1, max(0, int(coord.y * height)))
+        off = (y * width + x) * 4
+        r, g, b = pixels[off:off + 3]
+        return r > .12 and r > g * 1.14 and r > b * 1.55
+
+    def wheel_face(face):
+        corners = [positions[index] for index in face.vertices]
+        if abs(sum(co.x for co in corners)) < len(corners) * .52:
+            return False
+        for forward, _, radius in AXLES.values():
+            if all((co.z - radius) ** 2 + (co.y + forward) ** 2 <= .430 ** 2
+                   for co in corners):
+                # Multiple samples protect painted arch triangles that have
+                # dark tire texels close to their UV edge.
+                samples = [uv.data[index].uv for index in face.loop_indices]
+                center = sum(samples[1:], samples[0].copy()) / len(samples)
+                return not orange_at(center) and sum(orange_at(p) for p in samples) < 2
+        return False
+
+    wheels = 0
+    degenerate = 0
+    retained = []
+    for face in source.polygons:
+        if wheel_face(face):
+            wheels += 1
+        elif face.area < 1e-10:
+            degenerate += 1
+        else:
+            retained.append(face)
+    assert 4000 < wheels < 5300, f"Unexpected Supra wheel cut: {wheels} polygons"
+
+    used = sorted({index for face in retained for index in face.vertices})
+    remap = {index: new_index for new_index, index in enumerate(used)}
+    body = bpy.data.meshes.new("Supra chassis")
+    body.from_pydata([positions[index] for index in used], [],
+                     [tuple(remap[index] for index in face.vertices) for face in retained])
+    body.materials.append(source.materials[0])
+    body_uv = body.uv_layers.new(name=uv.name)
+    for face, old_face in zip(body.polygons, retained):
+        face.use_smooth = old_face.use_smooth
+        for loop_index, old_index in zip(face.loop_indices, old_face.loop_indices):
+            body_uv.data[loop_index].uv = uv.data[old_index].uv
+    body.update()
+    chassis.data = body
+    print(f"Removed {wheels} baked wheel polygons and {degenerate} degenerate faces")
+    return [face.index for face in retained]
+
+
+def glb_chunks(path):
+    raw = path.read_bytes()
+    magic, version, byte_length, json_length, kind = struct.unpack_from("<5I", raw)
+    if (magic, version, byte_length, kind) != (0x46546C67, 2, len(raw), 0x4E4F534A):
+        raise ValueError(f"Invalid source glTF container: {path.name}")
+    return json.loads(raw[20:20 + json_length]), memoryview(raw)[28 + json_length:]
+
+
+def preserve_chassis_normals(retained):
+    """Keep the original glTF corner normals and UV0 at the freshly cut arches.
+
+    Blender encodes normals in the surrounding face basis, so a topology
+    change can shift even custom corner normals. Keep the source primitive's
+    surviving corners and merge those into the exported wheel rig.
+    """
+    source, binary = glb_chunks(SOURCE)
+    original = source["meshes"][0]["primitives"][0]
+
+    def source_values(index, dtype, columns):
+        accessor = source["accessors"][index]
+        view = source["bufferViews"][accessor["bufferView"]]
+        assert "byteStride" not in view
+        offset = view.get("byteOffset", 0) + accessor.get("byteOffset", 0)
+        return np.frombuffer(binary, dtype=dtype, count=accessor["count"] * columns, offset=offset).reshape(-1, columns)
+
+    faces = source_values(original["indices"], "<u4", 1).reshape(-1, 3)
+    used, indices = np.unique(faces[retained], return_inverse=True)
+    attributes = original["attributes"]
+    # Match the Blender yaw, scale and floor transform in glTF coordinates.
+    positions = source_values(attributes["POSITION"], "<f4", 3)[:, [2, 1, 0]] * [-1, 1, 1]
+    positions *= BODY_LENGTH / np.ptp(positions[:, 2])
+    positions[:, 1] -= positions[:, 1].min()
+    normals = source_values(attributes["NORMAL"], "<f4", 3)[:, [2, 1, 0]] * [-1, 1, 1]
+    uv = source_values(attributes["TEXCOORD_0"], "<f4", 2)
+
+    rig, packed = glb_chunks(OUTPUT)
+    chassis = next(node for node in rig["nodes"] if node["name"] == "chassis")
+    target = rig["meshes"][chassis["mesh"]]["primitives"][0]
+    new_attributes = {
+        target["indices"]: (5123, indices.astype("<u2").reshape(-1, 1)),
+        target["attributes"]["POSITION"]: (5126, positions[used].astype("<f4")),
+        target["attributes"]["NORMAL"]: (5126, normals[used].astype("<f4")),
+        target["attributes"]["TEXCOORD_0"]: (5126, uv[used]),
+    }
+    replacements = {}
+    for accessor_index, (component_type, values) in new_attributes.items():
+        accessor = rig["accessors"][accessor_index]
+        accessor.update(componentType=component_type, count=len(values), byteOffset=0,
+                        min=values.min(axis=0).tolist(), max=values.max(axis=0).tolist())
+        replacements[accessor["bufferView"]] = values.tobytes()
+
+    payload = bytearray()
+    for index, view in enumerate(rig["bufferViews"]):
+        if index in replacements:
+            data = replacements[index]
+        else:
+            offset = view.get("byteOffset", 0)
+            data = packed[offset:offset + view["byteLength"]]
+        view.update(byteOffset=len(payload), byteLength=len(data))
+        payload.extend(data)
+        payload.extend(b"\0" * (-len(payload) % 4))
+    rig["buffers"][0]["byteLength"] = len(payload)
+    header = json.dumps(rig, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    header += b" " * (-len(header) % 4)
+    length = 28 + len(header) + len(payload)
+    OUTPUT.write_bytes(struct.pack("<5I", 0x46546C67, 2, length, len(header), 0x4E4F534A)
+                       + header + struct.pack("<2I", len(payload), 0x004E4942) + payload)
+
+
+def prepare():
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=str(SOURCE))
+    chassis = next(obj for obj in bpy.context.scene.objects if obj.type == "MESH")
+    world = Matrix.Rotation(-math.pi / 2, 4, "Z") @ chassis.matrix_world
+    coordinates = [world @ v.co for v in chassis.data.vertices]
+    scale = BODY_LENGTH / (max(v.y for v in coordinates) - min(v.y for v in coordinates))
+    ground = min(v.z for v in coordinates)
+    transform = Matrix.Translation((0, 0, -ground * scale)) @ Matrix.Scale(scale, 4) @ world
+    chassis.matrix_world = Matrix.Identity(4)
+    chassis.name = "chassis"
+    atlas = chassis.data.materials[0]
+    atlas.name = "supra_atlas"
+    image = next(node.image for node in atlas.node_tree.nodes
+                 if node.type == "TEX_IMAGE" and node.image.name.startswith("Color_"))
+    retained = remove_baked_wheels(chassis, image, transform)
+    materials = (
+        material("supra_tire", (.022, .025, .030), .04, .85),
+        material("supra_brake_steel", (.114, .125, .142), .63, .49),
+        material("supra_factory_graphite", (.035, .045, .059), .59, .31),
+        material("supra_polished_lip", (.43, .47, .54), .76, .23),
+        material("supra_mesh_titanium", (.37, .25, .14), .68, .28),
+        material("supra_brake_casting", (.08, .11, .14), .55, .4),
+    )
+    for axle, (forward, track, radius) in AXLES.items():
+        wheel(axle + "L", forward, -1, track, radius, materials)
+        wheel(axle + "R", forward, 1, track, radius, materials)
+    bpy.ops.export_scene.gltf(filepath=str(OUTPUT), export_format="GLB", export_apply=True,
+                              export_yup=True, export_animations=False)
+    preserve_chassis_normals(retained)
+
+
+if __name__ == "__main__":
+    prepare()

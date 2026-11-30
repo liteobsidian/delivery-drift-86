@@ -27,10 +27,12 @@ def check_wheels(model, replaceable_rims=()):
     nodes = {node["name"]: node for node in model["nodes"]}
     hubs = {corner: nodes[f"hub_center_{corner}"] for corner in CORNERS}
     for corner, hub in hubs.items():
-        x, y, z = hub["translation"]
-        other_axle = hubs[("R" if corner[0] == "F" else "F") + corner[1]]
+        carrier = nodes.get(f"wheel_carrier_{corner}", hub)
+        other_corner = ("R" if corner[0] == "F" else "F") + corner[1]
+        other_carrier = nodes.get(f"wheel_carrier_{other_corner}", hubs[other_corner])
+        x, y, z = carrier["translation"]
         assert (x < 0) == (corner[1] == "L") and y > 0, corner
-        assert (z < other_axle["translation"][2]) == (corner[0] == "F"), corner
+        assert (z < other_carrier["translation"][2]) == (corner[0] == "F"), corner
         children = {model["nodes"][index]["name"] for index in hub["children"]}
         assert children and all(f"rim_{rim}_{corner}" in children for rim in replaceable_rims), corner
 
@@ -53,6 +55,20 @@ check_wheels(skyline, ("factory", "mesh"))
 skyline_size = (2048, 2048)
 check_textures("skyline", [(item, skyline_size, True) for item in ("rainline-86", "ghost-grid")], skyline_size)
 
+NEW_RIGS = (
+    ("supra", "apex-signal", 2048),
+    ("silvia", "night-relay", 2048),
+    ("rx7", "solar-sprint", 2048),
+    ("nsx", "vector-six", 2048),
+    ("evo", "stage-19", 2048),
+)
+for name, design, resolution in NEW_RIGS:
+    rig = gltf(f"{name}-rig.glb")
+    check_body(rig, f"{name}_atlas")
+    check_wheels(rig, ("factory", "mesh"))
+    size = (resolution, resolution)
+    check_textures(name, [(design, size, True)], size)
+
 lada = gltf("vaz2107-rig.glb")
 check_body(lada, "bodypaint")
 check_wheels(lada)
@@ -62,4 +78,4 @@ ae86 = gltf("ae86.glb")
 check_body(ae86, "material_fd41c581-4839-4537-9de4-ec14a7e6dde8")
 ae86_size = (1024, 1024)
 check_textures("ae86", [(item, ae86_size, True) for item in ("amber-port", "pier-neon", "midnight-pearl")], ae86_size)
-print("Vehicle asset contracts OK: R34, LADA 2107, AE86")
+print("Vehicle asset contracts OK: R34, LADA 2107, AE86, Supra, Silvia, RX-7, NSX, Evo")

@@ -1144,7 +1144,7 @@ export class Game {
       { field: "paint", label: "Краска", entries: [{ id: "factory", name: "Заводская" }, ...catalog.paints] },
     ];
     if (catalog.wraps.length) controls.push({ field: "wrap", label: "Ливрея", entries: [{ id: "none", name: "Без ливреи" }, ...catalog.wraps] });
-    if (catalog.rims.length) controls.push({ field: "rims", label: "Диски", entries: [{ id:"factory", name:"Серебро · 6" }, ...catalog.rims] });
+    if (catalog.rims.length) controls.push({ field: "rims", label: "Диски", entries: [{ id: "factory", name: catalog.factoryRimName ?? "Заводские" }, ...catalog.rims] });
     detail.innerHTML = `<div class="pit-readout"><h3>Стиль</h3></div><div class="vehicle-style-controls">
       ${controls.map(({field,label,entries}) => `<label><span>${label}</span><select data-look="${field}">
         ${entries.map(({id,name}) => `<option value="${id}" ${look[field] === id ? "selected" : ""}>${name}</option>`).join("")}</select></label>`).join("")}

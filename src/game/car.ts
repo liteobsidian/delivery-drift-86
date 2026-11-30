@@ -56,7 +56,7 @@ export class Car {
   private flipDir = 1;
   private body: THREE.Group;
   private wheels: THREE.Mesh[] = [];
-  private wheelPivots: THREE.Group[] = [];
+  private wheelPivots: THREE.Object3D[] = [];
   private heroModel: LoadedModel | null = null;
   private wheelSpin = 0;
   private smokeTimer = 0;
@@ -468,7 +468,7 @@ export function disposeCarVisual(obj: THREE.Object3D, keepGeometry = false): voi
 export function buildCarMesh(
   spec: CarSpec,
   wheels: THREE.Mesh[] = [],
-  pivots: THREE.Group[] = [],
+  pivots: THREE.Object3D[] = [],
   onParts?: (p: CarParts) => void
 ): THREE.Group {
   const root = new THREE.Group();
@@ -766,7 +766,7 @@ export function buildHeroMesh(
   spec: CarSpec,
   model: LoadedModel,
   wheels: THREE.Mesh[] = [],
-  pivots: THREE.Group[] = [],
+  pivots: THREE.Object3D[] = [],
   onParts?: (p: CarParts) => void
 ): THREE.Group {
   const root = new THREE.Group();
@@ -828,14 +828,18 @@ export function buildHeroMesh(
     const hub = hubNodes[i];
     allWheelMeshes.push(hub);
     wheels.push(hub as unknown as THREE.Mesh);
-    if (k < 2 && hub.parent) {
-      // wrap front hubs in a steering pivot at the hub position
-      const pivot = new THREE.Group();
-      pivot.position.copy(hub.position);
-      hub.parent.add(pivot);
-      pivot.attach(hub);
-      pivots.push(pivot);
+    const parent = hub.parent;
+    if (k >= 2 || !parent) return;
+    if (parent.name.startsWith("wheel_carrier_")) {
+      // Fixed brake parts steer with the carrier, while the assembly spins inside it.
+      pivots.push(parent);
+      return;
     }
+    const pivot = new THREE.Group();
+    pivot.position.copy(hub.position);
+    parent.add(pivot);
+    pivot.attach(hub);
+    pivots.push(pivot);
   });
 
   // spoiler: collect wing nodes (may be empty for sedans/hatchbacks)
