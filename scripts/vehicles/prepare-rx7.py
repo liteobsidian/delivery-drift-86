@@ -2,6 +2,7 @@
 import json
 import math
 import struct
+from collections import Counter
 from pathlib import Path
 
 import bpy
@@ -133,19 +134,58 @@ def wheel(name, forward, track, half_width, side, materials):
 
 def wheelhouse(name, forward, side, mat):
     """Cover the baked cabin and underside exposed behind the new steerable wheel."""
-    segments = 24
-    angles = [math.radians(-111 + 222 * i / segments) for i in range(segments + 1)]
-    points = [(side * x, -forward + .373 * math.sin(angle), AXLE_HEIGHT + .373 * math.cos(angle))
-              for x in (.47, .86) for angle in angles]
-    front = segments + 1
-    faces = [tuple(range(front))]  # Inner wall facing the center of the wheel.
-    faces.extend((i, i + front, i + front + 1, i + 1) for i in range(segments))
+    front_axle = name.startswith("F")
+    segments = 48 if front_axle else 24
+    columns = ((.47, 111), (.69, 108), (.86, 100)) if front_axle else ((.47, 111), (.86, 111))
+    points = []
+    for column, (x, sweep) in enumerate(columns):
+        for i in range(segments + 1):
+            offset = 2 * i / segments - 1
+            angle = math.radians(sweep * offset)
+            # The outer front edges turn inward under the rocker and bumper.
+            factor = max(0.0, (abs(offset) - .72) / .28)
+            inset = .095 * factor ** 2 if front_axle and column == 2 else 0
+            points.append((side * (x - inset), -forward + .373 * math.sin(angle),
+                           AXLE_HEIGHT + .373 * math.cos(angle)))
+    stride = segments + 1
+    faces = [tuple(range(stride))]  # Inner wall facing the center of the wheel.
+    for column in range(len(columns) - 1):
+        start = column * stride
+        faces.extend((i, i + stride, i + stride + 1, i + 1) for i in range(start, start + segments))
     mesh("wheelhouse_" + name, None, points, faces, mat, True)
 
 
 def align(point):
     # Blender coordinates for the source's +90-degree game-space yaw.
     return Vector((-point.y, point.x, point.z))
+
+
+def fair_front_arches(points, faces):
+    """Fair the exposed painted cut and recess the hidden front wheel well walls."""
+    # The source duplicates positions at UV seams. Treat these corners as one
+    # geometric vertex without welding their atlas charts in the exported mesh.
+    keys = [tuple(round(float(axis), 5) for axis in point) for point in points]
+    edges = Counter()
+    for face in faces:
+        corners = [keys[index] for index in face.vertices]
+        edges.update(tuple(sorted((a, b))) for a, b in zip(corners, corners[1:] + corners[:1]))
+    boundary = {key for edge, count in edges.items() if count == 1 for key in edge}
+    forward, _, _ = AXLES["F"]
+    for point, key in zip(points, keys):
+        along, height = point.y + forward, point.z - AXLE_HEIGHT
+        radius = math.hypot(along, height)
+        if .39 < abs(point.x) < .57 and abs(along) < .395 and point.z < .43:
+            # The unpainted wall under the liner sat inside the tire's swept
+            # volume at full lock. This does not move the exterior fender.
+            point.x = math.copysign(min(abs(point.x), .475), point.x)
+        if key not in boundary or abs(point.x) < .805 or not .326 < radius < .406:
+            continue
+        theta = abs(math.atan2(along, height))
+        blend = min(1.0, max(0.0, (1.63 - theta) / .28))
+        target = 1 / math.hypot(math.sin(theta) / .373, math.cos(theta) / .357)
+        correction = max(-.016, min(.018, target - radius)) * blend
+        point.y += along / radius * correction
+        point.z += height / radius * correction
 
 
 def chassis(source):
@@ -184,6 +224,7 @@ def chassis(source):
     assert 3000 < len(removed) < 3500, f"Unexpected wheel removal: {len(removed)}"
     removed = set(removed)
     faces = [face for face in data.polygons if face.index not in removed and face.area > 1e-13]
+    fair_front_arches(points, faces)
     used = sorted({index for face in faces for index in face.vertices})
     remap = {index: new_index for new_index, index in enumerate(used)}
     result = mesh("chassis", None, [points[index] for index in used],

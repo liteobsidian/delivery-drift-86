@@ -78,4 +78,16 @@ ae86 = gltf("ae86.glb")
 check_body(ae86, "material_fd41c581-4839-4537-9de4-ec14a7e6dde8")
 ae86_size = (1024, 1024)
 check_textures("ae86", [(item, ae86_size, True) for item in ("amber-port", "pier-neon", "midnight-pearl")], ae86_size)
+STREET_PACK = {
+    "ae86": ("six-seven",),
+    "supra": ("six-seven",),
+    "silvia": ("cheremsha",),
+    "rx7": ("lightning", "nefor"),
+    "r34": ("ice-party", "street-graffiti"),
+    "nsx": ("wolf",),
+    "evo": ("gift-run",),
+}
+for model, wraps in STREET_PACK.items():
+    resolution = ae86_size if model == "ae86" else skyline_size
+    check_textures(model, [(wrap, resolution, True) for wrap in wraps])
 print("Vehicle asset contracts OK: R34, LADA 2107, AE86, Supra, Silvia, RX-7, NSX, Evo")

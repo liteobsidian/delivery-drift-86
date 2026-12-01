@@ -1143,25 +1143,14 @@ export class Game {
     const controls: { field: keyof VehicleLook; label: string; entries: readonly { id: string; name: string }[] }[] = [
       { field: "paint", label: "Краска", entries: [{ id: "factory", name: "Заводская" }, ...catalog.paints] },
     ];
-    if (catalog.wraps.length) controls.push({ field: "wrap", label: "Ливрея", entries: [{ id: "none", name: "Без ливреи" }, ...catalog.wraps] });
+    const wraps = [...catalog.wraps, ...unlocked.map(({ id, name }) => ({ id: `reward-${id}`, name }))];
+    const selectedWrap = look.wrap === "none" && unlocked.some(({ id }) => id === progress.paint)
+      ? `reward-${progress.paint}` : look.wrap;
+    if (wraps.length) controls.push({ field: "wrap", label: "Ливрея", entries: [{ id: "none", name: "Без ливреи" }, ...wraps] });
     if (catalog.rims.length) controls.push({ field: "rims", label: "Диски", entries: [{ id: "factory", name: catalog.factoryRimName ?? "Заводские" }, ...catalog.rims] });
     detail.innerHTML = `<div class="pit-readout"><h3>Стиль</h3></div><div class="vehicle-style-controls">
       ${controls.map(({field,label,entries}) => `<label><span>${label}</span><select data-look="${field}">
-        ${entries.map(({id,name}) => `<option value="${id}" ${look[field] === id ? "selected" : ""}>${name}</option>`).join("")}</select></label>`).join("")}
-      ${unlocked.length ? `<label><span>Ливрея</span><select data-look="reward-wrap">
-        ${[{ id: 0, name: "Без ливреи" }, ...unlocked].map(({ id, name }) =>
-          `<option value="${id}" ${progress.paint === id ? "selected" : ""}>${name}</option>`).join("")}</select></label>` : ""}</div>`;
-    const rewardSelect = detail.querySelector<HTMLSelectElement>('[data-look="reward-wrap"]');
-    if (rewardSelect) {
-      rewardSelect.onchange = () => {
-        const id = Number(rewardSelect.value);
-        if (this.saveStatus === "conflict" || (id && !unlocked.some((item) => item.id === id))) return;
-        progress.paint = id;
-        this.careerCar.setLiveryColor(this.withGaragePaint(this.currentCarSpec()).liveryColor);
-        this.refreshShowroom();
-        this.persistProfile();
-      };
-    }
+        ${entries.map(({id,name}) => `<option value="${id}" ${(field === "wrap" ? selectedWrap : look[field]) === id ? "selected" : ""}>${name}</option>`).join("")}</select></label>`).join("")}</div>`;
     for (const { field, entries } of controls) {
       const select = detail.querySelector<HTMLSelectElement>(`[data-look="${field}"]`)!;
       select.onchange = () => {
@@ -1171,6 +1160,12 @@ export class Game {
         if (!catalog.paintMask && catalog.wraps.length && field === "paint") {
           next.wrap = "none";
           detail.querySelector<HTMLSelectElement>('[data-look="wrap"]')!.value = next.wrap;
+        }
+        if (model === "ae86" && field === "wrap") {
+          const reward = unlocked.find(({ id }) => select.value === `reward-${id}`);
+          progress.paint = reward?.id ?? 0;
+          if (reward) next.wrap = "none";
+          this.careerCar.setLiveryColor(reward?.color);
         }
         this.profile.vehicleLooks[model] = next;
         this.careerCar.setVehicleLook(next);
