@@ -872,6 +872,7 @@ await page.waitForFunction(() => document.querySelector(".hud-cargo-text")?.text
 await page.evaluate(() => window.__gameDebug.teleport(58, -116));
 await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
 await page.locator(".finish-gauge").filter({hasText:"Груз"}).getByText("95%", {exact:true}).waitFor();
+await page.locator(".result-lines").getByText("Следующая звезда · Сохранить 96% груза", {exact:true}).waitFor();
 if (await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")).career["tokyo-delivery"]) !== 2) {
   fail("Cargo display and career stars disagreed at the third-star threshold");
 }
@@ -1074,6 +1075,28 @@ const laterChapters = [
 for (const chapter of laterChapters) {
   if (chapter.stops) {
     await page.locator('[data-a="career-next"]').click();
+    if (chapter.map === "kazan") {
+      const market = page.locator('[data-a="kazan-route:old-town"]');
+      const depot = page.locator('[data-a="kazan-route:depot"]');
+      if (await market.getAttribute("aria-pressed") !== "true") fail("Kazan changed the default route for existing saves");
+      await depot.press("Enter");
+      if (await depot.getAttribute("aria-pressed") !== "true") fail("Kazan's route choice could not be selected by keyboard");
+      await page.locator('[data-a="launch"]').click();
+      await waitForRaceStart(page);
+      await page.locator(".hud-drift").filter({hasText:"Премия ₽190"}).waitFor();
+      await page.evaluate(() => window.__gameDebug.teleport(73,57));
+      await page.waitForFunction(() => window.__gameDebug.modeState().elapsed > 0.3);
+      const depotGate = await page.evaluate(() => window.__gameDebug.orderDest());
+      if (depotGate?.x !== 62 || depotGate.z !== 44.5) fail("Kazan accepted a delivery that skipped the depot");
+      await page.evaluate(() => window.__gameDebug.teleport(62,44.5));
+      await page.locator(".hud-order").filter({hasText:"2/2 · Финиш в слободе"}).waitFor();
+      await page.evaluate(() => window.__gameDebug.teleport(73,57));
+      await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
+      await page.locator(".finish-reward").filter({hasText:"Премия за срочный заказ"}).getByText("₽190", {exact:true}).waitFor();
+      await page.locator('[data-a="career-next"]').click();
+      await page.locator('[data-a="stage-10"]').click();
+      await market.click();
+    }
     await page.locator('[data-a="launch"]').click();
     await waitForRaceStart(page);
     for (const [x, z] of chapter.stops) {

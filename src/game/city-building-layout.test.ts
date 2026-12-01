@@ -7,7 +7,7 @@ const expectedInfill = {
   tokyo: [635, "9863f6cd"],
   yokohama: [364, "aba81db8"],
   spb: [694, "3bfc9fd7"],
-  kazan: [566, "c37ee54c"],
+  kazan: [561, "9a4e8627"],
   sochi: [632, "13fdde24"],
 } as const;
 

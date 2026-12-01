@@ -1,16 +1,34 @@
-import { cityLayoutFor, type CityPoint } from "./map-layouts";
+import { cityLayoutFor, KAZAN_DEPOT_LINK, type CityPoint } from "./map-layouts";
 
 const OLD_TOWN = { x: -50, z: 62.125 };
 const KAZAN_FINISH = { x: 73, z: 57 };
 
 export const KAZAN_DELIVERY = {
-  id: "old-town", start: { x: -129, z: -8.302, heading: Math.atan2(37, -0.698) },
-  detail: "Через рыночный переулок и Старый город. Перед выездом к финишу проверь светофор на главной улице.",
+  id: "old-town", title: "Через рынок", start: { x: -129, z: -8.302, heading: Math.atan2(37, -0.698) },
+  detail: "Через рынок и Старый город. На главной улице светофор.",
   reward: 760, timeLimit: 62, distance: 258, trafficSeed: 86401,
   stops: [OLD_TOWN, KAZAN_FINISH], labels: ["Въезд в Старый город", "Финиш в слободе"],
   line: [{ x: -92, z: -9 }, { x: -78, z: 28 }, { x: -64.234, z: 67.463 }, OLD_TOWN,
     { x: -39, z: 58 }, { x: 0, z: 58 }, { x: 24, z: 55 }, KAZAN_FINISH],
 };
+
+const DEPOT_GATE = KAZAN_DEPOT_LINK[3];
+const depotLine = [{ x: -92, z: -9 }, { x: -58, z: 0 }, { x: 0, z: 0 }, ...KAZAN_DEPOT_LINK];
+export const DEPOT_PREMIUM = { amount: 190, time: 22, cargo: 99 };
+export const KAZAN_DEPOT_DELIVERY = {
+  id: "depot", title: "Служебный проезд", start: KAZAN_DELIVERY.start,
+  detail: `Узкая связка у склада. Премия ₽${DEPOT_PREMIUM.amount} за ≤${DEPOT_PREMIUM.time} с и ≥${DEPOT_PREMIUM.cargo}% груза.`,
+  reward: 700, timeLimit: 48, trafficSeed: 86401,
+  distance: depotLine.reduce((sum, point, index) => {
+    const previous = depotLine[index - 1] ?? KAZAN_DELIVERY.start;
+    return sum + Math.hypot(point.x - previous.x, point.z - previous.z);
+  }, 0),
+  stops: [DEPOT_GATE, KAZAN_FINISH], labels: ["Служебный проезд", "Финиш в слободе"], line: depotLine,
+};
+
+export function depotPremium(seconds: number, cargo: number): number {
+  return seconds <= DEPOT_PREMIUM.time && cargo >= DEPOT_PREMIUM.cargo ? DEPOT_PREMIUM.amount : 0;
+}
 
 const kazanRing = cityLayoutFor("kazan").roads.find(({ id }) => id === "kazan-central-ring")!;
 export const KAZAN_DRIFT = {

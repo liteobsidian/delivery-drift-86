@@ -12,7 +12,7 @@ export interface CityParcel {
   zone: "downtown" | "port";
 }
 export interface WaterArea { id: string; points: CityPoint[] }
-export type CityLandmarkKind = "spire" | "palace" | "kremlin" | "mosque" | "cauldron" | "stadium" | "palm-row" | "marina" | "bridge" | "torii" | "radio-tower" | "port-tower";
+export type CityLandmarkKind = "spire" | "palace" | "kremlin" | "mosque" | "cauldron" | "stadium" | "palm-row" | "marina" | "bridge" | "torii" | "radio-tower" | "port-tower" | "depot";
 export interface CityLandmark {
   id: string;
   kind: CityLandmarkKind;
@@ -69,6 +69,11 @@ const legacyDriftRoads: RoadPath[] = [
 ];
 
 /** Original hand-authored neighborhood street plans. Coordinates are world units. */
+export const KAZAN_DEPOT_LINK = [
+  { x: 38.44, z: 41 }, { x: 47, z: 43.7 }, { x: 54.5, z: 42.5 },
+  { x: 62, z: 44.5 }, { x: 68, z: 49 }, { x: 73, z: 57 },
+];
+
 export const CITY_LAYOUTS: Record<MapId, CityLayout> = {
   tokyo: {
     id: "tokyo",
@@ -282,6 +287,7 @@ export const CITY_LAYOUTS: Record<MapId, CityLayout> = {
         { x: -145, z: 76 }, { x: -111, z: 68 }, { x: -71, z: 70 }, { x: -39, z: 58 },
         { x: 0, z: 58 }, { x: 24, z: 55 }, { x: 73, z: 57 }, { x: 118, z: 65 }, { x: 145, z: 76 },
       ], 10),
+      road("kazan-depot-link", KAZAN_DEPOT_LINK, 8.5),
       road("kazan-university-lane", [
         { x: -13, z: -107 }, { x: 19, z: -103 }, { x: 47, z: -85 },
         { x: 86, z: -70 }, { x: 116, z: -58 }, { x: 145, z: -58 },
@@ -310,6 +316,7 @@ export const CITY_LAYOUTS: Record<MapId, CityLayout> = {
       { id: "soyembika-tower", kind: "kremlin", x: 28, z: 86, width: 31, depth: 23, rotation: -0.1 },
       { id: "kul-sharif-mosque", kind: "mosque", x: 88, z: 23, width: 29, depth: 24, rotation: 0.1 },
       { id: "kazan-family-centre", kind: "cauldron", x: 130, z: -96, width: 12, depth: 15, rotation: 0 },
+      { id: "kazan-service-depot", kind: "depot", x: 61, z: 31, width: 18, depth: 12, rotation: 0 },
     ],
   },
   sochi: {

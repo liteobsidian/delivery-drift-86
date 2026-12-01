@@ -1,11 +1,12 @@
 import { expect, it } from "vitest";
-import { careerDeliveries, careerDriftRoutes, careerTimeAttackCourse, TOKYO_DELIVERY, TOKYO_DRIFT } from "./career-routes";
+import { careerDeliveries, careerDeliveryChoices, careerDriftRoutes, careerTimeAttackCourse, TOKYO_DELIVERY, TOKYO_DRIFT } from "./career-routes";
 import { cityLayoutFor, isOnLayoutRoad } from "./map-layouts";
 import { timeAttackCourse } from "./modes";
 import { recordDetails, saveRecord } from "./retention";
 import { mergeProfileData } from "./storage";
 import { PORT_DELIVERIES, PORT_DELIVERY_START, PORT_DRIFT } from "./port-career";
 import { PETERBURG_DELIVERY, PETERBURG_DRIFT } from "./peterburg-career";
+import { depotPremium } from "./final-chapters";
 import type { MapId } from "./types";
 
 function expectOnRoad(map: MapId, points: readonly { x: number; z: number }[]) {
@@ -68,6 +69,27 @@ it.each([
   expect(course.checkpoints.every(({x,z}) => isOnLayoutRoad(cityLayoutFor(map), x, z))).toBe(true);
   expect(recordDetails(`${map}:${recordKey}:ae86`)?.courseName).toBe(course.name);
   expect(recordDetails(`spb:${recordKey}:ae86`)).toBeUndefined();
+});
+
+it("keeps both Kazan routes connected and sends the depot route through its new lane", () => {
+  const [market, depot] = careerDeliveryChoices.kazan;
+  expect(market).toBe(careerDeliveries.kazan);
+  expect(depot.start).toEqual(market.start);
+  expect(depot.stops.at(-1)).toEqual(market.stops.at(-1));
+  expect(depot.stops[0]).not.toEqual(market.stops[0]);
+  expect(depot.distance).toBeLessThan(market.distance);
+  expect(depot.timeLimit).toBeLessThan(market.timeLimit);
+  expect(depot.reward).toBeLessThan(market.reward);
+  expect(depot.reward + depotPremium(22, 99)).toBeGreaterThan(market.reward);
+  const connection = cityLayoutFor("kazan").roads.find(({ id }) => id === "kazan-depot-link");
+  expect(connection?.points).toContainEqual(depot.stops[0]);
+  expectOnRoad("kazan", [depot.start, ...depot.line]);
+});
+
+it("only pays the depot premium for both the time and cargo targets", () => {
+  expect(depotPremium(22, 99)).toBe(190);
+  expect(depotPremium(22.01, 100)).toBe(0);
+  expect(depotPremium(18, 98.99)).toBe(0);
 });
 
 it("guides Petersburg delivery over the west bridge and gives the final its own gates", () => {

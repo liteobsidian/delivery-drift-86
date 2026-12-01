@@ -73,6 +73,10 @@ export function buildCareerDriftMarkings(line: readonly CityPoint[]): THREE.Grou
   return group;
 }
 
+export function buildDepotMarking(line: readonly CityPoint[]): THREE.Mesh {
+  return createGuide(line, "career-depot-guide", 0xffcc72);
+}
+
 function createSochiGate(name: string, gate: SochiDriftGate, color: number, width: number): THREE.Mesh {
   return createGate(name, gate, { x: gate.x + gate.dx, z: gate.z + gate.dz }, color, gate.halfWidth, width);
 }

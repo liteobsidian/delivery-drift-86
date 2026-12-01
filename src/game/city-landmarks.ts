@@ -323,6 +323,24 @@ function portTower(b: Sculpture): void {
   b.cylinder(0, 33.1, 0, 0.16, 0.22, 0.4, BRASS, 8);
 }
 
+function serviceDepot(b: Sculpture, w: number, d: number): void {
+  b.box(0, .35, 0, w, .7, d, 0x555b62);
+  b.box(0, 3.25, 0, w - .4, 5.2, d - .3, 0xa1846d);
+  b.box(0, 6, 0, w + .1, .6, d + .1, 0x515663);
+  b.box(w * .3, 6.4, -d * .2, 3.4, .4, 2.8, 0x66707a);
+  const front = d * .5;
+  for (const x of [-w * .25, w * .25]) {
+    b.box(x, 2.1, front - .09, 6.1, 3.8, .2, 0x323d49);
+    for (let slat = 0; slat < 10; slat++) b.box(x, .58 + slat * .33, front + .03, 5.65, .07, .08, 0x677886);
+    b.box(x, 4.65, front + .08, 5.8, .44, .23, 0x4c5051);
+    b.box(x, 4.65, front + .2, 5.25, .16, .08, BRASS);
+  }
+  for (const x of [-w * .46, 0, w * .46]) {
+    b.box(x, .55, front + .09, .45, 1.1, .42, 0xd7a74f);
+    b.box(x, .67, front + .09, .47, .24, .44, 0x333640);
+  }
+}
+
 export function buildCityLandmarks(sites: readonly CityLandmark[]): THREE.Group {
   const group = new THREE.Group();
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8 });
@@ -342,6 +360,7 @@ export function buildCityLandmarks(sites: readonly CityLandmark[]): THREE.Group 
       case "torii": torii(b); break;
       case "radio-tower": radioTower(b); break;
       case "port-tower": portTower(b); break;
+      case "depot": serviceDepot(b, w, d); break;
     }
     const mesh = new THREE.Mesh(b.geometry(), material);
     mesh.name = site.id;

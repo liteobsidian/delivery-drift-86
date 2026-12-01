@@ -116,6 +116,14 @@
   .garage-display .garage-detail,.garage-inspection {gap:4px}
   .garage-inspection .garage-specs {grid-template-columns:minmax(0,.96fr) minmax(0,.93fr) minmax(0,1.11fr)}
   .garage-inspection .garage-specs > div {grid-template-columns:minmax(0,1fr);padding:4px}
+  .career-brief[data-route-choices] .career-objectives {gap:3px}
+  .career-brief[data-route-choices] h3 {font-size:clamp(18px,3.35vw,23px)}
+  .career-brief[data-route-choices] .career-route-choice {margin-top:0}
+  .career-brief[data-route-choices] .career-route-choice button {min-height:44px;padding:3px 4px}
+  .career-brief[data-route-choices] .career-route-choice small {font-size:10px;white-space:nowrap}
+  .career-brief[data-route-choices] .career-route-hint {margin:0;line-height:1.2}
+  .career-brief[data-route-choices] li {padding-block:3px;font-size:11px}
+  .career-brief[data-route-choices] li b {flex-basis:2.7em}
 }
 .garage-purchase .btn,.pit button.pit-install {min-height:44px}
 .garage-inspection h3,.pit-readout h3,.career-caption h3,.career-objectives h3 {

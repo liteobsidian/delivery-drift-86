@@ -1,4 +1,4 @@
-import { sampleRoadPoint, type CityLayout, type CityPoint } from "./map-layouts";
+import { isOnLayoutRoad, sampleRoadPoint, type CityLayout, type CityPoint } from "./map-layouts";
 
 interface RoadSegment {
   a: CityPoint;
@@ -279,6 +279,83 @@ export function deliveryDistance(layout: CityLayout, dest: CityPoint): number {
 
 export function guideAlongRoads(layout: CityLayout, target: CityPoint): (point: CityPoint) => CityPoint {
   return deliveryNetwork(layout).guideTo(target);
+}
+
+interface MarkedSegment {
+  from: CityPoint;
+  to: CityPoint;
+  dx: number;
+  dz: number;
+  length: number;
+  start: number;
+}
+
+const MARKED_LOOKAHEADS = [6, 4, 2];
+const MARKED_GUIDE_RADIUS = 6;
+const PROGRESS_MARGIN = 4;
+
+function pointAlong(segment: MarkedSegment, distance: number): CityPoint {
+  const fraction = (distance - segment.start) / segment.length;
+  return { x: segment.from.x + segment.dx * fraction, z: segment.from.z + segment.dz * fraction };
+}
+
+/** Follow the marked career route while the car is near it. An off-route driver uses the road graph. */
+export function guideAlongMarkedRoute(layout: CityLayout, line: readonly CityPoint[]) {
+  const segments: MarkedSegment[] = [];
+  let length = 0;
+  for (let i = 1; i < line.length; i++) {
+    const from = line[i - 1];
+    const to = line[i];
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const segmentLength = Math.hypot(dx, dz);
+    if (segmentLength === 0) continue;
+    segments.push({ from, to, dx, dz, length: segmentLength, start: length });
+    length += segmentLength;
+  }
+  let progress: number | undefined = 0;
+  let previous = line[0];
+
+  return (position: CityPoint, waypoint?: CityPoint): CityPoint | undefined => {
+    const lastSegment = waypoint && segments.find(({ to }) => to.x === waypoint.x && to.z === waypoint.z);
+    const endOfLeg = lastSegment ? lastSegment.start + lastSegment.length : length;
+    const travel = previous ? Math.hypot(position.x - previous.x, position.z - previous.z) : 0;
+    const reach = travel * 1.35 + PROGRESS_MARGIN;
+    const min = progress === undefined ? 0 : progress - reach;
+    const max = progress === undefined ? endOfLeg : Math.min(endOfLeg, progress + reach);
+    previous = { x: position.x, z: position.z };
+    progress = undefined;
+    if (!isOnLayoutRoad(layout, position.x, position.z)) return undefined;
+
+    let nearest = MARKED_GUIDE_RADIUS;
+    // Use recent travel to disambiguate close inbound and outbound lanes of a hairpin.
+    for (const segment of segments) {
+      const start = Math.max(min, segment.start);
+      const end = Math.min(max, segment.start + segment.length);
+      if (end < start) continue;
+
+      const along = ((position.x - segment.from.x) * segment.dx + (position.z - segment.from.z) * segment.dz) / segment.length;
+      const station = Math.max(start, Math.min(end, segment.start + along));
+      const projected = pointAlong(segment, station);
+      const distance = Math.hypot(position.x - projected.x, position.z - projected.z);
+      if (distance >= nearest) continue;
+      nearest = distance;
+      progress = station;
+    }
+    if (progress === undefined) return undefined;
+
+    for (const lookahead of MARKED_LOOKAHEADS) {
+      const station = Math.min(endOfLeg, progress + lookahead);
+      const segment = segments.find(({ start, length }) => start + length >= station);
+      if (!segment) return undefined;
+      const aim = pointAlong(segment, station);
+      const onRoad = [0.25, 0.5, 0.75, 1].every(fraction => isOnLayoutRoad(layout,
+        position.x + (aim.x - position.x) * fraction,
+        position.z + (aim.z - position.z) * fraction));
+      if (onRoad) return aim;
+    }
+    return undefined;
+  };
 }
 
 export function sampleDeliveryDestination(

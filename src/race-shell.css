@@ -74,6 +74,7 @@
 .hud-combo[data-state="banked"] { color: #a5ffe0; border-color: #56af9b; }
 .hud-combo[data-state="lost"] { color: #ffb5bd; border-color: #ca687f; }
 .hud-drift:empty { display: none; }
+.hud[data-depot="true"] .hud-drift { color: #ffcc72; }
 .hud .hud-nitro[hidden], #game-root:has(.hud[data-practice="true"]) #tc-nitro { display: none; }
 
 @media (pointer: coarse) and (orientation: landscape) {

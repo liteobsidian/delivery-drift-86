@@ -1,9 +1,9 @@
 import { cityLayoutFor, type CityPoint } from "./map-layouts";
 import { timeAttackCourse, type TimeAttackCourse } from "./modes";
 import type { MapId } from "./types";
-import { PORT_DRIFT, PORT_FINAL } from "./port-career";
+import { PORT_DELIVERIES, PORT_DRIFT, PORT_FINAL } from "./port-career";
 import { PETERBURG_DELIVERY, PETERBURG_DRIFT, PETERBURG_FINAL } from "./peterburg-career";
-import { KAZAN_DELIVERY, KAZAN_DRIFT, KAZAN_FINAL, SOCHI_DELIVERY, SOCHI_DRIFT, SOCHI_FINAL } from "./final-chapters";
+import { KAZAN_DELIVERY, KAZAN_DEPOT_DELIVERY, KAZAN_DRIFT, KAZAN_FINAL, SOCHI_DELIVERY, SOCHI_DRIFT, SOCHI_FINAL } from "./final-chapters";
 
 const tokyoRing = cityLayoutFor("tokyo").roads.find(({ id }) => id === "drift-ring")!;
 
@@ -32,6 +32,10 @@ const TOKYO_FINAL = {
 };
 
 export const careerDeliveries = { spb: PETERBURG_DELIVERY, kazan: KAZAN_DELIVERY, sochi: SOCHI_DELIVERY };
+export const careerDeliveryChoices = {
+  yokohama: PORT_DELIVERIES,
+  kazan: [KAZAN_DELIVERY, KAZAN_DEPOT_DELIVERY],
+};
 
 export const careerFinals: Record<MapId, typeof TOKYO_FINAL> = {
   tokyo: TOKYO_FINAL, yokohama: PORT_FINAL, spb: PETERBURG_FINAL, kazan: KAZAN_FINAL, sochi: SOCHI_FINAL,

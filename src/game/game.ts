@@ -27,10 +27,10 @@ import { Input, type InputState } from "./input";
 import { driftLinkTime, driftTip, isControlledDrift } from "./drift-pay";
 import { EVENTS, nextEvent, canRace, isTokyoCareerDrift, mapOpen, settleEvent, goal, type CareerEvent } from "./career";
 import { classifyReveals, PROGRESSION_LOCK } from "./progression-reveals";
-import { careerDeliveries, careerDriftRoutes, careerFinals, careerTimeAttackCourse, TOKYO_DELIVERY, TOKYO_DRIFT } from "./career-routes";
-import { PORT_DELIVERIES } from "./port-career";
+import { careerDeliveries, careerDeliveryChoices, careerDriftRoutes, careerFinals, careerTimeAttackCourse, TOKYO_DELIVERY, TOKYO_DRIFT } from "./career-routes";
 import { PETERBURG_DELIVERY } from "./peterburg-career";
-import { buildCareerDriftMarkings, buildSochiDriftMarkings } from "./career-visuals";
+import { DEPOT_PREMIUM, depotPremium } from "./final-chapters";
+import { buildCareerDriftMarkings, buildDepotMarking, buildSochiDriftMarkings } from "./career-visuals";
 import { SOCHI_ARC_MIN_SECONDS, SOCHI_TRANSITION_SECONDS, SochiDriftChain, type SochiDriftFailure } from "./sochi-drift-chain";
 import { describePracticeAttempt, DriftPractice, PRACTICE_LIMIT, PRACTICE_MIN_SECONDS, type PracticePhase } from "./drift-practice";
 import { GARAGE_PAINTS, grantGarageReward, nextGaragePaint, recordRewardRace } from "./reward-puzzle";
@@ -49,8 +49,8 @@ import { Effects } from "./effects";
 import { ACHIEVEMENTS, checkAchievements } from "./achievements";
 import { NEVA_CONTRACT, NEVA_SECTORS, NevaRun, nevaChallengeLink, nevaChallengeTarget, nevaResult } from "./neva-contract";
 import { buildNevaMarkings, drawNevaPreview, drawNevaRoute } from "./neva-visuals";
-import { guideAlongRoads, sampleDeliveryDestination } from "./delivery-routing";
-import type { CityPoint } from "./map-layouts";
+import { guideAlongMarkedRoute, guideAlongRoads, sampleDeliveryDestination } from "./delivery-routing";
+import { KAZAN_DEPOT_LINK, type CityPoint } from "./map-layouts";
 import { canUnlockCar, driftMedal, driftMultiplierForSeconds, finalDriftScore, medalRank, modeReward, timeAttackCourse, timeAttackMedal, type GameMode, type MedalTier, type TimeAttackCourse } from "./modes";
 import { RADIO_CACHE_RADIUS, RADIO_GATE_RADIUS, RADIO_TIME, RADIO_TITLE, RADIO_TRAFFIC_SEED, RADIO_WAVES, RadioRun, radioCourse, radioMedal, radioScore } from "./radio-silence";
 import { createShowroom } from "./showroom";
@@ -86,6 +86,7 @@ const SOCHI_FAILURE_LABELS: Record<SochiDriftFailure, string> = {
   "off-road": "Выезд с дороги",
 };
 const shortSeconds = (seconds: number) => seconds.toFixed(1).replace(".", ",");
+const lapSeconds = (seconds: number) => seconds.toFixed(2).replace(".", ",");
 const cargoPercent = (cargo: number) => Math.floor(Math.max(0, Math.min(100, cargo)));
 
 const MODE_NAMES: Record<ActivityMode, string> = {
@@ -193,9 +194,13 @@ export class Game {
   private careerDriftMarkings?: THREE.Group;
   private careerDriftMarkingsMap?: MapId;
   private careerSectorMarkings?: THREE.Mesh;
+  private careerDepotMarking?: THREE.Mesh;
   private careerSectorRun: NevaRun | null = null;
   private careerSectorDone = false;
-  private selectedPortRoute = PORT_DELIVERIES[0];
+  private selectedCareerDelivery = {
+    yokohama: careerDeliveryChoices.yokohama[0],
+    kazan: careerDeliveryChoices.kazan[0],
+  };
   private careerDeliveryStop = 0;
   private careerDriftSeconds = 0;
   private careerDriftThisStep = false;
@@ -210,7 +215,7 @@ export class Game {
     return event?.mode === "delivery" && event.map !== "tokyo" ? this.careerDeliveryFor(event.map) : undefined;
   }
   private careerDeliveryFor(map: Exclude<MapId, "tokyo">) {
-    return map === "yokohama" ? this.selectedPortRoute : careerDeliveries[map];
+    return map === "yokohama" || map === "kazan" ? this.selectedCareerDelivery[map] : careerDeliveries[map];
   }
   orders: Order[] = [];
   timeLeft = 0;
@@ -290,6 +295,7 @@ export class Game {
   private hComboTotal!: HTMLElement;
   private hComboMultiplier!: HTMLElement;
   private hComboStatus!: HTMLElement;
+  private markedDeliveryGuide?: ReturnType<typeof guideAlongMarkedRoute>;
   private routeGuide: { world: World; x: number; z: number; aim: (point: CityPoint) => CityPoint } | null = null;
   private arrowAngle: number | null = null;
   private popups!: HTMLElement;
@@ -693,6 +699,7 @@ export class Game {
       this.careerDriftMarkings.visible = s === "playing" && !!this.careerDriftRoute;
     }
     if (this.careerSectorMarkings) this.careerSectorMarkings.visible = s === "playing" && this.activeEvent?.id === "spb-delivery";
+    if (this.careerDepotMarking) this.careerDepotMarking.visible = s === "playing" && this.careerOrderRoute?.id === "depot";
     this.screen = s;
     if (s === "play" || s === "playing") this.prepareWorldModels();
     this.screenEl.dataset.screen = s;
@@ -968,26 +975,32 @@ export class Game {
   }
 
   private renderCareerBrief(event: CareerEvent, buttons: Record<string, () => void>): string {
-    const portDelivery = event.map === "yokohama" && event.mode === "delivery";
+    const map = event.map;
     const routeHint = event.mode === "drift-trial" ? careerDriftRoutes[event.map].hint
       : event.mode === "time-attack" ? careerFinals[event.map].hint
         : event.map === "tokyo" ? TOKYO_DELIVERY.hint : this.careerDeliveryFor(event.map).detail;
-    const portChoices = portDelivery ? PORT_DELIVERIES.map(route => {
-      buttons[`port-route:${route.id}`] = () => {
-        this.selectedPortRoute = route;
-        for (const button of this.screenEl.querySelectorAll<HTMLElement>(".career-route-choice button")) {
-          button.setAttribute("aria-pressed", String(button.dataset.a === `port-route:${route.id}`));
-        }
-        this.screenEl.querySelector(".career-route-hint")!.textContent = route.detail;
-      };
-      return `<button type="button" data-a="port-route:${route.id}" aria-pressed="${route === this.selectedPortRoute}">
-        <b>${route.title}</b><small>${Math.round(route.distance)} м · ${route.timeLimit} с · ₽${route.reward}</small></button>`;
-    }).join("") : "";
+    let routeChoices = "";
+    if (event.mode === "delivery" && (map === "yokohama" || map === "kazan")) {
+      const prefix = map === "yokohama" ? "port-route" : "kazan-route";
+      const options = careerDeliveryChoices[map].map(route => {
+        const action = `${prefix}:${route.id}`;
+        buttons[action] = () => {
+          this.selectedCareerDelivery[map] = route;
+          for (const button of this.screenEl.querySelectorAll<HTMLElement>(".career-route-choice button")) {
+            button.setAttribute("aria-pressed", String(button.dataset.a === action));
+          }
+          this.screenEl.querySelector(".career-route-hint")!.textContent = route.detail;
+        };
+        return `<button type="button" data-a="${action}" aria-pressed="${route === this.selectedCareerDelivery[map]}">
+          <b>${route.title}</b><small>${Math.round(route.distance)} м · ${route.timeLimit} с · ₽${route.reward}</small></button>`;
+      }).join("");
+      routeChoices = `<div class="career-route-choice" role="group" aria-label="Маршрут доставки">${options}</div>`;
+    }
     buttons.launch = () => this.startCareer(event);
-    return `<aside class="career-brief" aria-label="Задание этапа">
+    return `<aside class="career-brief" aria-label="Задание этапа" ${routeChoices ? 'data-route-choices="true"' : ""}>
       <div class="career-objectives"><div class="career-docket"><small>ЭТАП ${String(event.number).padStart(2,"0")} / 15</small><strong>${MODE_NAMES[event.mode]}</strong></div>
         <h3>${event.title}</h3>
-        ${portChoices ? `<div class="career-route-choice" role="group" aria-label="Маршрут до причала">${portChoices}</div>` : ""}
+        ${routeChoices}
         ${routeHint ? `<p class="career-route-hint">${routeHint}</p>` : ""}
         <ul>${[1,2,3].map(t => `<li><b aria-label="Звёзд: ${t}">${"★".repeat(t)}</b><span>${goal(event,t)}</span></li>`).join("")}</ul>
         <div class="career-prize"><span>За новую звезду</span><strong>+ ₽${100+50*event.chapter}</strong></div></div>
@@ -2258,10 +2271,15 @@ export class Game {
       trafficSeed = final.trafficSeed;
     }
     this.traffic.resetForPlayer(this.car.pos, trafficSeed);
+    if (deliveryRoute?.id === "depot" && !this.careerDepotMarking) {
+      this.careerDepotMarking = buildDepotMarking(KAZAN_DEPOT_LINK);
+      this.scene.add(this.careerDepotMarking);
+    }
     if (tokyoCareer || deliveryRoute || driftRoute || final) this.nitroFuel = 100;
     this.careerSectorDone = false;
     this.careerSectorRun = petersburgDelivery ? new NevaRun([PETERBURG_DELIVERY.sector]) : null;
     this.hudEl.dataset.cleanSector = String(petersburgDelivery);
+    this.hudEl.dataset.depot = String(deliveryRoute?.id === "depot");
     if (petersburgDelivery && !this.careerSectorMarkings) {
       this.careerSectorMarkings = buildNevaMarkings([PETERBURG_DELIVERY.sector]);
       this.careerSectorMarkings.name = "career-west-bridge-markings";
@@ -2297,6 +2315,7 @@ export class Game {
     this.sinkLeft = 0;
     this.shake = 0;
     this.wreckTimer = -1;
+    this.markedDeliveryGuide = deliveryRoute && guideAlongMarkedRoute(this.world.layout, [deliveryRoute.start, ...deliveryRoute.line]);
     this.routeGuide = null;
     this.arrowAngle = null;
     this.toastTimer = 0;
@@ -2604,7 +2623,7 @@ export class Game {
       const start = driftRoute?.line[0] ?? markedRoute.start;
       g.moveTo(u(start.x), v(start.z));
       for (const point of markedRoute.line) g.lineTo(u(point.x), v(point.z));
-      g.strokeStyle = driftRoute ? "#ff92d6" : deliveryRoute?.id === "terminal" ? "#ffcc72" : "#80f5eb";
+      g.strokeStyle = driftRoute ? "#ff92d6" : deliveryRoute?.id === "terminal" || deliveryRoute?.id === "depot" ? "#ffcc72" : "#80f5eb";
       g.lineWidth = 3;
       g.stroke();
     }
@@ -3296,6 +3315,7 @@ export class Game {
         careerLines.push(`Связка ${challenge.completedArcs}/2 · ${note}`);
       }
       if (!stagePassed) careerLines.push(`Цель этапа: ${goal(event,1)}`);
+      else if (result.earned < 3) careerLines.push(`Следующая звезда · ${goal(event, result.earned + 1)}`);
       if (result.bonus) careerLines.push(`Премия за новые звёзды: ₽${result.bonus}`);
       if (result.first && event.leg===2) careerLines.push(WORLD_MAPS[event.chapter+1] ? "Открыта карта · "+WORLD_MAPS[event.chapter+1].name : "Чемпионат пройден!");
     }
@@ -3314,14 +3334,14 @@ export class Game {
       const lines = this.mode === "drift-trial"
         ? [`${reason}.`, `Счёт: ${driftScore} · ${medalLabel(medal)}`]
         : ok
-          ? [`${reason}.`, `Время круга: ${elapsed.toFixed(1)} с · ${medalLabel(medal)}`]
-          : [`${reason}.`, `Время до схода: ${elapsed.toFixed(1)} с`];
+          ? [`${reason}.`, `Время круга: ${lapSeconds(elapsed)} с · ${medalLabel(medal)}`]
+          : [`${reason}.`, `Время до схода: ${lapSeconds(elapsed)} с`];
       if (this.mode === "time-attack" && this.timeAttackCourse) {
         lines.push(this.timeAttackCourse.name);
         lines.push(`Пройдено контрольных точек: ${this.timeAttackCheckpointIndex}/${this.timeAttackCourse.checkpoints.length}`);
         if (ok && this.lapDelta !== undefined) lines.push(`К личному времени: ${formatLapSplitDelta(this.lapDelta)}`);
       }
-      const recordLabel = record === null ? undefined : this.mode === "drift-trial" ? `${Math.round(record)} очк.` : `${record.toFixed(1)} с`;
+      const recordLabel = record === null ? undefined : this.mode === "drift-trial" ? `${Math.round(record)} очк.` : `${lapSeconds(record)} с`;
       if (this.mode === "time-attack" && medal) {
         p.stats.timeAttackMedal = Math.max(p.stats.timeAttackMedal, medalRank(medal));
       }
@@ -3333,7 +3353,7 @@ export class Game {
       this.persistProfile();
       this.lastResult = { ok: stagePassed, lines:[...careerLines,...lines], mode: this.mode, record:recordLabel, rewards:[{label:"За заезд",amount:reward}], metric: careerMetric ?? (this.mode === "drift-trial"
         ? { label: "Очки за дрифт", value: String(driftScore) }
-        : { label: ok ? "Время на финише" : "Время в заезде", value: `${elapsed.toFixed(1)} с` }), title: event ? (stagePassed ? "ЭТАП ПРОЙДЕН" : "ЦЕЛЬ НЕ ВЫПОЛНЕНА") : title };
+        : { label: ok ? "Время на финише" : "Время в заезде", value: `${lapSeconds(elapsed)} с` }), title: event ? (stagePassed ? "ЭТАП ПРОЙДЕН" : "ЦЕЛЬ НЕ ВЫПОЛНЕНА") : title };
       this.order = null;
       this.police.stop();
       this.bonusMoney = 0;
@@ -3350,11 +3370,16 @@ export class Game {
       const timeBonus = Math.round((this.timeLeft / o.timeLimit) * o.reward * 0.35);
       const tip = this.driftCredited;
       const sectorBonus = this.careerSectorRun?.cleanSectors ? PETERBURG_DELIVERY.sectorBonus : 0;
-      total = Math.max(0, pay + timeBonus + this.bonusMoney + sectorBonus - this.orderFines);
+      const duration = Math.round((o.timeLimit - this.timeLeft) * 1000) / 1000;
+      const viaDepot = this.careerOrderRoute?.id === "depot";
+      const premium = viaDepot ? depotPremium(duration, this.car.cargo) : 0;
+      total = Math.max(0, pay + timeBonus + this.bonusMoney + sectorBonus + premium - this.orderFines);
       rewards.push({label:"Оплата",amount:pay},{label:"Бонус за время",amount:timeBonus});
       if (tip > 0) lines.push(`Уже в кошельке за занос: ₽${tip}`);
       if (this.bonusMoney > 0) rewards.push({label:"Трюки",amount:this.bonusMoney});
       if (sectorBonus) rewards.push({label:"Чистый съезд с моста",amount:sectorBonus});
+      if (viaDepot) lines.push(`Служебный проезд · ${shortSeconds(Math.ceil(duration * 10) / 10)} с`);
+      if (premium) rewards.push({label:"Премия за срочный заказ",amount:premium});
       if (this.orderFines > 0) lines.push(`<span class="neg">Штрафы за красный: −₽${this.orderFines}</span>`);
       if (event) lines.push(`Выплата за заказ: ₽${total}`);
       if (this.car.hp < 50) lines.push('<span class="neg">Машине нужен ремонт</span>');
@@ -3489,12 +3514,15 @@ export class Game {
     const distance = Math.round(Math.hypot(dest.x - this.car.pos.x, dest.z - this.car.pos.z));
     this.hTargetDistance.textContent = `${distance} м`;
     this.hNavigation.setAttribute("aria-label", `Направление к цели, ${distance} м по прямой`);
-    let guide = this.routeGuide;
-    if (!guide || guide.world !== this.world || guide.x !== dest.x || guide.z !== dest.z) {
-      guide = { world: this.world, ...dest, aim: guideAlongRoads(this.world.layout, dest) };
-      this.routeGuide = guide;
+    let point = this.markedDeliveryGuide?.(this.car.pos, dest);
+    if (!point) {
+      let guide = this.routeGuide;
+      if (!guide || guide.world !== this.world || guide.x !== dest.x || guide.z !== dest.z) {
+        guide = { world: this.world, ...dest, aim: guideAlongRoads(this.world.layout, dest) };
+        this.routeGuide = guide;
+      }
+      point = guide.aim(this.car.pos);
     }
-    const point = guide.aim(this.car.pos);
     const dx = point.x - this.car.pos.x;
     const dz = point.z - this.car.pos.z;
     if (dx * dx + dz * dz < 0.1) return;
@@ -3609,6 +3637,11 @@ export class Game {
         ? (this.careerSectorRun.cleanSectors ? `Чистый сектор · +₽${PETERBURG_DELIVERY.sectorBonus} к доставке` : "Сектор без премии")
         : this.careerSectorRun.activeSector() >= 0 ? "Чистый сектор · держи занос" : `Чистый съезд · +₽${PETERBURG_DELIVERY.sectorBonus}`;
       this.hDrift.textContent = [sectorStatus, this.hDrift.textContent].filter(Boolean).join(" · ");
+    }
+    if (authoredRoute?.id === "depot") {
+      const premiumLeft = DEPOT_PREMIUM.time - o.timeLimit + t;
+      const reason = cargo < DEPOT_PREMIUM.cargo ? "груз" : premiumLeft < 0 ? "время" : "";
+      this.hDrift.textContent = reason ? `Премия упущена · ${reason}` : `Премия ₽${DEPOT_PREMIUM.amount} · ${Math.ceil(premiumLeft)} с`;
     }
     this.updateSochiDriftHud();
     this.hNitro.querySelector("i")!.setAttribute("style", `transform:scaleX(${this.nitroFuel / 100})`);
@@ -3772,6 +3805,10 @@ export class Game {
     if (this.careerSectorMarkings) {
       disposeCarVisual(this.careerSectorMarkings);
       this.careerSectorMarkings.removeFromParent();
+    }
+    if (this.careerDepotMarking) {
+      disposeCarVisual(this.careerDepotMarking);
+      this.careerDepotMarking.removeFromParent();
     }
     this.activeTraffic?.dispose();
     this.police.dispose();
