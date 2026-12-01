@@ -3,9 +3,9 @@ import { careerDeliveries, careerDeliveryChoices, careerDriftRoutes, careerTimeA
 import { cityLayoutFor, isOnLayoutRoad } from "./map-layouts";
 import { timeAttackCourse } from "./modes";
 import { recordDetails, saveRecord } from "./retention";
-import { mergeProfileData } from "./storage";
+import { defaultProfile, mergeProfileData } from "./storage";
 import { PORT_DELIVERIES, PORT_DELIVERY_START, PORT_DRIFT } from "./port-career";
-import { PETERBURG_DELIVERY, PETERBURG_DRIFT } from "./peterburg-career";
+import { awardBridgeRim, BRIDGE_RIM, PETERBURG_DELIVERY, PETERBURG_DRIFT } from "./peterburg-career";
 import { depotPremium } from "./final-chapters";
 import type { MapId } from "./types";
 
@@ -103,6 +103,19 @@ it("guides Petersburg delivery over the west bridge and gives the final its own 
   expect(course.checkpoints).toHaveLength(5);
   expect(course.checkpoints).not.toEqual(timeAttackCourse("spb").checkpoints);
   expect(course.checkpoints.every(({x,z}) => isOnLayoutRoad(cityLayoutFor("spb"), x, z))).toBe(true);
+});
+
+it("keeps the bridge wheel locked until a clean sector with the cargo target, then awards it once", () => {
+  const profile = defaultProfile();
+  expect(awardBridgeRim(profile, false, 100)).toBe(false);
+  expect(awardBridgeRim(profile, true, BRIDGE_RIM.minCargo - 0.01)).toBe(false);
+  expect(awardBridgeRim(profile, true, BRIDGE_RIM.minCargo)).toBe(true);
+  expect(awardBridgeRim(profile, true, 100)).toBe(false);
+  profile.vehicleLooks.ae86 = { paint: "red", wrap: "six-seven", rims: BRIDGE_RIM.id };
+  expect(mergeProfileData(profile).vehicleLooks.ae86?.rims).toBe(BRIDGE_RIM.id);
+  expect(mergeProfileData({ vehicleLooks: profile.vehicleLooks }).vehicleLooks.ae86).toEqual({
+    paint: "red", wrap: "six-seven", rims: "factory",
+  });
 });
 
 it("builds two genuinely different port deliveries that reach the same pier", () => {

@@ -12,6 +12,7 @@ export type BlueprintPartId = (typeof BLUEPRINT_PARTS)[number]["id"];
 export interface BlueprintProgress {
   selected: BlueprintPartId | null;
   routes: Record<BlueprintPartId, string[]>;
+  videos: Partial<Record<BlueprintPartId, string>>;
 }
 
 interface BlueprintCredit {
@@ -36,6 +37,7 @@ export function readBlueprintProgress(value: unknown): BlueprintProgress {
   const progress: BlueprintProgress = {
     selected: isBlueprintPartId(saved?.selected) ? saved.selected : null,
     routes: { mesh: [], forged: [] },
+    videos: {},
   };
   const credited = new Set<string>();
   for (const { id } of BLUEPRINT_PARTS) {
@@ -49,12 +51,20 @@ export function readBlueprintProgress(value: unknown): BlueprintProgress {
       routes.push(candidate);
       if (routes.length === BLUEPRINT_ROUTES_REQUIRED) break;
     }
+    const video = saved?.videos?.[id];
+    if (typeof video === "string" && videoRewardDay(progress, id, new Date(`${video}T00:00:00Z`)) === video) {
+      progress.videos[id] = video;
+    }
   }
   return progress;
 }
 
+export function blueprintFragments(progress: BlueprintProgress, id: BlueprintPartId): number {
+  return progress.routes[id].length + Number(progress.videos[id] !== undefined);
+}
+
 export function isBlueprintUnlocked(progress: BlueprintProgress, id: BlueprintPartId): boolean {
-  return progress.routes[id].length >= BLUEPRINT_ROUTES_REQUIRED;
+  return blueprintFragments(progress, id) >= BLUEPRINT_ROUTES_REQUIRED;
 }
 
 export function selectBlueprintPart(progress: BlueprintProgress, id: BlueprintPartId | null): boolean {
@@ -73,4 +83,23 @@ export function creditBlueprintRoute(
 
   const count = progress.routes[id].push(route.id);
   return { id, count, unlocked: isBlueprintUnlocked(progress, id) };
+}
+
+function videoRewardDay(progress: BlueprintProgress, id: BlueprintPartId, date: Date): string | null {
+  if (progress.routes[id].length !== 1 || progress.videos[id] || !Number.isFinite(date.getTime())) return null;
+  const day = date.toISOString().split("T", 1)[0];
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || BLUEPRINT_PARTS.some((part) => progress.videos[part.id] === day)) return null;
+  return day;
+}
+
+export function canEarnBlueprintVideo(progress: BlueprintProgress, id: BlueprintPartId, date: Date): boolean {
+  return progress.selected === id && videoRewardDay(progress, id, date) !== null;
+}
+
+/** Pass the blueprint approved by canEarnBlueprintVideo at launch after the provider confirms the reward. */
+export function creditBlueprintVideo(progress: BlueprintProgress, id: BlueprintPartId, date: Date): BlueprintCredit | null {
+  const day = videoRewardDay(progress, id, date);
+  if (!day) return null;
+  progress.videos[id] = day;
+  return { id, count: blueprintFragments(progress, id), unlocked: isBlueprintUnlocked(progress, id) };
 }

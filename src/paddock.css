@@ -126,6 +126,9 @@
   .career-brief[data-route-choices] li b {flex-basis:2.7em}
 }
 .garage-purchase .btn,.pit button.pit-install {min-height:44px}
+.garage-purchase[data-test-drive] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.garage-purchase[data-test-drive] .btn {padding:5px;text-align:center;line-height:1.15;white-space:normal}
+.garage-purchase .test-drive {border-color:#9c85c0;background:#34294b;color:#f5eaff}
 .garage-inspection h3,.pit-readout h3,.career-caption h3,.career-objectives h3 {
   font-family:var(--race-display,"Arial Narrow",sans-serif);font-style:italic;font-weight:800
 }
@@ -299,16 +302,18 @@
 }
 
 .blueprint-readout { gap: 6px; min-width: 0; }
+.blueprint-readout::before { display: none; }
 
 .blueprint-choices {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 5px;
 }
 
 .blueprint-choices button {
   min-height: 44px;
   min-width: 0;
+  padding: 4px 2px;
   border: 1px solid #78679c;
   background: #302748;
   color: #f0efff;
@@ -338,4 +343,26 @@
 @media (orientation: landscape) and (max-width: 740px) {
   .pit .blueprint-readout h3 { font-size: clamp(17px, 3.2vw, 23px); }
   .pit-detail[data-part="blueprints"] .pit-install { font-size: 13px; padding: 5px; }
+}
+
+.blueprint-actions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 5px;
+}
+
+.blueprint-actions .pit-install { min-width: 0; }
+
+.blueprint-actions .blueprint-video {
+  color: #eee8ff;
+  background: #44325b;
+  border: 1px solid #bd9ce9;
+  clip-path: none;
+}
+
+.blueprint-video-feedback {
+  font: 650 11px/1.1 system-ui,sans-serif;
+  color: #f0cfff;
+  margin: 0;
 }

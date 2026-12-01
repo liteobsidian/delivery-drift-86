@@ -90,8 +90,8 @@ describe("Neva contract", () => {
   });
 
   it("adds the contract to older garages and sanitizes malformed scores", () => {
-    expect(mergeProfileData({ money: 18000 }).neva).toEqual({ bestScore: 0, mastered: false, seenHelp: false });
-    expect(mergeProfileData({ neva: { bestScore: 1100, mastered: null, seenHelp: true } }).neva)
-      .toEqual({ bestScore: 1000, mastered: false, seenHelp: true });
+    expect(mergeProfileData({ money: 18000 }).neva).toEqual({ bestScore: 0, mastered: false, seenHelp: false, bridgeRim: false });
+    expect(mergeProfileData({ neva: { bestScore: 1100, mastered: null, seenHelp: true, bridgeRim: "true" } }).neva)
+      .toEqual({ bestScore: 1000, mastered: false, seenHelp: true, bridgeRim: false });
   });
 });

@@ -212,6 +212,23 @@ await eventPage.evaluate(() => {
 });
 await eventPage.reload({ waitUntil: "networkidle" });
 if (await eventPage.locator('[data-a="event-start"]').count()) fail("Weekly event offered a replay after all routes were completed");
+await eventPage.evaluate(() => window.__gameDebug.setDeliveriesForTest(8));
+const beforeTestDrive = await eventPage.evaluate(() => localStorage.getItem("delivery-drift-86-save-v2"));
+await eventPage.locator('[data-a="cars"]').click();
+await eventPage.locator('[data-a="inspect-next-car"]').click();
+if (await eventPage.locator('[data-a="test-drive"]').count()) fail("The showroom offered a test drive under a cover");
+await eventPage.locator('[data-a="inspect:supra"]').click();
+await eventPage.locator('[data-a="test-drive"]').click();
+const testDriveHelp = eventPage.locator('dialog[open] [data-a="tut-ok"]');
+if (await testDriveHelp.isVisible()) await testDriveHelp.click();
+await waitForRaceStart(eventPage);
+if (await eventPage.evaluate(() => window.__gameDebug.practice()?.car) !== "supra") fail("The showroom tested the player's car instead of the selected Supra");
+await eventPage.evaluate(() => window.__gameDebug.setElapsedForTest(19.99));
+await eventPage.locator('[data-a="test-drive-return"]').click();
+if (await eventPage.locator('[data-a="inspect:supra"]').getAttribute("aria-pressed") !== "true" ||
+    await eventPage.evaluate(() => localStorage.getItem("delivery-drift-86-save-v2")) !== beforeTestDrive) {
+  fail("Test drive lost the showroom selection or changed the save");
+}
 await eventPage.close();
 // The page boots through a React shell (src/main.tsx -> src/App.tsx -> src/pages/Home.tsx),
 // so the canvas only exists after the first effect runs: wait for the readiness flag the game
@@ -1066,6 +1083,10 @@ await page.locator(".hud-drift").filter({hasText:"Чистый сектор · +
 await page.evaluate(() => window.__gameDebug.teleport(44, 145));
 await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
 await page.locator(".finish-reward").filter({hasText:"Чистый съезд с моста"}).getByText("₽160", {exact:true}).waitFor();
+await page.locator(".result-lines").getByText("Получен комплект AE86 · Ледорез", {exact:true}).waitFor();
+if (!(await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")).neva.bridgeRim))) {
+  fail("A clean West Bridge delivery did not save its AE86 rim reward");
+}
 
 const laterChapters = [
   { map: "spb", driftStart: [38, -16], final: "career-embankment-loop-v1" },

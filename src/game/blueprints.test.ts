@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { creditBlueprintRoute, isBlueprintUnlocked, selectBlueprintPart } from "./blueprints";
+import {
+  blueprintFragments, canEarnBlueprintVideo, creditBlueprintRoute, creditBlueprintVideo, isBlueprintUnlocked, selectBlueprintPart,
+} from "./blueprints";
 import { weeklyRoutes } from "./retention";
 import { defaultProfile, mergeProfileData } from "./storage";
 
@@ -60,7 +62,7 @@ describe("blueprint save migration", () => {
       weeklyCompletions: { [firstWeek[0].week]: firstWeek.map(({ id }) => id) },
     });
     expect(profile.vehicleLooks).toEqual({ r34: skyline, ae86: { ...ae86, rims: "factory" } });
-    expect(profile.blueprints).toEqual({ selected: null, routes: { mesh: [], forged: [] } });
+    expect(profile.blueprints).toEqual({ selected: null, routes: { mesh: [], forged: [] }, videos: {} });
   });
 
   it("validates and caps saved routes without discarding unlocked rim choices", () => {
@@ -78,7 +80,81 @@ describe("blueprint save migration", () => {
     expect(profile.blueprints).toEqual({
       selected: null,
       routes: { mesh: [firstWeek[0].id, firstWeek[1].id], forged: [nextWeek[0].id] },
+      videos: {},
     });
     expect(profile.vehicleLooks.ae86).toEqual(ae86);
+  });
+});
+
+describe("blueprint video rewards", () => {
+  const thisDay = new Date("2026-11-30T23:59:59Z");
+  const nextDay = new Date("2026-12-01T00:00:00Z");
+
+  it("offers a video only when the selected part has one route fragment", () => {
+    const { blueprints } = defaultProfile();
+    selectBlueprintPart(blueprints, "mesh");
+    expect(canEarnBlueprintVideo(blueprints, "mesh", thisDay)).toBe(false);
+    expect(creditBlueprintVideo(blueprints, "mesh", thisDay)).toBeNull();
+
+    creditBlueprintRoute(blueprints, firstWeek[0]);
+    expect(canEarnBlueprintVideo(blueprints, "mesh", thisDay)).toBe(true);
+    selectBlueprintPart(blueprints, "forged");
+    expect(canEarnBlueprintVideo(blueprints, "mesh", thisDay)).toBe(false);
+  });
+
+  it("credits the part approved at video launch even if selection changes", () => {
+    const { blueprints } = defaultProfile();
+    selectBlueprintPart(blueprints, "mesh");
+    creditBlueprintRoute(blueprints, firstWeek[0]);
+    expect(canEarnBlueprintVideo(blueprints, "mesh", thisDay)).toBe(true);
+
+    selectBlueprintPart(blueprints, "forged");
+    expect(creditBlueprintVideo(blueprints, "mesh", thisDay)).toEqual({ id: "mesh", count: 2, unlocked: true });
+    expect(blueprints.selected).toBe("forged");
+    expect(blueprintFragments(blueprints, "mesh")).toBe(2);
+    expect(isBlueprintUnlocked(blueprints, "mesh")).toBe(true);
+    expect(blueprints.routes.mesh).toEqual([firstWeek[0].id]);
+    expect(blueprintFragments(blueprints, "forged")).toBe(0);
+    expect(creditBlueprintVideo(blueprints, "mesh", nextDay)).toBeNull();
+  });
+
+  it("remembers the shared UTC-day limit on reload and resets it at midnight", () => {
+    const profile = defaultProfile();
+    selectBlueprintPart(profile.blueprints, "mesh");
+    creditBlueprintRoute(profile.blueprints, firstWeek[0]);
+    creditBlueprintVideo(profile.blueprints, "mesh", thisDay);
+    profile.vehicleLooks.ae86 = { paint: "factory", wrap: "none", rims: "mesh" };
+
+    const { blueprints, vehicleLooks } = mergeProfileData(JSON.parse(JSON.stringify(profile)));
+    expect(vehicleLooks.ae86?.rims).toBe("mesh");
+    selectBlueprintPart(blueprints, "forged");
+    creditBlueprintRoute(blueprints, nextWeek[0]);
+    expect(canEarnBlueprintVideo(blueprints, "forged", thisDay)).toBe(false);
+    expect(creditBlueprintVideo(blueprints, "forged", thisDay)).toBeNull();
+    expect(canEarnBlueprintVideo(blueprints, "forged", nextDay)).toBe(true);
+    expect(creditBlueprintVideo(blueprints, "forged", nextDay)).toEqual({ id: "forged", count: 2, unlocked: true });
+    expect(blueprints.videos).toEqual({ mesh: "2026-11-30", forged: "2026-12-01" });
+  });
+
+  it("keeps the second route as an alternative and suppresses a late video after it", () => {
+    const { blueprints } = defaultProfile();
+    selectBlueprintPart(blueprints, "mesh");
+    creditBlueprintRoute(blueprints, firstWeek[0]);
+    expect(canEarnBlueprintVideo(blueprints, "mesh", thisDay)).toBe(true);
+    expect(creditBlueprintRoute(blueprints, firstWeek[1])).toEqual({ id: "mesh", count: 2, unlocked: true });
+    expect(creditBlueprintVideo(blueprints, "mesh", thisDay)).toBeNull();
+    expect(blueprints.videos).toEqual({});
+  });
+
+  it("rejects orphaned, malformed and same-day duplicate saved rewards", () => {
+    const routes = { mesh: [firstWeek[0].id], forged: [firstWeek[1].id] };
+    const saved = (rewards: Record<string, unknown>, savedRoutes = routes) => mergeProfileData({
+      blueprints: { selected: "forged", routes: savedRoutes, videos: rewards },
+    }).blueprints;
+    expect(saved({ mesh: "2026-02-31", forged: "2026-11-30T00:00:00Z" }).videos).toEqual({});
+    expect(saved({ mesh: "2026-11-30", forged: "2026-11-30" }).videos).toEqual({ mesh: "2026-11-30" });
+    expect(saved({ mesh: "2026-11-30", forged: "2026-12-01" }, { mesh: [], forged: routes.forged }).videos).toEqual({
+      forged: "2026-12-01",
+    });
   });
 });

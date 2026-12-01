@@ -74,7 +74,7 @@ export interface Profile {
   rewardPuzzle: RewardProgress;
   blueprints: BlueprintProgress;
   vehicleLooks: Partial<Record<HeroModelKey, VehicleLook>>;
-  neva: { bestScore: number; mastered: boolean; seenHelp: boolean };
+  neva: { bestScore: number; mastered: boolean; seenHelp: boolean; bridgeRim: boolean };
 }
 
 export type HeroModelKey = "ae86" | "supra" | "silvia" | "rx7" | "r34" | "nsx" | "evo" | "vaz2107turbo";

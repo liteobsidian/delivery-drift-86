@@ -80,8 +80,27 @@ def fan_slots(name, parent, side, finish):
     bevel.width, bevel.segments = .003, 2
 
 
+def icebreaker_spokes(name, parent, side, finish):
+    vertices, faces = [], []
+    for i in range(7):
+        angle = math.tau * i / 7
+        outline = [(.052, -.29), (.052, .26), (.119, .40),
+                   (.225, .57), (.225, .26), (.142, .14), (.093, -.16)]
+        start, size = len(vertices), len(outline)
+        for depth in (.078, .116):
+            vertices.extend((side * (depth - (r - .052) * .045),
+                             r * math.cos(angle + side * shift), r * math.sin(angle + side * shift))
+                            for r, shift in outline)
+        ends = [tuple(range(size)), tuple(range(2 * size - 1, size - 1, -1))]
+        walls = [(i, i + size, (i + 1) % size + size, (i + 1) % size) for i in range(size)]
+        faces.extend(tuple(start + j for j in face) for face in ends + walls)
+    part = mesh(name, parent, vertices, faces, finish, True)
+    bevel = part.modifiers.new("Machined spoke shoulders", "BEVEL")
+    bevel.width, bevel.segments = .004, 2
+
+
 def wheel(name, forward, track, side, finishes):
-    tire, graphite, silver, bronze, cream, brake, caliper = finishes
+    tire, graphite, silver, bronze, cream, brake, caliper, ice, copper = finishes
     carrier = node("wheel_carrier_" + name, location=(side * track, -forward, TIRE_RADIUS))
     hub = node("hub_center_" + name, carrier)
     lathe("tire_" + name, hub, [
@@ -102,7 +121,7 @@ def wheel(name, forward, track, side, finishes):
     bevel = part.modifiers.new("Cast caliper edges", "BEVEL")
     bevel.width, bevel.segments = .008, 2
 
-    for variant, finish in (("factory", graphite), ("mesh", bronze), ("forged", cream)):
+    for variant, finish in (("factory", graphite), ("mesh", bronze), ("forged", cream), ("icebreaker", ice)):
         rim = node(f"rim_{variant}_{name}", hub)
         ring(f"{variant}_barrel_{name}", rim, side, [
             (-.110, .206), (-.107, .223), (.111, .224), (.126, .235),
@@ -116,6 +135,12 @@ def wheel(name, forward, track, side, finishes):
                 (.089, .059), (.089, .209), (.118, .225), (.120, .222), (.105, .202), (.106, .059),
             ], cream)
             fan_slots("forged_fins_" + name, rim, side, graphite)
+        elif variant == "icebreaker":
+            icebreaker_spokes("icebreaker_spokes_" + name, rim, side, ice)
+            ring("icebreaker_pinstripe_" + name, rim, side,
+                 [(.128, .221), (.128, .225), (.132, .225), (.132, .221)], copper)
+            ring("icebreaker_locknut_" + name, rim, side,
+                 [(.129, .013), (.129, .036), (.133, .036), (.133, .013)], graphite)
         else:
             blades(f"{variant}_blades_{name}", rim, side, 12 if variant == "mesh" else 5,
                    finish, split=variant == "mesh")
@@ -257,6 +282,8 @@ def prepare():
         material("forged_ivory", (.87, .84, .72), .12, .43),
         material("brake_steel", (.10, .113, .132), .66, .42),
         material("cast_iron", (.063, .067, .079), .29, .55),
+        material("icebreaker_steel", (.16, .37, .44), .63, .30),
+        material("icebreaker_copper", (.72, .29, .12), .56, .34),
     )
     liner = material("wheelhouse_liner", (.013, .015, .018), 0, .94)
     for axle, (forward, track) in AXLES.items():

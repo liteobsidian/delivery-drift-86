@@ -1,6 +1,7 @@
 import { isBlueprintPartId, isBlueprintUnlocked, readBlueprintProgress } from "./blueprints";
 import { CARS, UPGRADE_DEFS, UPGRADE_MAX } from "./config";
 import { NEVA_CONTRACT } from "./neva-contract";
+import { BRIDGE_RIM } from "./peterburg-career";
 import { EVENTS, mapOpen } from "./career";
 import { careerTimeAttackCourse } from "./career-routes";
 import { sanitizeLapSplits } from "./lap-splits";
@@ -74,7 +75,7 @@ export function defaultProfile(): Profile {
     rewardPuzzle: readRewardProgress(undefined),
     blueprints: readBlueprintProgress(undefined),
     vehicleLooks: {},
-    neva: { bestScore: 0, mastered: false, seenHelp: false },
+    neva: { bestScore: 0, mastered: false, seenHelp: false, bridgeRim: false },
   };
 }
 
@@ -146,11 +147,13 @@ export function mergeProfileData(input: unknown): Profile {
   profile.rewardPuzzle = readRewardProgress(saved.rewardPuzzle);
   profile.blueprints = readBlueprintProgress(saved.blueprints);
   profile.vehicleLooks = readVehicleLooks(object(saved.vehicleLooks));
+  const neva = object(saved.neva);
+  profile.neva.bridgeRim = neva.bridgeRim === true;
   const ae86 = profile.vehicleLooks.ae86;
   if (ae86 && isBlueprintPartId(ae86.rims) && !isBlueprintUnlocked(profile.blueprints, ae86.rims)) {
     ae86.rims = FACTORY_LOOK.rims;
   }
-  const neva = object(saved.neva);
+  if (ae86?.rims === BRIDGE_RIM.id && !profile.neva.bridgeRim) ae86.rims = FACTORY_LOOK.rims;
   profile.neva.bestScore = Math.floor(number(neva.bestScore, 0, NEVA_CONTRACT.maxScore));
   profile.neva.mastered = neva.mastered === true;
   profile.neva.seenHelp = neva.seenHelp === true;

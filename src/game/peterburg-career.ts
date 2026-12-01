@@ -1,5 +1,6 @@
 import { cityLayoutFor } from "./map-layouts";
 import type { CleanSector } from "./neva-contract";
+import type { Profile } from "./types";
 
 const BRIDGE = { x: -116, z: 121 };
 const FINISH = { x: 44, z: 145 };
@@ -9,6 +10,14 @@ const WEST_TURN: CleanSector = {
   corner: { x: -116, z: 145 },
   exit: { x: -102, z: 145, dx: 1, dz: 0, halfWidth: 5.3 },
 };
+
+export const BRIDGE_RIM = { id: "icebreaker", name: "Ледорез", minCargo: 99 } as const;
+
+export function awardBridgeRim(profile: Profile, cleanSector: boolean, cargo: number): boolean {
+  if (profile.neva.bridgeRim || !cleanSector || !(cargo >= BRIDGE_RIM.minCargo)) return false;
+  profile.neva.bridgeRim = true;
+  return true;
+}
 
 export const PETERBURG_DELIVERY = {
   id: "west-bridge", start: { x: -64, z: 58, heading: -Math.PI / 2 },

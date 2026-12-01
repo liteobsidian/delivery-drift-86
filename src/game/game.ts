@@ -28,14 +28,17 @@ import { driftLinkTime, driftTip, isControlledDrift } from "./drift-pay";
 import { EVENTS, nextEvent, canRace, isTokyoCareerDrift, mapOpen, settleEvent, goal, type CareerEvent } from "./career";
 import { classifyReveals, PROGRESSION_LOCK } from "./progression-reveals";
 import { careerDeliveries, careerDeliveryChoices, careerDriftRoutes, careerFinals, careerTimeAttackCourse, TOKYO_DELIVERY, TOKYO_DRIFT } from "./career-routes";
-import { PETERBURG_DELIVERY } from "./peterburg-career";
+import { awardBridgeRim, BRIDGE_RIM, PETERBURG_DELIVERY } from "./peterburg-career";
 import { DEPOT_PREMIUM, depotPremium } from "./final-chapters";
 import { buildCareerDriftMarkings, buildDepotMarking, buildSochiDriftMarkings } from "./career-visuals";
 import { SOCHI_ARC_MIN_SECONDS, SOCHI_TRANSITION_SECONDS, SochiDriftChain, type SochiDriftFailure } from "./sochi-drift-chain";
 import { describePracticeAttempt, DriftPractice, PRACTICE_LIMIT, PRACTICE_MIN_SECONDS, type PracticePhase } from "./drift-practice";
 import { GARAGE_PAINTS, grantGarageReward, nextGaragePaint, recordRewardRace } from "./reward-puzzle";
 import { showRewardPuzzle } from "./reward-puzzle-dialog";
-import { BLUEPRINT_PARTS, BLUEPRINT_ROUTES_REQUIRED, creditBlueprintRoute, isBlueprintUnlocked, selectBlueprintPart, type BlueprintPartId } from "./blueprints";
+import {
+  BLUEPRINT_PARTS, BLUEPRINT_ROUTES_REQUIRED, blueprintFragments, canEarnBlueprintVideo, creditBlueprintRoute,
+  creditBlueprintVideo, isBlueprintPartId, isBlueprintUnlocked, selectBlueprintPart, type BlueprintPartId,
+} from "./blueprints";
 import { FACTORY_LOOK, VEHICLE_CATALOG, type VehicleLook } from "./vehicle-customization";
 import { formatLapSplitDelta, lapSplitDelta } from "./lap-splits";
 import { Roadside } from "./roadside";
@@ -78,6 +81,12 @@ const SD = ROAD_W / 2 + 1.6; // stop-line distance from intersection center
 const MAP_PREVIEWS: Record<MapId, string> = {
   tokyo: tokyoPreview, yokohama: yokohamaPreview, spb: spbPreview, kazan: kazanPreview, sochi: sochiPreview,
 };
+type BlueprintVideoOutcome = "rewarded" | "closed" | "unavailable";
+type BlueprintVideoProvider = () => Promise<BlueprintVideoOutcome>;
+type Ae86PartId = BlueprintPartId | typeof BRIDGE_RIM.id;
+const AE86_PARTS = [...BLUEPRINT_PARTS, BRIDGE_RIM];
+const BRIDGE_RIM_EVENT = EVENTS.find(event => event.id === "spb-delivery")!;
+
 const SOCHI_FAILURE_LABELS: Record<SochiDriftFailure, string> = {
   "missed-gate": "Пропущена линия",
   "short-drift": "Мало чистого заноса",
@@ -158,6 +167,7 @@ export class Game {
   private radioCar: Car | null = null;
   private practiceCar: Car | null = null;
   private practiceRun: DriftPractice | null = null;
+  private testDrive?: { car: CarSpec; back: "title" | "garage" };
   private practiceAttempts: PracticeAttempt[] = [];
   private practiceAttemptNumber = 0;
   private rewardPrompt = false;
@@ -209,6 +219,9 @@ export class Game {
   private get careerDriftRoute() {
     if (this.practiceRun) return TOKYO_DRIFT;
     return this.activeEvent?.mode === "drift-trial" ? careerDriftRoutes[this.activeEvent.map] : undefined;
+  }
+  private get practiceTitle(): string {
+    return this.testDrive ? "Пробный заезд" : PRACTICE_TITLE;
   }
   private get careerOrderRoute() {
     const event = this.activeEvent;
@@ -412,6 +425,11 @@ export class Game {
           unlockedAch: [...this.profile.unlockedAch],
           timeAttackMedal: this.profile.stats.timeAttackMedal,
         }),
+        setBlueprintVideoForTest: (outcome: BlueprintVideoOutcome | null, delay = 0) => {
+          this.blueprintVideoProvider = outcome === null ? undefined : () =>
+            new Promise(resolve => window.setTimeout(() => resolve(outcome), delay));
+          this.refreshBlueprintDetail();
+        },
         seedDriftChainForTest: (banked: number, active: number) => {
           this.driftBankedScore = banked;
           this.driftChainScore = active;
@@ -680,6 +698,7 @@ export class Game {
   }
 
   showScreen(s: GameScreen): void {
+    const finishedTestDrive = s === "cars" ? this.testDrive : undefined;
     if (s !== "playing" && s !== "paused" && s !== "settings" && s !== "result") {
       if (this.nevaRun) this.exitNevaContract();
       else if (this.screen === "neva-contract" && s !== "neva-contract") this.clearNevaTarget();
@@ -687,8 +706,8 @@ export class Game {
       if (this.practiceRun) this.exitPractice();
     }
     if (s === "cars" && this.screen !== "cars") {
-      this.garageReturn = this.screen === "garage" ? "garage" : "title";
-      this.garageIndex = CARS.indexOf(this.currentCarSpec());
+      this.garageReturn = finishedTestDrive?.back ?? (this.screen === "garage" ? "garage" : "title");
+      this.garageIndex = CARS.indexOf(finishedTestDrive?.car ?? this.currentCarSpec());
     }
     if (this.screen === "playing" && s !== "playing") this.creditDrift();
     if (!["playing", "paused", "settings", "result"].includes(s)) {
@@ -724,6 +743,7 @@ export class Game {
     else this.clearScreen();
     this.mountShowroomStage();
     this.refreshShowroom();
+    if (finishedTestDrive) this.screenEl.querySelector<HTMLButtonElement>('[data-a="test-drive"]')?.focus({ preventScroll: true });
   }
 
   private persistProfile(): void {
@@ -978,6 +998,8 @@ export class Game {
     const map = event.map;
     const routeHint = event.mode === "drift-trial" ? careerDriftRoutes[event.map].hint
       : event.mode === "time-attack" ? careerFinals[event.map].hint
+        : event === BRIDGE_RIM_EVENT && !this.profile.neva.bridgeRim
+          ? `Чистый занос на съезде даёт ₽${PETERBURG_DELIVERY.sectorBonus}. С грузом от ${BRIDGE_RIM.minCargo}% откроешь диски «${BRIDGE_RIM.name}».`
         : event.map === "tokyo" ? TOKYO_DELIVERY.hint : this.careerDeliveryFor(event.map).detail;
     let routeChoices = "";
     if (event.mode === "delivery" && (map === "yokohama" || map === "kazan")) {
@@ -1182,14 +1204,19 @@ export class Game {
       </dl>
       ${note ? `<p class="garage-unlock">${note}</p>` : ""}
       ${car.id === NEVA_CAR.id ? `<a class="garage-credit" href="https://sketchfab.com/3d-models/lada-2107-low-poly-5959908e4e304234b22f3436291cb588" target="_blank" rel="noopener">Кузов · Name’s_Been_Classified · CC BY 4.0</a>` : ""}</div>
-      <div class="garage-purchase">${action}</div>`;
-    this.bindScreen({}, detail);
+      <div class="garage-purchase" ${owned ? "" : 'data-test-drive="true"'}>${action}
+        ${owned ? "" : '<button type="button" class="btn test-drive" data-a="test-drive">Пробный заезд</button>'}
+      </div>`;
+    this.bindScreen({ "test-drive": () => this.startTestDrive(car) }, detail);
     this.markInspectedCar(`inspect:${car.id}`);
   }
 
   private garagePart: keyof UpgradeLevels | "body" | "appearance" | "blueprints" = "engine";
-  private inspectedBlueprint?: BlueprintPartId;
+  private inspectedBlueprint?: Ae86PartId;
   private liveryPickerStart: number | null = null;
+  private blueprintVideoProvider?: BlueprintVideoProvider;
+  private blueprintVideoPending: BlueprintPartId | null = null;
+  private blueprintVideoFeedback?: { id: BlueprintPartId; text: string };
 
   private renderGarage(): void {
     this.liveryPickerStart = null;
@@ -1278,57 +1305,115 @@ export class Game {
     }, detail);
   }
 
-  private blueprintPreview(): BlueprintPartId {
+  private blueprintPreview(): Ae86PartId {
     return this.inspectedBlueprint ?? this.profile.blueprints.selected ?? BLUEPRINT_PARTS[0].id;
   }
 
   private renderGarageBlueprints(): void {
     const progress = this.profile.blueprints;
     const id = this.blueprintPreview();
-    const part = BLUEPRINT_PARTS.find(part => part.id === id)!;
-    const count = progress.routes[id].length;
-    const unlocked = isBlueprintUnlocked(progress, id);
+    const part = AE86_PARTS.find(part => part.id === id)!;
+    const weeklyId = isBlueprintPartId(id) ? id : undefined;
+    const count = weeklyId ? blueprintFragments(progress, weeklyId) : 0;
+    const unlocked = weeklyId ? isBlueprintUnlocked(progress, weeklyId) : this.profile.neva.bridgeRim;
+    const canRaceBridge = canRace(BRIDGE_RIM_EVENT, this.profile.career);
     const installed = this.profile.vehicleLooks.ae86?.rims === id;
     const action = unlocked ? (installed ? "Установлено" : "Установить")
+      : !weeklyId ? (canRaceBridge ? "К этапу" : "К карьере")
       : progress.selected === id ? "К маршрутам недели" : "Собирать деталь";
+    const video = weeklyId && !unlocked && this.saveStatus === "saved" && !!this.blueprintVideoProvider &&
+      (this.blueprintVideoPending === weeklyId || canEarnBlueprintVideo(progress, weeklyId, new Date()));
+    const feedback = this.blueprintVideoFeedback?.id === id ? this.blueprintVideoFeedback.text : "";
+    const partStatus = unlocked ? "Деталь готова" : weeklyId ? `Фрагменты ${count}/${BLUEPRINT_ROUTES_REQUIRED} · недельные маршруты`
+      : canRaceBridge ? `Чистый занос на съезде · груз от ${BRIDGE_RIM.minCargo}%` : "Открой главу 3 в карьере";
     const detail = this.screenEl.querySelector<HTMLElement>(".pit-detail")!;
     detail.dataset.part = "blueprints";
     detail.innerHTML = `<div class="pit-readout blueprint-readout">
       <h3>${part.name}</h3>
       <div class="blueprint-choices" role="group" aria-label="Диски AE86">
-        ${BLUEPRINT_PARTS.map(choice => `<button type="button" data-a="blueprint:${choice.id}" aria-pressed="${choice.id === id}">
-          ${choice.id === "mesh" ? "Сетка" : "Ралли"}</button>`).join("")}
+        ${AE86_PARTS.map(choice => `<button type="button" data-a="blueprint:${choice.id}" aria-pressed="${choice.id === id}">
+          ${choice.id === "mesh" ? "Сетка" : choice.id === "forged" ? "Ралли" : choice.name}</button>`).join("")}
       </div>
       <div class="blueprint-progress">
-        <progress value="${count}" max="${BLUEPRINT_ROUTES_REQUIRED}" aria-label="Фрагменты чертежа"></progress>
-        <span>${unlocked ? "Деталь готова" : `Фрагменты ${count}/${BLUEPRINT_ROUTES_REQUIRED} · недельные маршруты`}</span>
-      </div></div>
-      <button type="button" class="pit-install" data-a="blueprint-action" ${installed ? "disabled" : ""}>${action}</button>`;
+        ${weeklyId ? `<progress value="${count}" max="${BLUEPRINT_ROUTES_REQUIRED}" aria-label="Фрагменты чертежа"></progress>` : ""}
+        <span>${partStatus}</span>
+      </div>
+      ${feedback ? `<p class="blueprint-video-feedback" role="status">${feedback}</p>` : ""}</div>
+      <div class="blueprint-actions">
+        <button type="button" class="pit-install" data-a="blueprint-action" ${installed ? "disabled" : ""}>${video ? "Маршруты" : action}</button>
+        ${video ? `<button type="button" class="pit-install blueprint-video" data-a="blueprint-video"
+          ${this.blueprintVideoPending ? "disabled" : ""} aria-label="Посмотреть видео за один фрагмент">${this.blueprintVideoPending ? "Просмотр…" : "Видео · +1"}</button>` : ""}
+      </div>`;
     this.bindScreen({
-      ...Object.fromEntries(BLUEPRINT_PARTS.map(choice => [`blueprint:${choice.id}`, () => {
+      ...Object.fromEntries(AE86_PARTS.map(choice => [`blueprint:${choice.id}`, () => {
         this.inspectedBlueprint = choice.id;
         this.renderGarageBlueprints();
         detail.querySelector<HTMLButtonElement>(`[data-a="blueprint:${choice.id}"]`)?.focus({ preventScroll: true });
         this.refreshShowroom();
       }])),
+      "blueprint-video": () => { if (weeklyId) void this.watchBlueprintVideo(weeklyId); },
       "blueprint-action": () => {
         if (this.saveStatus === "conflict") return;
         if (unlocked) {
           const look = { ...(this.profile.vehicleLooks.ae86 ?? FACTORY_LOOK), rims: id };
           this.profile.vehicleLooks.ae86 = look;
           this.careerCar.setVehicleLook(look);
+        } else if (!weeklyId) {
+          this.openCareer(canRaceBridge ? BRIDGE_RIM_EVENT : undefined);
+          return;
         } else if (progress.selected === id) {
           this.showScreen("profile");
           this.screenEl.querySelector<HTMLButtonElement>('[data-a="weekly-tab"]')?.click();
           this.screenEl.querySelector<HTMLElement>('[data-pane="weekly"]')?.focus();
           return;
-        } else selectBlueprintPart(progress, id);
+        } else selectBlueprintPart(progress, weeklyId);
         this.persistProfile();
         this.renderGarageBlueprints();
         const button = detail.querySelector<HTMLButtonElement>('[data-a="blueprint-action"]')!;
         (button.disabled ? detail.querySelector<HTMLButtonElement>(`[data-a="blueprint:${id}"]`) : button)?.focus({ preventScroll: true });
       },
     }, detail);
+  }
+
+  private refreshBlueprintDetail(): void {
+    if (!this.disposed && this.screen === "garage" && this.garagePart === "blueprints") this.renderGarageBlueprints();
+  }
+
+  private async watchBlueprintVideo(id: BlueprintPartId): Promise<void> {
+    const show = this.blueprintVideoProvider;
+    const progress = this.profile.blueprints;
+    if (!show || this.blueprintVideoPending || this.saveStatus !== "saved"
+      || !canEarnBlueprintVideo(progress, id, new Date())) return;
+
+    this.blueprintVideoPending = id;
+    this.blueprintVideoFeedback = undefined;
+    this.refreshBlueprintDetail();
+    const outcome = await Promise.resolve().then(show).catch((): BlueprintVideoOutcome => "unavailable");
+    this.blueprintVideoPending = null;
+    if (this.disposed) return;
+    if (this.profileStore.changedElsewhere()) {
+      this.showSaveStatus("conflict");
+      this.refreshBlueprintDetail();
+      return;
+    }
+
+    let text = outcome === "closed" ? "Просмотр прерван" : "Видео недоступно";
+    if (outcome === "rewarded") {
+      const reward = creditBlueprintVideo(progress, id, new Date());
+      text = "Фрагмент уже недоступен";
+      if (reward) {
+        this.persistProfile();
+        if (this.saveStatus === "saved") {
+          text = "Фрагмент получен · деталь готова";
+          this.audio.success();
+        } else {
+          delete progress.videos[id];
+          text = "Сохранение недоступно";
+        }
+      }
+    }
+    this.blueprintVideoFeedback = { id, text };
+    this.refreshBlueprintDetail();
   }
 
   private renderVehicleStyle(): void {
@@ -1405,7 +1490,8 @@ export class Game {
       }, detail);
       return;
     }
-    const rims = model === "ae86" ? BLUEPRINT_PARTS.filter(part => isBlueprintUnlocked(this.profile.blueprints, part.id)) : catalog.rims;
+    const rims = model === "ae86" ? AE86_PARTS.filter(part => isBlueprintPartId(part.id)
+      ? isBlueprintUnlocked(this.profile.blueprints, part.id) : this.profile.neva.bridgeRim) : catalog.rims;
     if (rims.length) controls.push({ field: "rims", label: "Диски", entries: [{ id: "factory", name: catalog.factoryRimName ?? "Заводские" }, ...rims] });
     const [paintControl, rimControl = ""] = controls.map(({field,label,entries}) => `<label><span>${label}</span><select data-look="${field}">
       ${entries.map(({id,name}) => `<option value="${id}" ${look[field] === id ? "selected" : ""}>${name}</option>`).join("")}</select></label>`);
@@ -1468,7 +1554,7 @@ export class Game {
         <header style="--pause-art:url('${MAP_PREVIEWS[this.world.mapId]}')">
           <span>${WORLD_MAPS.find(map => map.id === this.world.mapId)?.name}</span>
           <h2 id="pause-heading">Пауза</h2>
-          <strong>${this.practiceRun ? PRACTICE_TITLE : this.nevaRun ? NEVA_CONTRACT.title : MODE_NAMES[this.mode]}</strong>
+          <strong>${this.practiceRun ? this.practiceTitle : this.nevaRun ? NEVA_CONTRACT.title : MODE_NAMES[this.mode]}</strong>
         </header>
         <div class="pit-actions">
           <nav aria-label="Действия в заезде">
@@ -1476,7 +1562,7 @@ export class Game {
             <button data-a="help">Как играть</button>
             <button data-a="settings">Настройки</button>
             <button data-a="sound">${this.profile.muted ? "Включить звук" : "Выключить звук"}</button>
-            <button data-a="quit">В главное меню</button>
+            <button data-a="quit">${this.testDrive ? "К машине" : "В главное меню"}</button>
           </nav>
           <button class="pit-primary" data-a="resume">Продолжить <i aria-hidden="true">›</i></button>
         </div>
@@ -1501,7 +1587,7 @@ export class Game {
       },
       quit: () => {
         this.world.hideDestination();
-        this.showScreen("title");
+        this.showScreen(this.testDrive ? "cars" : "title");
       },
     });
   }
@@ -1593,7 +1679,7 @@ export class Game {
     const routes = weeklyRoutes(now, p.mapId);
     const completed = p.weeklyCompletions[week] ?? [];
     const collecting = BLUEPRINT_PARTS.find(part => part.id === p.blueprints.selected && !isBlueprintUnlocked(p.blueprints, part.id));
-    const collectionHint = collecting ? `<p class="dh-blueprint-hint">${collecting.name} · фрагменты ${p.blueprints.routes[collecting.id].length}/${BLUEPRINT_ROUTES_REQUIRED}</p>` : "";
+    const collectionHint = collecting ? `<p class="dh-blueprint-hint">${collecting.name} · фрагменты ${blueprintFragments(p.blueprints, collecting.id)}/${BLUEPRINT_ROUTES_REQUIRED}</p>` : "";
     const weeklyCards = routes.map((route, i) => {
       const done = completed.includes(route.id);
       return `<article class="dh-route"><div><small>${done ? "Уже пройден" : "Доступен"}</small><h3>${route.title}</h3><p>${route.timeLimit} сек · ${Math.round(route.distance)} м</p></div>
@@ -1655,7 +1741,7 @@ export class Game {
     const primaryAction = event ? "career-next" : r.mode || this.nevaRun ? "replay" : "more";
     const primaryLabel = event
       ? r.ok ? event.number === EVENTS.length ? "К итогам карьеры" : "К этапам" : "Повторить этап"
-      : this.practiceRun ? "Повторить тренировку" : primaryAction === "replay" ? "Повторить заезд" : "Ещё заказ";
+      : this.practiceRun && !this.testDrive ? "Повторить тренировку" : primaryAction === "replay" ? "Повторить заезд" : "Ещё заказ";
     const detailRows = r.lines.map(line => {
       const divider = line.indexOf(": ");
       if (divider < 0 || line.includes("<")) return `<li>${line}</li>`;
@@ -1686,7 +1772,7 @@ export class Game {
         <div class="finish-poster">
           <div class="finish-location"><i aria-hidden="true"></i>${district.name}</div>
           <div class="finish-hero">
-            <span class="finish-status">${r.ok ? "Финиш" : "Попытка не удалась"}${event ? ` · Этап ${event.number}` : ""}</span>
+            <span class="finish-status">${r.ok ? "Финиш" : "Попытка не удалась"}${event ? ` · Этап ${event.number}` : this.testDrive ? " · Пробный заезд" : ""}</span>
             <h2 id="finish-heading">${title}</h2>
             <div class="finish-metric"><strong>${r.metric.value}</strong><span>${r.metric.label}</span></div>
           </div>
@@ -1703,7 +1789,7 @@ export class Game {
         </div>
         <footer class="finish-actions">
           <button type="button" class="finish-back" data-a="menu"><i aria-hidden="true">‹</i> В меню</button>
-          <button type="button" data-a="garage">В гараж</button>
+          ${this.testDrive ? '<button type="button" data-a="test-drive-return">К машине</button>' : '<button type="button" data-a="garage">В гараж</button>'}
           ${r.nevaScore === undefined ? "" : '<button type="button" class="finish-share" data-a="share-neva">Бросить вызов другу</button>'}
           <button type="button" class="finish-next" data-a="${primaryAction}">${primaryLabel}<i class="career-arrow" aria-hidden="true"></i></button>
         </footer>
@@ -1719,6 +1805,7 @@ export class Game {
       },
       "share-neva": () => { if (r.nevaScore !== undefined) void this.shareNeva(r.nevaScore); },
       garage: () => this.showScreen("garage"),
+      "test-drive-return": () => this.showScreen("cars"),
       menu: () => this.showScreen("title"),
     });
   }
@@ -2038,11 +2125,17 @@ export class Game {
     }, mode);
   }
 
+  private startTestDrive(car: CarSpec): void {
+    if (this.screen !== "cars" || this.profile.ownedCars.includes(car.id) || !canUnlockCar(car, this.profile)) return;
+    this.testDrive = { car, back: this.garageReturn };
+    this.startPractice();
+  }
+
   private startPractice(): void {
     if (!this.practiceCar) {
       this.practiceAttempts = [];
       this.practiceAttemptNumber = 0;
-      const stock = CARS.find(({ id }) => id === "ae86")!;
+      const stock = this.testDrive?.car ?? CARS.find(({ id }) => id === "ae86")!;
       this.practiceCar = new Car(stock);
       this.configureCar(this.practiceCar);
       const hero = this.heroFor(stock);
@@ -2054,7 +2147,7 @@ export class Game {
       this.useWorld("tokyo");
     }
     this.practiceRun = new DriftPractice(TOKYO_DRIFT.line);
-    this.startOrder({ id: this.orderId++, title: PRACTICE_TITLE, dest: TOKYO_DRIFT.line.at(-1)!,
+    this.startOrder({ id: this.orderId++, title: this.practiceTitle, dest: TOKYO_DRIFT.line.at(-1)!,
       reward: 0, timeLimit: PRACTICE_LIMIT, fragility: 0, distance: 0 }, "drift-trial");
     this.traffic.group.visible = false;
     this.roadside.group.visible = false;
@@ -2062,6 +2155,7 @@ export class Game {
 
   private exitPractice(): void {
     this.practiceRun = null;
+    this.testDrive = undefined;
     this.practiceAttempts = [];
     this.practiceAttemptNumber = 0;
     this.order = null;
@@ -2524,7 +2618,7 @@ export class Game {
       ...activity,
     ];
     this.tutorialEl.innerHTML = `<div class="tutorial-box pit-guide">
-      <header><span>${this.practiceRun ? PRACTICE_TITLE : this.nevaRun ? NEVA_CONTRACT.title : MODE_NAMES[mode]}</span><h3 id="tutorial-title">Как играть</h3></header>
+      <header><span>${this.practiceRun ? this.practiceTitle : this.nevaRun ? NEVA_CONTRACT.title : MODE_NAMES[mode]}</span><h3 id="tutorial-title">Как играть</h3></header>
       <div class="pit-guide-scroll" tabindex="0" aria-label="Управление и цели заезда">
         ${hints.map(([title, hint]) => `<section class="pit-hint"><h4>${title}</h4><p>${hint}</p></section>`).join("")}
       </div>
@@ -3380,6 +3474,9 @@ export class Game {
       if (sectorBonus) rewards.push({label:"Чистый съезд с моста",amount:sectorBonus});
       if (viaDepot) lines.push(`Служебный проезд · ${shortSeconds(Math.ceil(duration * 10) / 10)} с`);
       if (premium) rewards.push({label:"Премия за срочный заказ",amount:premium});
+      if (event === BRIDGE_RIM_EVENT && awardBridgeRim(p, sectorBonus > 0, this.car.cargo)) {
+        lines.push(`Получен комплект AE86 · ${BRIDGE_RIM.name}`);
+      }
       if (this.orderFines > 0) lines.push(`<span class="neg">Штрафы за красный: −₽${this.orderFines}</span>`);
       if (event) lines.push(`Выплата за заказ: ₽${total}`);
       if (this.car.hp < 50) lines.push('<span class="neg">Машине нужен ремонт</span>');
@@ -3593,7 +3690,7 @@ export class Game {
     if (!this.order) return;
     const o = this.order;
     const radio = this.radioRun;
-    this.hOrder.textContent = this.practiceRun ? PRACTICE_TITLE : this.nevaRun ? NEVA_CONTRACT.title : radio
+    this.hOrder.textContent = this.practiceRun ? this.practiceTitle : this.nevaRun ? NEVA_CONTRACT.title : radio
       ? `${Math.min(radio.escapes + 1, RADIO_WAVES)}/${RADIO_WAVES} · ${radio.phase === "transmitter" ? "К передатчику" : "В зону тишины"}`
       : this.mode === "delivery"
       ? `📦 ${CARGO_NAMES[o.id % CARGO_NAMES.length]} · ₽${o.reward}`
