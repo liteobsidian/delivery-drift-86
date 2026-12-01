@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { SOCHI_DRIFT_ARCS, type SochiDriftGate } from "./sochi-drift-chain";
 import type { CityPoint } from "./map-layouts";
 
 const HEIGHT = 0.19;
@@ -24,19 +25,16 @@ function createMarking(name: string, positions: number[], color: number): THREE.
   return mesh;
 }
 
-function createGate(name: string, at: CityPoint, neighbor: CityPoint, color: number): THREE.Mesh {
+function createGate(name: string, at: CityPoint, neighbor: CityPoint, color: number, halfWidth = GATE_HALF_WIDTH, width = .5): THREE.Mesh {
   const length = Math.hypot(neighbor.x - at.x, neighbor.z - at.z);
-  const x = (neighbor.z - at.z) / length * GATE_HALF_WIDTH;
-  const z = (at.x - neighbor.x) / length * GATE_HALF_WIDTH;
+  const x = (neighbor.z - at.z) / length * halfWidth;
+  const z = (at.x - neighbor.x) / length * halfWidth;
   const positions: number[] = [];
-  addStripe(positions, { x: at.x - x, z: at.z - z }, { x: at.x + x, z: at.z + z }, 0.5);
+  addStripe(positions, { x: at.x - x, z: at.z - z }, { x: at.x + x, z: at.z + z }, width);
   return createMarking(name, positions, color);
 }
 
-export function buildCareerDriftMarkings(line: readonly CityPoint[]): THREE.Group {
-  const group = new THREE.Group();
-  group.name = "career-drift-markings";
-  if (line.length < 2) return group;
+function createGuide(line: readonly CityPoint[], name: string, color: number): THREE.Mesh {
 
   const lengths = line.slice(1).map((point, i) => Math.hypot(point.x - line[i].x, point.z - line[i].z));
   const dashLimit = lengths.reduce((total, length) => total + length, 0) - GATE_CLEARANCE;
@@ -60,10 +58,37 @@ export function buildCareerDriftMarkings(line: readonly CityPoint[]): THREE.Grou
     }
     segmentStart = segmentEnd;
   }
-  if (positions.length) group.add(createMarking("career-drift-guide", positions, 0xe77aff));
+  return createMarking(name, positions, color);
+}
+
+export function buildCareerDriftMarkings(line: readonly CityPoint[]): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "career-drift-markings";
+  if (line.length < 2) return group;
   group.add(
+    createGuide(line, "career-drift-guide", 0xe77aff),
     createGate("career-drift-entry", line[0], line[1], 0x5ef5ff),
     createGate("career-drift-exit", line[line.length - 1], line[line.length - 2], 0xffcc72),
   );
+  return group;
+}
+
+function createSochiGate(name: string, gate: SochiDriftGate, color: number, width: number): THREE.Mesh {
+  return createGate(name, gate, { x: gate.x + gate.dx, z: gate.z + gate.dz }, color, gate.halfWidth, width);
+}
+
+export function buildSochiDriftMarkings(): THREE.Group {
+  const group = new THREE.Group();
+  group.name = "career-drift-markings";
+  for (const [index, arc] of SOCHI_DRIFT_ARCS.entries()) {
+    const name = `sochi-drift-${index + 1}`;
+    group.add(
+      createGuide(arc.line, `${name}-guide`, 0xe77aff),
+      createSochiGate(`${name}-entry`, arc.entry, 0x5ef5ff, .5),
+      createSochiGate(`${name}-apex`, arc.apex, 0xe77aff, .22),
+      createSochiGate(`${name}-exit`, arc.exit, 0xffcc72, .5),
+    );
+  }
+  group.add(createGuide([SOCHI_DRIFT_ARCS[0].exit, SOCHI_DRIFT_ARCS[1].entry], "sochi-drift-transition", 0xffcc72));
   return group;
 }

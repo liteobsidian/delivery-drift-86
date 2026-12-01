@@ -1063,12 +1063,21 @@ for (const chapter of laterChapters) {
   if (drift.map !== chapter.map || !drift.visible || Math.hypot(drift.position.x - chapter.driftStart[0], drift.position.z - chapter.driftStart[1]) > 0.01) {
     fail(`The marked drift stage in ${chapter.map} did not start on its own route`);
   }
+  if (chapter.map === "sochi") {
+    await page.locator('.hud-drift[data-chain="approach"]').filter({ hasText: "Дуга 1/2" }).waitFor();
+    const markerNames = await page.evaluate(() => window.__gameDebug.scene.getObjectByName("career-drift-markings").children.map(({name}) => name));
+    if (markerNames.filter(name => /sochi-drift-[12]-(entry|apex|exit)$/.test(name)).length !== 6) fail("Sochi drift chain is missing its six markers");
+  }
   await waitForRaceStart(page);
   await page.evaluate(() => {
     window.__gameDebug.seedDriftChainForTest(200, 0);
     window.__gameDebug.setElapsedForTest(59.98);
   });
   await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
+  if (chapter.map === "sochi") {
+    await page.locator(".result-lines").getByText("Связка 0/2 · заезд без попытки").waitFor();
+  }
+
   await page.locator('[data-a="career-next"]').click();
   await page.locator('[data-a="launch"]').click();
   const final = await page.evaluate(() => window.__gameDebug.modeState().course);

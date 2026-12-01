@@ -30,7 +30,8 @@ import { classifyReveals, PROGRESSION_LOCK } from "./progression-reveals";
 import { careerDeliveries, careerDriftRoutes, careerFinals, careerTimeAttackCourse, TOKYO_DELIVERY, TOKYO_DRIFT } from "./career-routes";
 import { PORT_DELIVERIES } from "./port-career";
 import { PETERBURG_DELIVERY } from "./peterburg-career";
-import { buildCareerDriftMarkings } from "./career-visuals";
+import { buildCareerDriftMarkings, buildSochiDriftMarkings } from "./career-visuals";
+import { SOCHI_ARC_MIN_SECONDS, SOCHI_TRANSITION_SECONDS, SochiDriftChain, type SochiDriftFailure } from "./sochi-drift-chain";
 import { DriftPractice, PRACTICE_LIMIT, PRACTICE_MIN_SECONDS } from "./drift-practice";
 import { GARAGE_PAINTS, grantGarageReward, nextGaragePaint, recordRewardRace } from "./reward-puzzle";
 import { showRewardPuzzle } from "./reward-puzzle-dialog";
@@ -73,6 +74,15 @@ const SD = ROAD_W / 2 + 1.6; // stop-line distance from intersection center
 const MAP_PREVIEWS: Record<MapId, string> = {
   tokyo: tokyoPreview, yokohama: yokohamaPreview, spb: spbPreview, kazan: kazanPreview, sochi: sochiPreview,
 };
+const SOCHI_FAILURE_LABELS: Record<SochiDriftFailure, string> = {
+  "missed-gate": "Пропущена линия",
+  "short-drift": "Мало чистого заноса",
+  "transition-timeout": "Перекладка просрочена",
+  "hit": "Касание или переворот",
+  "off-road": "Выезд с дороги",
+};
+const shortSeconds = (seconds: number) => seconds.toFixed(1).replace(".", ",");
+
 const MODE_NAMES: Record<ActivityMode, string> = {
   delivery: "Доставка", "drift-trial": "Drift Trial", "time-attack": "Time Attack", "radio-silence": RADIO_TITLE,
 };
@@ -182,6 +192,7 @@ export class Game {
   private careerDeliveryStop = 0;
   private careerDriftSeconds = 0;
   private careerDriftThisStep = false;
+  private sochiDrift: SochiDriftChain | null = null;
   private pendingMode: ActivityMode = "delivery";
   private get careerDriftRoute() {
     if (this.practiceRun) return TOKYO_DRIFT;
@@ -663,7 +674,10 @@ export class Game {
       this.garageIndex = CARS.indexOf(this.currentCarSpec());
     }
     if (this.screen === "playing" && s !== "playing") this.creditDrift();
-    if (!["playing", "paused", "settings", "result"].includes(s)) this.activeEvent = undefined;
+    if (!["playing", "paused", "settings", "result"].includes(s)) {
+      this.activeEvent = undefined;
+      this.sochiDrift = null;
+    }
     if (this.careerDriftMarkings) {
       this.careerDriftMarkings.visible = s === "playing" && !!this.careerDriftRoute;
     }
@@ -2032,6 +2046,8 @@ export class Game {
     this.mode = mode;
     this.hudEl.dataset.mode = mode;
     this.hudEl.dataset.practice = String(!!this.practiceRun);
+    this.sochiDrift = this.activeEvent?.id === "sochi-drift-trial" ? new SochiDriftChain() : null;
+    this.hudEl.dataset.sochiDrift = String(!!this.sochiDrift);
     this.order = o;
     if (mode !== "time-attack") this.timeAttackCourse = null;
     this.timeAttackCheckpointIndex = 0;
@@ -2083,7 +2099,7 @@ export class Game {
           disposeCarVisual(this.careerDriftMarkings);
           this.careerDriftMarkings.removeFromParent();
         }
-        this.careerDriftMarkings = buildCareerDriftMarkings(driftRoute.line);
+        this.careerDriftMarkings = this.sochiDrift ? buildSochiDriftMarkings() : buildCareerDriftMarkings(driftRoute.line);
         this.careerDriftMarkingsMap = this.world.mapId;
         this.scene.add(this.careerDriftMarkings);
       }
@@ -2326,7 +2342,8 @@ export class Game {
             ]
           : mode === "drift-trial"
             ? [
-                ["Серия", this.careerDriftRoute?.hint ?? "Держи занос, чтобы поднять множитель до ×5. При выходе из заноса очки серии засчитаются."],
+                ["Серия", (this.sochiDrift ? undefined : this.careerDriftRoute?.hint) ?? "Держи занос, чтобы поднять множитель до ×5. При выходе из заноса очки серии засчитаются."],
+                ...(this.sochiDrift ? [["Связка", `От ${shortSeconds(SOCHI_ARC_MIN_SECONDS)} с чистого заноса на каждой дуге. Между дугами до ${SOCHI_TRANSITION_SECONDS} с.`]] : []),
                 ["Медаль", "Сильный удар сбрасывает незабранные очки серии. Итоговый счёт определяет медаль и выплату."],
               ]
             : [
@@ -2767,6 +2784,13 @@ export class Game {
       }
     } else if (this.mode === "drift-trial") {
       const clean = canDrift && !lamp && res.impact === 0 && tHit <= 0;
+      if (this.sochiDrift) {
+        this.sochiDrift.update({ x: prevX, z: prevZ }, this.car.pos, {
+          dt,
+          controlled: clean && !res.offRoad && controlledDrift,
+          fault: lamp || res.impact > 0 || tHit > 0 || res.rolled ? "hit" : res.offRoad ? "off-road" : undefined,
+        });
+      }
       this.careerDriftThisStep = isTokyoCareerDrift(this.activeEvent) && clean && !res.offRoad && controlledDrift;
       if (this.careerDriftThisStep) this.careerDriftSeconds += dt;
       this.driftLinkLeft = driftLinkTime(this.driftLinkLeft, controlledDrift, inp.handbrake, res.drift, res.speed, clean, dt);
@@ -3117,6 +3141,12 @@ export class Game {
       careerMetric = { label: "Звёзды за этап", value: "★".repeat(result.earned) + "☆".repeat(3 - result.earned) };
       careerLines.push(event.title);
       if (isTokyoCareerDrift(event)) careerLines.push(`Чистый занос · ${(Math.floor(cleanDrift * 10) / 10).toFixed(1).replace(".", ",")} с`);
+      if (this.sochiDrift) {
+        const challenge = this.sochiDrift.snapshot();
+        const note = challenge.phase === "passed" ? "обе дуги пройдены" : challenge.failure
+          ? SOCHI_FAILURE_LABELS[challenge.failure] : challenge.phase === "approach" ? "заезд без попытки" : "не завершена";
+        careerLines.push(`Связка ${challenge.completedArcs}/2 · ${note}`);
+      }
       if (!stagePassed) careerLines.push(`Цель этапа: ${goal(event,1)}`);
       if (result.bonus) careerLines.push(`Премия за новые звёзды: ₽${result.bonus}`);
       if (result.first && event.leg===2) careerLines.push(WORLD_MAPS[event.chapter+1] ? "Открыта карта · "+WORLD_MAPS[event.chapter+1].name : "Чемпионат пройден!");
@@ -3361,6 +3391,22 @@ export class Game {
       : notice ? (notice.lost ? `Серия потеряна −${notice.points}` : `Зачёт +${notice.points}`) : "Начни занос";
   }
 
+  private updateSochiDriftHud(): void {
+    if (!this.sochiDrift) {
+      delete this.hDrift.dataset.chain;
+      return;
+    }
+    const challenge = this.sochiDrift.snapshot();
+    this.hDrift.dataset.chain = challenge.phase;
+    if (challenge.phase === "passed") this.hDrift.textContent = "Связка 2/2 · зачёт";
+    else if (challenge.failure) this.hDrift.textContent = SOCHI_FAILURE_LABELS[challenge.failure] + " · к 1-й дуге";
+    else if (challenge.phase === "transition") this.hDrift.textContent = `Перекладка · ${shortSeconds(challenge.transitionLeft)} с`;
+    else if (challenge.phase === "arc") {
+      const shown = Math.min(SOCHI_ARC_MIN_SECONDS, Math.floor((challenge.driftSeconds + 1e-8) * 10) / 10);
+      this.hDrift.textContent = `Дуга ${challenge.arc}/2 · ${shortSeconds(shown)}/${shortSeconds(SOCHI_ARC_MIN_SECONDS)} с`;
+    } else this.hDrift.textContent = "Дуга 1/2 · к голубой линии";
+  }
+
   private updateHud(): void {
     if (!this.order) return;
     const o = this.order;
@@ -3410,6 +3456,7 @@ export class Game {
         : this.careerSectorRun.activeSector() >= 0 ? "Чистый сектор · держи занос" : `Чистый съезд · +₽${PETERBURG_DELIVERY.sectorBonus}`;
       this.hDrift.textContent = [sectorStatus, this.hDrift.textContent].filter(Boolean).join(" · ");
     }
+    this.updateSochiDriftHud();
     this.hNitro.querySelector("i")!.setAttribute("style", `transform:scaleX(${this.nitroFuel / 100})`);
     const radioPursuit = radio?.phase === "pursuit" && this.police.active;
     this.hChase.textContent = radioPursuit ? `🚔 Отрыв ${Math.floor(this.police.dist)}/${radio.leg.requiredGap} м` : "🚔 ПОГОНЯ!";

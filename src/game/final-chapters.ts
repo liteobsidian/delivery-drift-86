@@ -57,7 +57,7 @@ export const SOCHI_DRIFT = {
   line: [between(foot, firstBend, 0.47), ...roundedBend(foot, firstBend, secondBend),
     ...roundedBend(firstBend, secondBend, onward), between(secondBend, onward, 0.48)],
   trafficSeed: 86502,
-  hint: "Сбрось скорость к первому повороту серпантина. На прямой распрями машину и переложи её во второй занос.",
+  hint: "От 0,4 с чистого заноса в каждой дуге. От жёлтой линии до следующего голубого входа есть 6 с.",
 };
 
 export const SOCHI_FINAL = {

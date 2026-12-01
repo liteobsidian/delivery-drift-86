@@ -149,3 +149,28 @@ dialog.tutorial { border-radius:0; max-height:calc(100dvh - 24px); }
 .weekly-event-card #weekly-event-title { font-size:clamp(28px,4.3vw,48px); line-height:1; }
 .weekly-event-card p { max-width:35ch; color:#f2edff; }
 .weekly-event-actions .btn { min-height:44px; border-radius:0; }
+
+.hud[data-sochi-drift="true"] .hud-drift[data-chain] {
+  max-width: 13em;
+  padding: 4px 6px;
+  border-left: 2px solid #65e9ff;
+  background: #122335de;
+  color: #dcf4ff;
+  white-space: normal;
+  line-height: 1.16;
+}
+
+.hud[data-sochi-drift="true"] .hud-drift[data-chain="transition"] {
+  border-color: #ffc869;
+  color: #ffe4a8;
+}
+
+.hud[data-sochi-drift="true"] .hud-drift[data-chain="failed"] {
+  border-color: #ff9a94;
+  color: #ffd2cb;
+}
+
+.hud[data-sochi-drift="true"] .hud-drift[data-chain="passed"] {
+  border-color: #7dffb8;
+  color: #befbd9;
+}
