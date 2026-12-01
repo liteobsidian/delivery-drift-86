@@ -13,7 +13,7 @@ import { loadGlbModel } from "./glb";
 import type { HeroModelKey } from "./types";
 
 // One GLB per car. Individual cars are requested by the game when needed.
-import ae86Url from "../assets/vehicles2/ae86.glb?url";
+import ae86Url from "../assets/vehicles2/ae86-rig.glb?url";
 import supraUrl from "../assets/vehicles2/supra-rig.glb?url";
 import silviaUrl from "../assets/vehicles2/silvia-rig.glb?url";
 import rx7Url from "../assets/vehicles2/rx7-rig.glb?url";
@@ -87,7 +87,7 @@ const B64_URLS: Record<string, { "data.json.gz": string; "pack-1.bin.gz": string
  * export in that orientation and supply named wheel hubs.
  */
 const HERO_GLBS: Record<HeroModelKey, { url: string; noseRotY: number; len: number }> = {
-  ae86: { url: ae86Url, noseRotY: Math.PI / 2, len: 4.2 },
+  ae86: { url: ae86Url, noseRotY: 0, len: 4.2 },
   supra: { url: supraUrl, noseRotY: 0, len: 4.5 },
   silvia: { url: silviaUrl, noseRotY: 0, len: 4.45 },
   rx7: { url: rx7Url, noseRotY: 0, len: 4.4 },

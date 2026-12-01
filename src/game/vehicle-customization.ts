@@ -1,3 +1,4 @@
+import { BLUEPRINT_PARTS } from "./blueprints";
 import type { HeroModelKey } from "./types";
 
 export interface VehicleLook {
@@ -38,7 +39,8 @@ export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
     wraps: [
       { id: "six-seven", name: "Six Seven", color: 0xa58af8, url: new URL("../assets/vehicle-liveries/ae86-six-seven.webp", import.meta.url).href },
     ],
-    rims: [],
+    factoryRimName: "Графит · 5",
+    rims: BLUEPRINT_PARTS,
     paintMask: new URL("../assets/vehicle-liveries/ae86-paint-mask.webp", import.meta.url).href,
     rewardWraps: {
       0xf3a648: { id: "amber-port", name: "Янтарь порта", color: 0xf3a648, url: new URL("../assets/vehicle-liveries/ae86-amber-port.webp", import.meta.url).href },

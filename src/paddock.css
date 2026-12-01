@@ -210,3 +210,62 @@
 }
 
 .garage-locked-brief p { margin: 0; }
+
+.pit-rack[data-style="true"] button[data-part="blueprints"] i {
+  inset: 9px 0 25px;
+  max-height: 41px;
+  margin-inline: auto;
+  aspect-ratio: 1;
+  border: 3px double #c2acd9;
+  border-radius: 50%;
+  background: radial-gradient(circle,#e5ceff 0 11%,transparent 12%),
+    repeating-conic-gradient(#aca0db 0 10deg,#282138 11deg 40deg);
+}
+
+.pit .pit-detail[data-part="blueprints"] {
+  grid-template-rows: auto auto;
+  align-content: center;
+  gap: 7px;
+}
+
+.blueprint-readout { gap: 6px; min-width: 0; }
+
+.blueprint-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+}
+
+.blueprint-choices button {
+  min-height: 44px;
+  min-width: 0;
+  border: 1px solid #78679c;
+  background: #302748;
+  color: #f0efff;
+  font: 700 12px/1 system-ui,sans-serif;
+}
+
+.blueprint-choices button[aria-pressed="true"] {
+  border-color: #dfabfa;
+  background: #50395d;
+}
+
+.blueprint-progress {
+  display: grid;
+  gap: 3px;
+  font: 650 11px/1.2 system-ui,sans-serif;
+  color: #e4d8f6;
+}
+
+.blueprint-progress progress {
+  width: 100%;
+  height: 6px;
+  accent-color: #cd9cfa;
+}
+
+.dh-blueprint-hint { color: #ddc0ff; }
+
+@media (orientation: landscape) and (max-width: 740px) {
+  .pit .blueprint-readout h3 { font-size: clamp(17px, 3.2vw, 23px); }
+  .pit-detail[data-part="blueprints"] .pit-install { font-size: 13px; padding: 5px; }
+}

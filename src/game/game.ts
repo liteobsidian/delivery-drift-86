@@ -35,6 +35,7 @@ import { SOCHI_ARC_MIN_SECONDS, SOCHI_TRANSITION_SECONDS, SochiDriftChain, type 
 import { DriftPractice, PRACTICE_LIMIT, PRACTICE_MIN_SECONDS } from "./drift-practice";
 import { GARAGE_PAINTS, grantGarageReward, nextGaragePaint, recordRewardRace } from "./reward-puzzle";
 import { showRewardPuzzle } from "./reward-puzzle-dialog";
+import { BLUEPRINT_PARTS, BLUEPRINT_ROUTES_REQUIRED, creditBlueprintRoute, isBlueprintUnlocked, selectBlueprintPart, type BlueprintPartId } from "./blueprints";
 import { FACTORY_LOOK, VEHICLE_CATALOG, type VehicleLook } from "./vehicle-customization";
 import { formatLapSplitDelta, lapSplitDelta } from "./lap-splits";
 import { Roadside } from "./roadside";
@@ -629,7 +630,11 @@ export class Game {
   private showroomSpec(): CarSpec {
     if (this.screen === "cars") return this.withGaragePaint(CARS[this.garageIndex]);
     if (this.screen === "neva-contract") return NEVA_CAR;
-    return this.withGaragePaint(this.currentCarSpec());
+    const car = this.withGaragePaint(this.currentCarSpec());
+    if (this.screen === "garage" && this.garagePart === "blueprints" && car.glb === "ae86") {
+      return { ...car, vehicleLook: { ...(car.vehicleLook ?? FACTORY_LOOK), rims: this.blueprintPreview() } };
+    }
+    return car;
   }
 
   private refreshShowroom(): void {
@@ -1163,13 +1168,18 @@ export class Game {
     this.markInspectedCar(`inspect:${car.id}`);
   }
 
-  private garagePart: keyof UpgradeLevels | "body" | "appearance" = "engine";
+  private garagePart: keyof UpgradeLevels | "body" | "appearance" | "blueprints" = "engine";
+  private inspectedBlueprint?: BlueprintPartId;
 
   private renderGarage(): void {
-    const customizable = !!VEHICLE_CATALOG[this.currentCarSpec().glb];
-    if (!customizable && this.garagePart === "appearance") this.garagePart = "body";
+    const model = this.currentCarSpec().glb;
+    const customizable = !!VEHICLE_CATALOG[model];
+    if ((!customizable && this.garagePart === "appearance") || (model !== "ae86" && this.garagePart === "blueprints")) {
+      this.garagePart = "body";
+    }
     const parts = [...UPGRADE_DEFS, { key: "body" as const, name: "Кузов" },
-      ...(customizable ? [{ key: "appearance" as const, name: "Стиль" }] : [])];
+      ...(customizable ? [{ key: "appearance" as const, name: "Стиль" }] : []),
+      ...(model === "ae86" ? [{ key: "blueprints" as const, name: "Детали" }] : [])];
     this.screenEl.style.display = "grid";
     this.screenEl.innerHTML = `
       <section class="garage pit">
@@ -1189,6 +1199,7 @@ export class Game {
       ...Object.fromEntries(parts.map(part => [`part:${part.key}`, () => {
         this.garagePart = part.key;
         this.renderGaragePart();
+        this.refreshShowroom();
       }])),
     });
     this.renderGaragePart();
@@ -1203,6 +1214,10 @@ export class Game {
     }
     if (key === "appearance") {
       this.renderVehicleStyle();
+      return;
+    }
+    if (key === "blueprints") {
+      this.renderGarageBlueprints();
       return;
     }
     const def = UPGRADE_DEFS.find(item => item.key === key);
@@ -1241,6 +1256,59 @@ export class Game {
     }, detail);
   }
 
+  private blueprintPreview(): BlueprintPartId {
+    return this.inspectedBlueprint ?? this.profile.blueprints.selected ?? BLUEPRINT_PARTS[0].id;
+  }
+
+  private renderGarageBlueprints(): void {
+    const progress = this.profile.blueprints;
+    const id = this.blueprintPreview();
+    const part = BLUEPRINT_PARTS.find(part => part.id === id)!;
+    const count = progress.routes[id].length;
+    const unlocked = isBlueprintUnlocked(progress, id);
+    const installed = this.profile.vehicleLooks.ae86?.rims === id;
+    const action = unlocked ? (installed ? "Установлено" : "Установить")
+      : progress.selected === id ? "К маршрутам недели" : "Собирать деталь";
+    const detail = this.screenEl.querySelector<HTMLElement>(".pit-detail")!;
+    detail.dataset.part = "blueprints";
+    detail.innerHTML = `<div class="pit-readout blueprint-readout">
+      <h3>${part.name}</h3>
+      <div class="blueprint-choices" role="group" aria-label="Диски AE86">
+        ${BLUEPRINT_PARTS.map(choice => `<button type="button" data-a="blueprint:${choice.id}" aria-pressed="${choice.id === id}">
+          ${choice.id === "mesh" ? "Сетка" : "Ралли"}</button>`).join("")}
+      </div>
+      <div class="blueprint-progress">
+        <progress value="${count}" max="${BLUEPRINT_ROUTES_REQUIRED}" aria-label="Фрагменты чертежа"></progress>
+        <span>${unlocked ? "Деталь готова" : `Фрагменты ${count}/${BLUEPRINT_ROUTES_REQUIRED} · недельные маршруты`}</span>
+      </div></div>
+      <button type="button" class="pit-install" data-a="blueprint-action" ${installed ? "disabled" : ""}>${action}</button>`;
+    this.bindScreen({
+      ...Object.fromEntries(BLUEPRINT_PARTS.map(choice => [`blueprint:${choice.id}`, () => {
+        this.inspectedBlueprint = choice.id;
+        this.renderGarageBlueprints();
+        detail.querySelector<HTMLButtonElement>(`[data-a="blueprint:${choice.id}"]`)?.focus({ preventScroll: true });
+        this.refreshShowroom();
+      }])),
+      "blueprint-action": () => {
+        if (this.saveStatus === "conflict") return;
+        if (unlocked) {
+          const look = { ...(this.profile.vehicleLooks.ae86 ?? FACTORY_LOOK), rims: id };
+          this.profile.vehicleLooks.ae86 = look;
+          this.careerCar.setVehicleLook(look);
+        } else if (progress.selected === id) {
+          this.showScreen("profile");
+          this.screenEl.querySelector<HTMLButtonElement>('[data-a="weekly-tab"]')?.click();
+          this.screenEl.querySelector<HTMLElement>('[data-pane="weekly"]')?.focus();
+          return;
+        } else selectBlueprintPart(progress, id);
+        this.persistProfile();
+        this.renderGarageBlueprints();
+        const button = detail.querySelector<HTMLButtonElement>('[data-a="blueprint-action"]')!;
+        (button.disabled ? detail.querySelector<HTMLButtonElement>(`[data-a="blueprint:${id}"]`) : button)?.focus({ preventScroll: true });
+      },
+    }, detail);
+  }
+
   private renderVehicleStyle(): void {
     const model = this.currentCarSpec().glb;
     const catalog = VEHICLE_CATALOG[model]!;
@@ -1256,7 +1324,8 @@ export class Game {
     const selectedWrap = look.wrap === "none" && unlocked.some(({ id }) => id === progress.paint)
       ? `reward-${progress.paint}` : look.wrap;
     if (wraps.length) controls.push({ field: "wrap", label: "Ливрея", entries: [{ id: "none", name: "Без ливреи" }, ...wraps] });
-    if (catalog.rims.length) controls.push({ field: "rims", label: "Диски", entries: [{ id: "factory", name: catalog.factoryRimName ?? "Заводские" }, ...catalog.rims] });
+    const rims = model === "ae86" ? BLUEPRINT_PARTS.filter(part => isBlueprintUnlocked(this.profile.blueprints, part.id)) : catalog.rims;
+    if (rims.length) controls.push({ field: "rims", label: "Диски", entries: [{ id: "factory", name: catalog.factoryRimName ?? "Заводские" }, ...rims] });
     detail.innerHTML = `<div class="pit-readout"><h3>Стиль</h3></div><div class="vehicle-style-controls">
       ${controls.map(({field,label,entries}) => `<label><span>${label}</span><select data-look="${field}">
         ${entries.map(({id,name}) => `<option value="${id}" ${(field === "wrap" ? selectedWrap : look[field]) === id ? "selected" : ""}>${name}</option>`).join("")}</select></label>`).join("")}</div>`;
@@ -1449,6 +1518,8 @@ export class Game {
     const week = utcWeekKey(now);
     const routes = weeklyRoutes(now, p.mapId);
     const completed = p.weeklyCompletions[week] ?? [];
+    const collecting = BLUEPRINT_PARTS.find(part => part.id === p.blueprints.selected && !isBlueprintUnlocked(p.blueprints, part.id));
+    const collectionHint = collecting ? `<p class="dh-blueprint-hint">${collecting.name} · фрагменты ${p.blueprints.routes[collecting.id].length}/${BLUEPRINT_ROUTES_REQUIRED}</p>` : "";
     const weeklyCards = routes.map((route, i) => {
       const done = completed.includes(route.id);
       return `<article class="dh-route"><div><small>${done ? "Уже пройден" : "Доступен"}</small><h3>${route.title}</h3><p>${route.timeLimit} сек · ${Math.round(route.distance)} м</p></div>
@@ -1464,7 +1535,7 @@ export class Game {
       <button data-a="weekly-tab" aria-pressed="false">Недельные маршруты</button></nav></aside>
       <div class="dh-scroll dh-profile-pane" data-pane="records" tabindex="0"><h3>Личные рекорды</h3><p>Лучшие результаты по карте, режиму и машине</p>
       <div class="dh-records">${rows.join("") || `<div class="dh-debut" style="--course:url('${MAP_PREVIEWS[p.mapId]}')"><h3>Первый финиш</h3><p>Заверши заезд, чтобы поставить свой первый рекорд.</p></div>`}</div></div>
-      <div class="dh-scroll dh-profile-pane" data-pane="weekly" tabindex="0" hidden><h3>Недельные маршруты</h3><p>Неделя UTC ${week} · новый набор каждый понедельник. Обычные доставки доступны без ограничений.</p><div class="dh-routes">${weeklyCards}</div></div>
+      <div class="dh-scroll dh-profile-pane" data-pane="weekly" tabindex="0" hidden><h3>Недельные маршруты</h3><p>Неделя UTC ${week} · новый набор каждый понедельник. Обычные доставки доступны без ограничений.</p>${collectionHint}<div class="dh-routes">${weeklyCards}</div></div>
       </div></section>`;
     const selectPane = (name: string) => {
       this.screenEl.querySelectorAll<HTMLElement>("[data-pane]").forEach(pane => {
@@ -1579,7 +1650,7 @@ export class Game {
       }
       const reward = grantGarageReward(progress);
       if (!reward) return "Пазл собран.";
-      if (reward.unlocked && this.profile.carId === "ae86") this.garagePart = "body";
+      if (reward.unlocked && this.profile.carId === "ae86") this.garagePart = "appearance";
       this.persistProfile();
       if (this.saveStatus !== "saved") return "Награда ждёт сохранения. Закрой пазл, чтобы повторить запись.";
       this.audio.success();
@@ -3221,6 +3292,12 @@ export class Game {
         const completed = completeWeeklyRoute(p.weeklyCompletions, o.weekly);
         const completedOnMap = weeklyRouteIds(o.weekly.week, p.mapId).filter((id) => completed.includes(id)).length;
         lines.push(`<span class="gold">Маршруты недели от ${o.weekly.week}: ${completedOnMap}/3</span>`);
+        const fragment = creditBlueprintRoute(p.blueprints, o.weekly);
+        if (fragment) {
+          const part = BLUEPRINT_PARTS.find(entry => entry.id === fragment.id)!;
+          lines.push(fragment.unlocked ? `Готова деталь AE86 · ${part.name}`
+            : `${part.name} · фрагменты ${fragment.count}/${BLUEPRINT_ROUTES_REQUIRED}`);
+        }
       }
       this.audio.success();
     } else {

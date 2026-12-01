@@ -76,6 +76,9 @@ check_textures("lada", [("neva-rally", (1536, 1280), False)])
 
 ae86 = gltf("ae86.glb")
 check_body(ae86, "material_fd41c581-4839-4537-9de4-ec14a7e6dde8")
+ae86_rig = gltf("ae86-rig.glb")
+check_body(ae86_rig, "material_fd41c581-4839-4537-9de4-ec14a7e6dde8")
+check_wheels(ae86_rig, ("factory", "mesh", "forged"))
 ae86_size = (1024, 1024)
 check_textures("ae86", [(item, ae86_size, True) for item in ("amber-port", "pier-neon", "midnight-pearl")], ae86_size)
 STREET_PACK = {

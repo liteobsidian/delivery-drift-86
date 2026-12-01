@@ -1,3 +1,4 @@
+import { isBlueprintPartId, isBlueprintUnlocked, readBlueprintProgress } from "./blueprints";
 import { CARS, UPGRADE_DEFS, UPGRADE_MAX } from "./config";
 import { NEVA_CONTRACT } from "./neva-contract";
 import { EVENTS } from "./career";
@@ -7,7 +8,7 @@ import { timeAttackCourse } from "./modes";
 import { careerMedalPoints, mapAccessFor, recordDetails, weeklyRouteIds } from "./retention";
 import { ACTIVITY_MODES, MAP_IDS, type Profile } from "./types";
 import { readRewardProgress } from "./reward-puzzle";
-import { readVehicleLooks } from "./vehicle-customization";
+import { FACTORY_LOOK, readVehicleLooks } from "./vehicle-customization";
 
 export const PROFILE_KEY = "delivery-drift-86-save-v2";
 const LEGACY_PROFILE_KEY = "delivery-drift-86-save-v1";
@@ -71,6 +72,7 @@ export function defaultProfile(): Profile {
     weeklyCompletions: {},
     weeklyEventWeek: null,
     rewardPuzzle: readRewardProgress(undefined),
+    blueprints: readBlueprintProgress(undefined),
     vehicleLooks: {},
     neva: { bestScore: 0, mastered: false, seenHelp: false },
   };
@@ -141,7 +143,12 @@ export function mergeProfileData(input: unknown): Profile {
   }
   if (weekKey(saved.weeklyEventWeek)) profile.weeklyEventWeek = saved.weeklyEventWeek;
   profile.rewardPuzzle = readRewardProgress(saved.rewardPuzzle);
+  profile.blueprints = readBlueprintProgress(saved.blueprints);
   profile.vehicleLooks = readVehicleLooks(object(saved.vehicleLooks));
+  const ae86 = profile.vehicleLooks.ae86;
+  if (ae86 && isBlueprintPartId(ae86.rims) && !isBlueprintUnlocked(profile.blueprints, ae86.rims)) {
+    ae86.rims = FACTORY_LOOK.rims;
+  }
   const neva = object(saved.neva);
   profile.neva.bestScore = Math.floor(number(neva.bestScore, 0, NEVA_CONTRACT.maxScore));
   profile.neva.mastered = neva.mastered === true;

@@ -1,4 +1,5 @@
 /** Shared game types. */
+import type { BlueprintProgress } from "./blueprints";
 import type { RewardProgress } from "./reward-puzzle";
 import type { VehicleLook } from "./vehicle-customization";
 
@@ -71,6 +72,7 @@ export interface Profile {
   weeklyCompletions: Record<string, string[]>;
   weeklyEventWeek: string | null;
   rewardPuzzle: RewardProgress;
+  blueprints: BlueprintProgress;
   vehicleLooks: Partial<Record<HeroModelKey, VehicleLook>>;
   neva: { bestScore: number; mastered: boolean; seenHelp: boolean };
 }
