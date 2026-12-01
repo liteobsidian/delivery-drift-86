@@ -6,8 +6,9 @@ Run from the checkout with Blender 4.0 or later:
 The atlas follows glTF's top-left image origin. Left side and top have the
 nose on the left, right side has the nose on the right, and the front and
 rear squares are upright when viewed from outside. The bottom is unlettered.
-Only the bodypaint primitive gets new vertices/indices for UV seams. The
-original GLB's wheel rig, decals, mesh nodes and material traits are retained.
+The bodypaint primitive gets new vertices/indices for UV seams. The original
+wheel nodes and materials are retained, with clearance at the painted lips,
+arch trim and adjoining undertray.
 """
 
 import json
@@ -69,6 +70,117 @@ def append_accessor(gltf, binary, values, component_type, kind, target):
     return len(accessors) - 1
 
 
+
+def smoothstep(start, end, values):
+    band = np.clip((values - start) / (end - start), 0, 1)
+    return band ** 2 * (3 - 2 * band)
+
+
+def fair_wheel_openings(positions):
+    # The factory wheel has a 294 mm radius and its front pivot steers by
+    # ±0.45 radians. Keep the low-poly arch bands and fair their inner edge.
+    adjusted = positions.copy()
+    x, y, z = positions.T
+    width = np.abs(x)
+    length = z + 1.468
+    height = y - .294
+    opening = np.hypot(length / .332, height / .317)
+    move = np.zeros(len(x))
+    active = (.44 < opening) & (opening < 1.016)
+    move[active] = .94 * (1.016 - opening[active]) / opening[active]
+    move *= smoothstep(.44, .600, opening)
+    move *= smoothstep(.550, .710, width) * smoothstep(.181, .231, y)
+    adjusted[:, 1] += height * move
+    adjusted[:, 2] += length * move
+
+    # At full lock the inner front tread also reaches the flat undertray.
+    # Taper the relief back into the outer lip and original sill.
+    inner = 1 - smoothstep(.633, .704, width)
+    inner *= 1 - smoothstep(.401, .529, np.abs(length))
+    inner *= 1 - smoothstep(.577, .710, y)
+    adjusted[:, 0] -= np.sign(x) * np.maximum(0, width - .507) * .94 * inner
+    return adjusted
+
+
+def split_at_plane(vertices, plane, limit):
+    """Split one convex polygon into the two half-spaces of a cut plane."""
+    values = [np.dot(vertex[1][:3], plane) - limit for vertex in vertices]
+    inside, outside = [], []
+    for index, vertex in enumerate(vertices):
+        previous = vertices[index - 1]
+        previous_distance, distance = values[index - 1], values[index]
+        if (previous_distance < 0 < distance) or (distance < 0 < previous_distance):
+            crossing = previous_distance / (previous_distance - distance)
+            corner = (None, previous[1] + crossing * (vertex[1] - previous[1]))
+            inside.append(corner)
+            outside.append(corner)
+        if distance <= 0:
+            inside.append(vertex)
+        if distance >= 0:
+            outside.append(vertex)
+    return inside, outside
+
+
+
+def outside_volume(polygon, planes):
+    """Return original or trimmed pieces outside a convex wheel volume."""
+    inside = polygon
+    retained = []
+    for plane, limit in planes:
+        inside, outside = split_at_plane(inside, plane, limit)
+        if len(inside) < 3:
+            return [polygon]
+        if len(outside) >= 3:
+            retained.append(outside)
+    return retained
+
+
+def cut_rear_wheelhouses(positions, normals, faces, uvs=None):
+    """Remove only the body inside the two static rear tire envelopes."""
+    attributes = [positions, normals]
+    if uvs is not None:
+        attributes.append(uvs)
+    packed = np.concatenate(attributes, axis=1)
+    vertices = list(packed)
+    triangles = []
+    height, axle, radius, inner = .294, .945, .306, .653
+    # The rear tire has a 294 mm radius and its inner edge is at x=667 mm.
+    # A circumscribed 16-sided cut leaves clearance at its rounded tread.
+    sections = []
+    for i in range(16):
+        angle = math.tau * i / 16
+        vertical, lengthwise = math.cos(angle), math.sin(angle)
+        sections.append(((0, vertical, lengthwise), radius + height * vertical + axle * lengthwise))
+
+    for face in faces:
+        points = packed[face, :3]
+        low, high = points.min(axis=0), points.max(axis=0)
+        if (low[1] >= height + radius or high[1] <= height - radius
+                or low[2] >= axle + radius or high[2] <= axle - radius):
+            triangles.append(tuple(face))
+            continue
+        polygons = [[(int(index), packed[index]) for index in face]]
+        for side, edge in ((-1, -low[0]), (1, high[0])):
+            if edge > inner:
+                planes = (((-side, 0, 0), -inner), *sections)
+                polygons = [part for polygon in polygons for part in outside_volume(polygon, planes)]
+
+        for polygon in polygons:
+            indices = []
+            for index, corner in polygon:
+                if index is None:
+                    corner = corner.copy()
+                    corner[3:6] /= np.linalg.norm(corner[3:6])
+                    index = len(vertices)
+                    vertices.append(corner)
+                indices.append(index)
+            triangles.extend((indices[0], indices[i], indices[i + 1])
+                             for i in range(1, len(indices) - 1))
+
+    return np.asarray(vertices), np.asarray(triangles)
+
+
+
 def add_uvs():
     gltf, binary = load_glb(SOURCE)
     paint = next(index for index, material in enumerate(gltf["materials"]) if material.get("name") == "bodypaint")
@@ -78,6 +190,7 @@ def add_uvs():
     attributes = primitive["attributes"]
     assert set(attributes) == {"POSITION", "NORMAL"}
     positions = np.array(read_accessor(gltf, binary, attributes["POSITION"]))
+    faired_positions = fair_wheel_openings(positions)
     normals = np.array(read_accessor(gltf, binary, attributes["NORMAL"]))
     indices = np.array(read_accessor(gltf, binary, primitive["indices"]))[:, 0].reshape(-1, 3)
     points = positions[indices]
@@ -111,16 +224,37 @@ def add_uvs():
             key = (index, chart)
             if key not in vertex_ids:
                 vertex_ids[key] = len(uvs)
-                new_positions.append(positions[index])
+                new_positions.append(faired_positions[index])
                 new_normals.append(normals[index])
                 uvs.append(chart_uv(index, chart))
             new_indices.append((vertex_ids[key],))
 
-    attributes["POSITION"] = append_accessor(gltf, binary, new_positions, 5126, "VEC3", 34962)
-    attributes["NORMAL"] = append_accessor(gltf, binary, new_normals, 5126, "VEC3", 34962)
-    attributes["TEXCOORD_0"] = append_accessor(gltf, binary, uvs, 5126, "VEC2", 34962)
-    component = 5123 if len(uvs) <= 65535 else 5125
-    primitive["indices"] = append_accessor(gltf, binary, new_indices, component, "SCALAR", 34963)
+    vertices, faces = cut_rear_wheelhouses(
+        new_positions, new_normals, np.asarray(new_indices).reshape(-1, 3), uvs)
+    attributes["POSITION"] = append_accessor(gltf, binary, vertices[:, :3], 5126, "VEC3", 34962)
+    attributes["NORMAL"] = append_accessor(gltf, binary, vertices[:, 3:6], 5126, "VEC3", 34962)
+    attributes["TEXCOORD_0"] = append_accessor(gltf, binary, vertices[:, 6:], 5126, "VEC2", 34962)
+    component = 5123 if len(vertices) <= 65535 else 5125
+    primitive["indices"] = append_accessor(
+        gltf, binary, faces.reshape(-1, 1), component, "SCALAR", 34963)
+    for mesh in gltf["meshes"]:
+        for part in mesh["primitives"]:
+            material = gltf["materials"][part["material"]]["name"]
+            if material not in ("WHEEL_ARCHES", "BLACK_PLASTIC_and_bottom"):
+                continue
+            original = np.array(read_accessor(gltf, binary, part["attributes"]["POSITION"]))
+            adjusted = fair_wheel_openings(original)
+            part_normals = np.array(read_accessor(gltf, binary, part["attributes"]["NORMAL"]))
+            part_faces = np.array(read_accessor(gltf, binary, part["indices"])).reshape(-1, 3)
+            vertices, faces = cut_rear_wheelhouses(adjusted, part_normals, part_faces)
+            part["attributes"]["POSITION"] = append_accessor(
+                gltf, binary, vertices[:, :3], 5126, "VEC3", 34962)
+            if len(vertices) != len(original) or not np.array_equal(faces, part_faces):
+                part["attributes"]["NORMAL"] = append_accessor(
+                    gltf, binary, vertices[:, 3:6], 5126, "VEC3", 34962)
+                component = 5123 if len(vertices) <= 65535 else 5125
+                part["indices"] = append_accessor(
+                    gltf, binary, faces.reshape(-1, 1), component, "SCALAR", 34963)
     binary.extend(b"\0" * (-len(binary) % 4))
     gltf["buffers"][0]["byteLength"] = len(binary)
     metadata = json.dumps(gltf, separators=(",", ":"), ensure_ascii=False).encode("utf-8")

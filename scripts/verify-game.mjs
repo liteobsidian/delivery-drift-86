@@ -174,6 +174,27 @@ const restoredTitle = await page.evaluate(() => window.__gameDebug.showroom());
 if (restoredTitle.key !== "ae86" || !restoredTitle.detailed || restoredTitle.state !== "ready") {
   fail("Returning to the title screen replaced the detailed model");
 }
+await page.setViewportSize({ width: 568, height: 320 });
+await page.locator('[data-a="garage"]').click();
+await page.locator('[data-a="part:appearance"]').click();
+const workshopCar = page.locator('[data-showroom-stage][data-model="ready"]');
+await workshopCar.waitFor();
+const workshopAngle = await page.evaluate(() => window.__gameDebug.showroom().angle);
+await workshopCar.press("ArrowRight");
+const inspectedAngle = await page.evaluate(() => window.__gameDebug.showroom().angle);
+if (Math.abs(inspectedAngle - workshopAngle - .32) > .001) fail("The workshop car did not rotate from the keyboard");
+const liveryOpen = page.locator('[data-a="livery-open"]');
+await liveryOpen.press("Enter");
+const sixSeven = page.locator('[data-a="livery:six-seven"]');
+await sixSeven.press("Enter");
+if (await page.evaluate(() => window.__gameDebug.showroom().angle) !== inspectedAngle) fail("Changing the livery reset the inspection angle");
+if (await sixSeven.getAttribute("aria-pressed") !== "true" || !(await page.locator(".pit-detail").evaluate(el =>
+  el.scrollWidth <= el.clientWidth + 1 && el.scrollHeight <= el.clientHeight + 1))) fail("The small livery picker did not fit or select Six Seven");
+await page.locator('[data-a="livery:none"]').press("Enter");
+await page.locator('[data-a="livery:none"]').press("Escape");
+if (!(await liveryOpen.evaluate(button => document.activeElement === button))) fail("Leaving the livery picker lost keyboard focus");
+await page.locator('.pit-head [data-a="back"]').click();
+await page.setViewportSize({ width: 1280, height: 720 });
 const eventPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
 await eventPage.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" });
 await eventPage.locator('[data-a="event-start"]').waitFor({ state: "visible" });

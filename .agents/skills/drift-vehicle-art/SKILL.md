@@ -20,6 +20,16 @@ Read `docs/vehicle-assets.md` before changing a mesh or approving a livery. Iden
 2. Run `python3 scripts/vehicles/bake-skyline-wraps.py --styles <json> --out <directory>` from the project. This reads the audited Skyline model, maps its UVs once and bakes the whole batch. Render contact sheets for the sample selection before registering files. Typical first acceptance compares both sides, hood, roof and rear against stock.
 3. Register approved assets in `src/game/vehicle-customization.ts`. Garage and race must share the same saved look and material logic. Optional images must load on use. A paint selection can change visuals while the existing stats and upgrade data stay independent.
 
+For new artwork across the fleet, make left/right/top panels and one JSON list using the batch manifest example in `docs/vehicle-assets.md`. Generate transparent tracing guides for each masked body with `python3 scripts/vehicles/bake-street-wraps.py --guides supra r34 --out <guides-directory>`. Run `python3 scripts/vehicles/bake-street-wraps.py --manifest <batch.json> --out <review-directory>` to reuse each model's calibrated projection and paint mask. For LADA, pass its finished opaque `bodypaint` atlas. Review the projected assets before registering them.
+
 ## Before publishing
+
+After changing a hub, rim, fender or wheelhouse, run the Blender clearance check on the exact exported rigs. Replace the sample path with each changed `chassis`/`hub_center_*` rig. The same check supports the LADA 2107 factory wheel hierarchy. `--roll` sweeps the game's full front steering range at five wheel phases for every rim option. Require zero chassis or liner overlaps, then compare the openings and body paint in actual garage renders. For other hierarchies, use the model's assembly names when building an equivalent clearance probe.
+
+```bash
+blender -b -t 3 --factory-startup --python-exit-code 1 \
+  --python scripts/vehicles/check-wheel-clearance.py -- \
+  src/assets/vehicles2/supra-rig.glb --roll
+```
 
 Check factory blue or white, one alternate body color, one full wrap and both rim choices where supported. Inspect windows, badges, headlamps, cabin, fender edges, UV seams and lettering from both sides. Check the lowest landscape layout, a normal desktop and actual garage-to-race transition. Refresh the browser to test saved choices; switch cars to detect shared material contamination. Run the asset check, TypeScript, unit tests and Chromium verification. Report which cars were individually verified and scope of any unconverted assets.

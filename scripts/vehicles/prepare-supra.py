@@ -140,23 +140,59 @@ def wheel(name, forward, side, track, radius, materials):
 
 
 def wheel_well(name, center, side, radius, tire):
-    # The source mesh merged the wheel and inner arch. This fixed liner
-    # closes the cavity left by the cut, behind the original painted lip.
-    steps = 30
-    angles = [math.radians(-25 + 225 * i / steps) for i in range(steps + 1)]
-    profile = [(-.236, .23), (-.236, radius + .046), (.137, radius + .046)]
-    vertices = [(side * x, r * math.cos(angle), r * math.sin(angle))
-                for x, r in profile for angle in angles]
-    stride = len(angles)
+    # Taper the ends into the body and leave room for the articulated tire.
+    steps = 32
+    clearance = radius + (.082 if name.startswith("F") else .065)
+    sections = ((.455, clearance, 109), (.73, clearance, 105),
+                (.933, clearance - .008, 99))
+    vertices = []
+    for width, opening, sweep in sections:
+        for index in range(steps + 1):
+            fraction = 2 * index / steps - 1
+            angle = math.radians(sweep * fraction)
+            taper = max(0, (abs(fraction) - .74) / .26)
+            depth = width - abs(center.x) - .09 * taper ** 2
+            vertices.append((side * depth, opening * math.sin(angle),
+                             opening * math.cos(angle)))
+    stride = steps + 1
     faces = [(base + i, base + i + 1, base + stride + i + 1, base + stride + i)
              for base in (0, stride) for i in range(steps)]
-    # The liner is seen from inside the cavity.
-    if side < 0:
-        faces = [face[::-1] for face in faces]
+    # The inboard backing closes views into the hollow source body.
+    vertices.extend(((vertices[steps][0], .24, .19 - radius),
+                     (vertices[0][0], -.24, .19 - radius)))
+    faces.append(tuple(range(stride)) + (len(vertices) - 2, len(vertices) - 1))
+    faces = [face[::-1] if side < 0 else face for face in faces]
     liner = part("wheel_well_" + name, None, vertices, faces, tire, smooth=True)
     liner.location = center.copy()
-    thickness = liner.modifiers.new("Liner thickness", "SOLIDIFY")
-    thickness.thickness = .004
+
+
+def fair_wheel_openings(positions):
+    # Adjust the baked fender lips around the swept tire envelope in glTF axes.
+    # A retained slope across the opening leaves nested edge loops distinct.
+    width = np.clip((np.abs(positions[:, 0]) - .685) / .055, 0, 1)
+    width = width ** 2 * (3 - 2 * width)
+    width *= 1 - .2 * np.clip((np.abs(positions[:, 0]) - .97) / .025, 0, 1)
+    bottom = np.clip((positions[:, 1] - .12) / .11, 0, 1)
+    bottom = bottom ** 2 * (3 - 2 * bottom)
+    for axle, (forward, _, radius) in AXLES.items():
+        side_radius = .414 if axle == "F" else .384
+        crown_radius = radius + .018
+        delta_z = positions[:, 2] - forward
+        delta_y = positions[:, 1] - radius
+        level = np.hypot(delta_z / side_radius, delta_y / crown_radius)
+        active = (level > .63) & (level < 1)
+        correction = np.zeros(len(level))
+        correction[active] = .94 * (1 - level[active]) / level[active]
+        correction *= width * bottom
+        positions[:, 2] += delta_z * correction
+        positions[:, 1] += delta_y * correction
+
+    # Pull the right floor seam behind the inner front tire at full lock.
+    lateral = np.clip(1 - np.abs(positions[:, 0] - .56) / .145, 0, 1)
+    height = np.clip(1 - np.abs(positions[:, 1] - .208) / .070, 0, 1)
+    length = np.clip(1 - np.abs(positions[:, 2] + 1.37) / .27, 0, 1)
+    relief = lateral * height * length
+    positions[:, 0] -= .11 * relief ** 2 * (3 - 2 * relief)
 
 
 def remove_baked_wheels(chassis, image, transform):
@@ -248,6 +284,7 @@ def preserve_chassis_normals(retained):
     positions = source_values(attributes["POSITION"], "<f4", 3)[:, [2, 1, 0]] * [-1, 1, 1]
     positions *= BODY_LENGTH / np.ptp(positions[:, 2])
     positions[:, 1] -= positions[:, 1].min()
+    fair_wheel_openings(positions)
     normals = source_values(attributes["NORMAL"], "<f4", 3)[:, [2, 1, 0]] * [-1, 1, 1]
     uv = source_values(attributes["TEXCOORD_0"], "<f4", 2)
 

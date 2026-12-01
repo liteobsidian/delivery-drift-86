@@ -4,7 +4,9 @@ Run from the project with Blender 4.x:
     blender -b -t 3 --factory-startup --python-exit-code 1 --python scripts/vehicles/prepare-silvia.py
 """
 
+import json
 import math
+import struct
 from pathlib import Path
 
 import bmesh
@@ -196,6 +198,45 @@ def rear_wheel(front, corner, axle):
     clone_children(front, rear)
 
 
+def wheel_liner(name, forward, side, finish):
+    """Keep the original wheel arch shape and hide the open sightline through the rim."""
+    front = name.startswith("F")
+    sections = ((.468 if front else .55, 109), (.71, 105), (.888 if front else .90, 99))
+    radius = .404 if front else .397
+    floor = .148 if front else .190
+    segments = 48
+    points = []
+    for column, (depth, sweep) in enumerate(sections):
+        for i in range(segments + 1):
+            fraction = 2 * i / segments - 1
+            angle = math.radians(sweep * fraction)
+            roll = .087 * max(0, (abs(fraction) - .74) / .26) ** 2 if column == 2 else 0
+            points.append((side * (depth - roll), -forward + radius * math.sin(angle),
+                           TIRE_RADIUS + radius * math.cos(angle)))
+    stride = segments + 1
+    base = len(points)
+    points.extend((side * sections[0][0], -forward + offset, floor) for offset in (.24, -.24))
+    faces = [(*range(stride), base, base + 1)]
+    for column in range(len(sections) - 1):
+        start = column * stride
+        faces.extend((i, i + stride, i + stride + 1, i + 1) for i in range(start, start + segments))
+    mesh("wheelhouse_" + name, None, points, faces, finish, smooth_faces=len(faces))
+
+
+def recess_front_walls(positions):
+    """Compress the inboard panels toward the car centre with a fading shoulder."""
+    for point in positions:
+        x, y, z = point
+        distance = abs(y + AXLES["F"])
+        depth = abs(x)
+        if not .28 < depth < .74 or distance >= .74 or z >= .92:
+            continue
+        reach = min(1.0, (.74 - distance) / .24)
+        reach *= min(1.0, (.92 - z) / .22)
+        reach *= min(1.0, (.74 - depth) / .13)
+        point.x -= math.copysign((depth - .28) * .49 * reach, x)
+
+
 def rebuild_chassis(source):
     data = source.data
     world = source.matrix_world.copy()
@@ -235,6 +276,7 @@ def rebuild_chassis(source):
     kept = [face for face in data.polygons if face.area > 1e-12 and not is_wheel(face)]
     removed = len(data.polygons) - len(kept)
     assert 1800 < removed < 4400, f"Unexpected removed face count: {removed}"
+    recess_front_walls(positions)
     retained_vertices = sorted({index for face in kept for index in face.vertices})
     index_map = {source_index: index for index, source_index in enumerate(retained_vertices)}
     result = bpy.data.meshes.new("silvia_chassis")
@@ -257,6 +299,28 @@ def rebuild_chassis(source):
     print(f"Silvia removed {removed} factory-wheel and degenerate triangles")
 
 
+def canonicalize_rim_zeroes():
+    """Blender may export either sign of zero on mirrored bronze spokes."""
+    data = bytearray(OUTPUT.read_bytes())
+    json_size, = struct.unpack_from("<I", data, 12)
+    gltf = json.loads(data[20:20 + json_size])
+    accessors = {
+        gltf["meshes"][node["mesh"]]["primitives"][0]["attributes"]["NORMAL"]
+        for node in gltf["nodes"] if node["name"] in ("rim_mesh_FL", "rim_mesh_FR")
+    }
+    for index in accessors:
+        normals = gltf["accessors"][index]
+        view = gltf["bufferViews"][normals["bufferView"]]
+        stride = 12
+        assert normals["type"] == "VEC3" and normals["componentType"] == 5126
+        assert view.get("byteStride", stride) == stride
+        start = 28 + json_size + view.get("byteOffset", 0) + normals.get("byteOffset", 0)
+        for offset in range(start, start + normals["count"] * stride, 4):
+            if struct.unpack_from("<I", data, offset)[0] == 0x80000000:
+                data[offset + 3] = 0
+    OUTPUT.write_bytes(data)
+
+
 def prepare():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(SOURCE))
@@ -267,11 +331,15 @@ def prepare():
     bronze = material("silvia_bronze_alloy", (.43, .23, .102), .64, .32)
     steel = material("silvia_brake_steel", (.13, .14, .16), .60, .46)
     caliper = material("silvia_caliper_red", (.53, .028, .021), .34, .41)
+    liner = material("silvia_wheelhouse_liner", (.013, .015, .018), 0, .94)
     for corner, side in (("L", -1), ("R", 1)):
         front = wheel("F" + corner, AXLES["F"], side, rubber, aluminum, bronze, steel, caliper)
         rear_wheel(front, "R" + corner, AXLES["R"])
+        for axle, forward in AXLES.items():
+            wheel_liner(axle + corner, forward, side, liner)
     bpy.ops.export_scene.gltf(filepath=str(OUTPUT), export_format="GLB", export_apply=True,
                               export_yup=True, export_animations=False)
+    canonicalize_rim_zeroes()
 
 
 if __name__ == "__main__":

@@ -1,10 +1,14 @@
-"""Bake the Street Pack into the existing chassis UV0, using the calibrated paint masks."""
+"""Bake the Street Pack or a manifest of authored panels into the game's livery textures."""
 import argparse
+from dataclasses import dataclass
+import json
 from pathlib import Path
 import random
+import re
+from tempfile import NamedTemporaryFile
 
 import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
 from vehicle_uv import edge_padding, load_source, rasterize_uv
 
@@ -20,6 +24,8 @@ DESIGNS = {
     "gift-run": ("evo",), "ice-party": ("r34",), "nefor": ("rx7",),
     "street-graffiti": ("r34",), "cheremsha": ("silvia",),
 }
+MASKED_MODELS = {model for models in DESIGNS.values() for model in models}
+LADA_MODEL = "vaz2107turbo"
 
 
 class Panel:
@@ -164,7 +170,30 @@ def sample(art, horizontal, vertical):
     return pixels[(vertical * (art.height - 1)).astype(int), (horizontal * (art.width - 1)).astype(int)]
 
 
-def bake_model(model, designs, output):
+def save_atlas(image, target):
+    with NamedTemporaryFile(dir=target.parent, suffix=".webp", delete=False) as handle:
+        temporary = Path(handle.name)
+    try:
+        image.save(temporary, format="WEBP", lossless=True, method=5)
+        temporary.chmod(0o644)
+        temporary.replace(target)
+    finally:
+        temporary.unlink(missing_ok=True)
+
+
+@dataclass(frozen=True)
+class WrapProjection:
+    valid: np.ndarray
+    x: np.ndarray
+    z: np.ndarray
+    side_height: np.ndarray
+    left: np.ndarray
+    coverage: np.ndarray
+    side_fade: np.ndarray
+    top_fade: np.ndarray
+
+
+def project_model(model):
     faces, xyz, normals, uv, _ = load_source(MODELS / ("ae86.glb" if model == "ae86" else f"{model}-rig.glb"), rig=model != "ae86")
     mask_name = "skyline" if model == "r34" else model
     with Image.open(ART / f"{mask_name}-paint-mask.webp") as saved_mask:
@@ -176,39 +205,143 @@ def bake_model(model, designs, output):
     coverage = mask[valid]
     box_min, box_max = xyz.min(axis=0), xyz.max(axis=0)
     x, y, z = np.clip((p - box_min) / (box_max - box_min), 0, 1).T
-    padding = edge_padding(valid, 8)
-    unused = (padding >= 0) & ~valid
+    side_height = 1 - y
+    if model == "ae86":
+        # The panda cladding leaves a narrow strip of painted metal for the sides.
+        side_height = np.clip((side_height - .436) * 1.6 + .67, 0, 1)
     side_fade = np.clip((np.abs(n[:,0]) - .31) / .32, 0, 1)
     top_fade = np.clip((n[:,1] - .36) / .36, 0, 1)
+    return WrapProjection(valid, x, z, side_height, n[:, 0] < 0, coverage, side_fade, top_fade)
+
+
+def bake_model(model, designs, output, panels_for=panel):
+    projection = project_model(model)
+    valid = projection.valid
+    h, w = valid.shape
+    padding = edge_padding(valid, 8)
+    unused = (padding >= 0) & ~valid
     for design in designs:
-        vertical = 1-y
-        if model == "ae86":
-            # The stock panda finish leaves a narrow band of painted metal above the cladding.
-            vertical = np.clip((vertical - .436) * 1.6 + .67, 0, 1)
-        left = sample(panel(model, design, "side"), z, vertical)
-        right = sample(panel(model, design, "side", True), 1-z, vertical)
-        side = np.where((n[:,0] < 0)[:,None], left, right)
-        top = sample(panel(model, design, "top"), x, z)
-        side_alpha, top_alpha = side[:,3] * side_fade, top[:,3] * top_fade
+        left = sample(panels_for(model, design, "side"), projection.z, projection.side_height)
+        right = sample(panels_for(model, design, "side", True), 1 - projection.z, projection.side_height)
+        side = np.where(projection.left[:, None], left, right)
+        top = sample(panels_for(model, design, "top"), projection.x, projection.z)
+        side_alpha, top_alpha = side[:, 3] * projection.side_fade, top[:, 3] * projection.top_fade
         rgba = np.where((top_alpha > side_alpha)[:,None], top, side)
-        rgba[:,3] = np.round(np.maximum(top_alpha, side_alpha) * coverage).astype(np.uint8)
+        rgba[:,3] = np.round(np.maximum(top_alpha, side_alpha) * projection.coverage).astype(np.uint8)
         atlas = np.zeros((h,w,4), dtype=np.uint8)
         atlas[valid] = rgba
         atlas[unused] = atlas.reshape(-1,4)[padding[unused]]
         file = output / f"{model}-{design}.webp"
-        Image.fromarray(atlas).save(file, lossless=True, method=5)
+        save_atlas(Image.fromarray(atlas), file)
         print(f"{model} · {design}: {np.count_nonzero(rgba[:,3]):,} decal texels, {file.stat().st_size:,} bytes")
+
+
+def draw_guides(model, output):
+    projection = project_model(model)
+    panels = (
+        ("left", projection.z, projection.side_height, projection.side_fade * projection.left),
+        ("right", 1 - projection.z, projection.side_height, projection.side_fade * ~projection.left),
+        ("top", projection.x, projection.z, projection.top_fade),
+    )
+    width, height = SIZE
+    for name, u, v, weight in panels:
+        x = np.round(u * (width - 1)).astype(int)
+        y = np.round(v * (height - 1)).astype(int)
+        silhouette = np.zeros((height, width), dtype=np.uint8)
+        paint = np.zeros_like(silhouette)
+        np.maximum.at(silhouette, (y, x), np.round(np.sqrt(weight) * 190).astype(np.uint8))
+        np.maximum.at(paint, (y, x), np.round(projection.coverage * weight * 255).astype(np.uint8))
+        body = np.asarray(Image.fromarray(silhouette).filter(ImageFilter.MaxFilter(9)))
+        mask = np.asarray(Image.fromarray(paint).filter(ImageFilter.MaxFilter(7)))
+        canvas = np.zeros((height, width, 4), dtype=np.uint8)
+        matte = mask.astype(np.float32) / 255
+        canvas[:, :, :3] = [30, 41, 61] + matte[:, :, None] * [96, 178, 142]
+        canvas[:, :, 3] = np.maximum(body, mask)
+        Image.fromarray(canvas).save(output / f"{model}-{name}-guide.png", optimize=True)
+    print(f"{model}: left, right and top guides")
+
+
+def read_manifest(path):
+    entries = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(entries, list) or not entries:
+        raise ValueError("Manifest must be a non-empty JSON list")
+    by_model = {}
+    images = {}
+
+    def load(entry, key, fallback=None):
+        relative = entry.get(key, fallback)
+        if not isinstance(relative, str) or not relative.strip():
+            raise ValueError(f"{entry['model']}/{entry['id']}: missing {key} image path")
+        source = (path.parent / relative).resolve()
+        if source not in images:
+            with Image.open(source) as image:
+                images[source] = image.convert("RGBA")
+        return images[source]
+
+    for number, entry in enumerate(entries, start=1):
+        if not isinstance(entry, dict):
+            raise ValueError(f"Entry {number} must be a JSON object")
+        model, design = entry.get("model"), entry.get("id")
+        if not isinstance(model, str) or model not in MASKED_MODELS | {LADA_MODEL}:
+            raise ValueError(f"Entry {number}: unknown model {model!r}")
+        if not isinstance(design, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", design):
+            raise ValueError(f"Entry {number}: id must use lowercase letters, digits and hyphens")
+        group = by_model.setdefault(model, {})
+        if design in group:
+            raise ValueError(f"Duplicate wrap id for {model}: {design}")
+        if model == LADA_MODEL:
+            atlas = load(entry, "atlas")
+            if atlas.size != (1536, 1280) or atlas.getchannel("A").getextrema() != (255, 255):
+                raise ValueError(f"{model}/{design}: the 1536 × 1280 atlas must be opaque")
+            group[design] = atlas.convert("RGB")
+        else:
+            group[design] = {"left": load(entry, "left"), "right": load(entry, "right", entry.get("left")),
+                             "top": load(entry, "top")}
+    return by_model
+
+
+def bake_manifest(groups, output):
+    def panels_for(model, design, surface, right=False):
+        key = surface if surface == "top" else "right" if right else "left"
+        return groups[model][design][key]
+
+    for model, designs in groups.items():
+        if model == LADA_MODEL:
+            for design, atlas in designs.items():
+                target = output / f"lada-{design}.webp"
+                save_atlas(atlas, target)
+                print(f"{model} · {design}: {target.stat().st_size:,} bytes")
+        else:
+            bake_model(model, designs, output, panels_for)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=ART)
-    parser.add_argument("--design", action="append", choices=DESIGNS, help="Bake only this design; repeat as needed")
+    parser.add_argument("--out", type=Path, help="Output directory (manifest default: a baked folder alongside it)")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--design", action="append", choices=DESIGNS, help="Bake only this built-in design; repeat as needed")
+    source.add_argument("--manifest", type=Path, help="Bake a JSON list of authored panel image paths")
+    source.add_argument("--guides", nargs="+", choices=sorted(MASKED_MODELS), help="Draw the requested models' drafting guides")
     args = parser.parse_args()
-    args.out.mkdir(parents=True, exist_ok=True)
+    output = args.out or (args.manifest.parent / "baked" if args.manifest else ART)
+    if args.manifest:
+        try:
+            groups = read_manifest(args.manifest)
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        output.mkdir(parents=True, exist_ok=True)
+        bake_manifest(groups, output)
+        return
+    if args.guides:
+        output = args.out or Path("wrap-guides")
+        output.mkdir(parents=True, exist_ok=True)
+        for model in dict.fromkeys(args.guides):
+            draw_guides(model, output)
+        return
+    output.mkdir(parents=True, exist_ok=True)
     selected = args.design or list(DESIGNS)
     for model in dict.fromkeys(model for name in selected for model in DESIGNS[name]):
-        bake_model(model, [name for name in selected if model in DESIGNS[name]], args.out)
+        bake_model(model, [name for name in selected if model in DESIGNS[name]], output)
 
 
 if __name__ == "__main__":

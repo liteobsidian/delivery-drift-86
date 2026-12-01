@@ -613,7 +613,7 @@ export class Game {
       if (this.heroModels.get(glb) === "failed") this.heroModels.delete(glb);
       this.refreshShowroom();
     });
-    if (this.screen !== "cars") return;
+    if (this.screen !== "cars" && this.screen !== "garage") return;
     stage.addEventListener("pointerdown", (event) => {
       if (!event.isPrimary || event.button !== 0 || (event.target as Element).closest("button")) return;
       this.showroomDrag = { pointer: event.pointerId, x: event.clientX };
@@ -1176,8 +1176,10 @@ export class Game {
 
   private garagePart: keyof UpgradeLevels | "body" | "appearance" | "blueprints" = "engine";
   private inspectedBlueprint?: BlueprintPartId;
+  private liveryPickerStart: number | null = null;
 
   private renderGarage(): void {
+    this.liveryPickerStart = null;
     const model = this.currentCarSpec().glb;
     const customizable = !!VEHICLE_CATALOG[model];
     if ((!customizable && this.garagePart === "appearance") || (model !== "ae86" && this.garagePart === "blueprints")) {
@@ -1189,7 +1191,7 @@ export class Game {
     this.screenEl.style.display = "grid";
     this.screenEl.innerHTML = `
       <section class="garage pit">
-        <div class="showroom-stage pit-stage" data-showroom-stage>${this.showroomStatus()}</div>
+        <div class="showroom-stage pit-stage garage-stage" data-showroom-stage tabindex="0" role="region" aria-label="Осмотр машины">${this.showroomStatus()}</div>
         <header class="pit-head">
           <button data-a="back" aria-label="Назад в меню">‹</button>
           <strong>ГАРАЖ</strong><span>₽ ${rubles.format(this.profile.money)}</span>
@@ -1213,6 +1215,7 @@ export class Game {
 
   private renderGaragePart(): void {
     const key = this.garagePart;
+    if (key !== "appearance") this.liveryPickerStart = null;
     for (const tab of this.screenEl.querySelectorAll<HTMLButtonElement>(".pit-rack button")) {
       const selected = tab.dataset.a === `part:${key}`;
       tab.setAttribute("aria-pressed", String(selected));
@@ -1316,7 +1319,8 @@ export class Game {
   }
 
   private renderVehicleStyle(): void {
-    const model = this.currentCarSpec().glb;
+    const car = this.currentCarSpec();
+    const model = car.glb;
     const catalog = VEHICLE_CATALOG[model]!;
     const look = this.profile.vehicleLooks[model] ?? FACTORY_LOOK;
     const detail = this.screenEl.querySelector<HTMLElement>(".pit-detail")!;
@@ -1326,35 +1330,86 @@ export class Game {
     const controls: { field: keyof VehicleLook; label: string; entries: readonly { id: string; name: string }[] }[] = [
       { field: "paint", label: "Краска", entries: [{ id: "factory", name: "Заводская" }, ...catalog.paints] },
     ];
-    const wraps = [...catalog.wraps, ...unlocked.map(({ id, name }) => ({ id: `reward-${id}`, name }))];
+    const wraps = [{ id: "none", name: "Без ливреи", color: catalog.paints.find(paint => paint.id === look.paint)?.color ?? car.color },
+      ...catalog.wraps, ...unlocked.map(({ id, name, color }) => ({ id: `reward-${id}`, name, color }))];
     const selectedWrap = look.wrap === "none" && unlocked.some(({ id }) => id === progress.paint)
       ? `reward-${progress.paint}` : look.wrap;
-    if (wraps.length) controls.push({ field: "wrap", label: "Ливрея", entries: [{ id: "none", name: "Без ливреи" }, ...wraps] });
+    const currentWrap = wraps.find(wrap => wrap.id === selectedWrap) ?? wraps[0];
+    const pageSize = this.viewportHeight <= 300 && wraps.length > 4 ? 2 : wraps.length > 6 ? 4 : 6;
+    const maximumPage = Math.ceil(wraps.length / pageSize) - 1;
+    const swatch = (color: number) => `#${color.toString(16).padStart(6, "0")}`;
+    const setLook = (field: keyof VehicleLook, value: string) => {
+      if (this.saveStatus === "conflict") return;
+      const next = { ...(this.profile.vehicleLooks[model] ?? FACTORY_LOOK), [field]: value };
+      // The Lada's wrap is its entire color texture, including the base paint.
+      if (!catalog.paintMask && catalog.wraps.length && field === "paint") next.wrap = "none";
+      if (model === "ae86" && field === "wrap") {
+        const reward = unlocked.find(({ id }) => value === `reward-${id}`);
+        progress.paint = reward?.id ?? 0;
+        if (reward) next.wrap = "none";
+        this.careerCar.setLiveryColor(reward?.color);
+      }
+      this.profile.vehicleLooks[model] = next;
+      this.careerCar.setVehicleLook(next);
+      this.refreshShowroom();
+      this.persistProfile();
+    };
+    const renderLiveryPage = (page: number | null, focusAction: string) => {
+      this.liveryPickerStart = page === null ? null : page * pageSize;
+      this.renderVehicleStyle();
+      const focus = [...detail.querySelectorAll<HTMLButtonElement>("button:enabled")].find(button => button.dataset.a === focusAction);
+      (focus ?? detail.querySelector<HTMLButtonElement>(".livery-choices button[aria-pressed=true], .livery-choices button"))?.focus({ preventScroll: true });
+    };
+    detail.onkeydown = null;
+    if (this.liveryPickerStart !== null) {
+      const page = Math.min(maximumPage, Math.floor(this.liveryPickerStart / pageSize));
+      const visible = wraps.slice(page * pageSize, (page + 1) * pageSize);
+      detail.innerHTML = `<section class="livery-picker" aria-labelledby="livery-picker-heading">
+        <header><button type="button" data-a="livery-back" aria-label="Назад к стилю">‹</button><h3 id="livery-picker-heading">Ливреи</h3></header>
+        <div class="livery-choices" role="group" aria-label="Ливреи машины">
+          ${visible.map(wrap => `<button type="button" data-a="livery:${wrap.id}" aria-pressed="${wrap.id === selectedWrap}">
+            <i aria-hidden="true" style="--livery-ink:${swatch(wrap.color)}"></i><span>${wrap.name}</span>
+          </button>`).join("")}
+        </div>
+        ${maximumPage ? `<footer><button type="button" data-a="livery-prev" aria-label="Предыдущие ливреи" ${!page ? "disabled" : ""}>‹</button>
+          <span>${page + 1} / ${maximumPage + 1}</span><button type="button" data-a="livery-next" aria-label="Следующие ливреи" ${page === maximumPage ? "disabled" : ""}>›</button></footer>` : ""}
+      </section>`;
+      const close = () => renderLiveryPage(null, "livery-open");
+      detail.onkeydown = event => {
+        if (event.key === "Escape" && event.target instanceof Element && event.target.closest(".livery-picker")) {
+          event.preventDefault();
+          close();
+        }
+      };
+      this.bindScreen({
+        "livery-back": close,
+        "livery-prev": () => renderLiveryPage(page - 1, "livery-prev"),
+        "livery-next": () => renderLiveryPage(page + 1, "livery-next"),
+        ...Object.fromEntries(visible.map(wrap => [`livery:${wrap.id}`, () => {
+          setLook("wrap", wrap.id);
+          renderLiveryPage(page, `livery:${wrap.id}`);
+        }])),
+      }, detail);
+      return;
+    }
     const rims = model === "ae86" ? BLUEPRINT_PARTS.filter(part => isBlueprintUnlocked(this.profile.blueprints, part.id)) : catalog.rims;
     if (rims.length) controls.push({ field: "rims", label: "Диски", entries: [{ id: "factory", name: catalog.factoryRimName ?? "Заводские" }, ...rims] });
+    const [paintControl, rimControl = ""] = controls.map(({field,label,entries}) => `<label><span>${label}</span><select data-look="${field}">
+      ${entries.map(({id,name}) => `<option value="${id}" ${look[field] === id ? "selected" : ""}>${name}</option>`).join("")}</select></label>`);
     detail.innerHTML = `<div class="pit-readout"><h3>Стиль</h3></div><div class="vehicle-style-controls">
-      ${controls.map(({field,label,entries}) => `<label><span>${label}</span><select data-look="${field}">
-        ${entries.map(({id,name}) => `<option value="${id}" ${(field === "wrap" ? selectedWrap : look[field]) === id ? "selected" : ""}>${name}</option>`).join("")}</select></label>`).join("")}</div>`;
+      ${paintControl}<div class="style-livery-row"><span>Ливрея</span><button type="button" data-a="livery-open" aria-label="Ливрея · ${currentWrap.name}">
+        <i aria-hidden="true" style="--livery-ink:${swatch(currentWrap.color)}"></i><span>${currentWrap.name}</span><b aria-hidden="true">›</b></button></div>
+      ${rimControl}</div>`;
+    this.bindScreen({ "livery-open": () => renderLiveryPage(Math.floor(wraps.indexOf(currentWrap) / pageSize), `livery:${currentWrap.id}`) }, detail);
     for (const { field, entries } of controls) {
       const select = detail.querySelector<HTMLSelectElement>(`[data-look="${field}"]`)!;
       select.onchange = () => {
         if (this.saveStatus === "conflict" || !entries.some(({id}) => id === select.value)) return;
-        const next = { ...(this.profile.vehicleLooks[model] ?? FACTORY_LOOK), [field]: select.value };
-        // A pre-painted atlas on the Lada replaces the whole color texture.
-        if (!catalog.paintMask && catalog.wraps.length && field === "paint") {
-          next.wrap = "none";
-          detail.querySelector<HTMLSelectElement>('[data-look="wrap"]')!.value = next.wrap;
+        setLook(field, select.value);
+        if (field === "paint") {
+          this.renderVehicleStyle();
+          detail.querySelector<HTMLSelectElement>('[data-look="paint"]')?.focus({ preventScroll: true });
         }
-        if (model === "ae86" && field === "wrap") {
-          const reward = unlocked.find(({ id }) => select.value === `reward-${id}`);
-          progress.paint = reward?.id ?? 0;
-          if (reward) next.wrap = "none";
-          this.careerCar.setLiveryColor(reward?.color);
-        }
-        this.profile.vehicleLooks[model] = next;
-        this.careerCar.setVehicleLook(next);
-        this.refreshShowroom();
-        this.persistProfile();
       };
     }
   }
@@ -3625,6 +3680,7 @@ export class Game {
   private resize = (): void => {
     const w = window.innerWidth;
     const h = window.innerHeight;
+    const liveryLayoutChanged = (this.viewportHeight <= 300) !== (h <= 300);
     this.viewportWidth = w;
     this.viewportHeight = h;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -3633,6 +3689,13 @@ export class Game {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.frameShowroom();
+    if (liveryLayoutChanged && this.screen === "garage" && this.liveryPickerStart !== null) {
+      const active = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset.a : undefined;
+      this.renderVehicleStyle();
+      const detail = this.screenEl.querySelector(".pit-detail")!;
+      const focus = [...detail.querySelectorAll<HTMLButtonElement>("button:enabled")].find(button => button.dataset.a === active);
+      (focus ?? detail.querySelector<HTMLButtonElement>(".livery-choices button"))?.focus({ preventScroll: true });
+    }
   };
 
   private frameShowroom(): void {
