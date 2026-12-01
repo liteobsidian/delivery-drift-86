@@ -21,6 +21,8 @@ export interface CarStepResult {
   landing: number; // vertical impact speed at touchdown (0 = none)
 }
 
+type CarTerrain = Pick<World, "collideBuildings" | "isOnRoad" | "isCobble" | "puddleAt" | "rampHeightAt" | "rampLaunchAt">;
+
 const tmpF = new THREE.Vector3();
 const tmpLat = new THREE.Vector3();
 
@@ -234,7 +236,7 @@ export class Car {
     return this.flipT >= 0;
   }
 
-  step(dt: number, input: InputState, world: World): CarStepResult {
+  step(dt: number, input: InputState, world: CarTerrain): CarStepResult {
     const res: CarStepResult = {
       speed: 0,
       drift: 0,
@@ -297,8 +299,11 @@ export class Car {
       } else if (speed > -topSpeed * 0.5) {
         this.vel.addScaledVector(fwd, -this.spec.accel * 0.78 * input.reverse * dt);
       }
-    } else if (input.brake > 0 && Math.abs(speed) > 0.08) {
-      this.vel.addScaledVector(fwd, -Math.sign(speed) * this.spec.brake * input.brake * dt);
+    } else if (input.brake > 0) {
+      const longitudinalSpeed = this.vel.dot(fwd);
+      const brakeStep = this.spec.brake * input.brake * dt;
+      const speedChange = THREE.MathUtils.clamp(longitudinalSpeed, -brakeStep, brakeStep);
+      this.vel.addScaledVector(fwd, -speedChange);
     }
 
     // --- drag ---

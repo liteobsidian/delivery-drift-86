@@ -1,7 +1,7 @@
 import { isBlueprintPartId, isBlueprintUnlocked, readBlueprintProgress } from "./blueprints";
 import { CARS, UPGRADE_DEFS, UPGRADE_MAX } from "./config";
 import { NEVA_CONTRACT } from "./neva-contract";
-import { EVENTS } from "./career";
+import { EVENTS, mapOpen } from "./career";
 import { careerTimeAttackCourse } from "./career-routes";
 import { sanitizeLapSplits } from "./lap-splits";
 import { timeAttackCourse } from "./modes";
@@ -136,6 +136,7 @@ export function mergeProfileData(input: unknown): Profile {
       profile.career[event.id] = count;
     }
   }
+  if (!mapOpen(profile.mapId, profile)) profile.mapId = "tokyo";
   const completions = object(saved.weeklyCompletions);
   for (const week of Object.keys(completions).filter(weekKey).sort().slice(-3)) {
     const validIds = new Set(MAP_IDS.flatMap((id) => weeklyRouteIds(week, id)));

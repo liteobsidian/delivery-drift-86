@@ -113,3 +113,47 @@
   .finish-actions button {transition:filter .15s,translate .12s}
   .finish-actions button:active {filter:brightness(1.14);translate:0 1px}
 }
+
+.practice-stages, .practice-history ol {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.practice-stages {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(max-content, 1.5fr) minmax(0, 1fr);
+  gap: 6px;
+}
+
+.practice-stages li {
+  display: flex;
+  gap: 4px;
+  align-items: center;
+  min-width: 0;
+  padding: 4px 3px;
+  border-bottom: 2px solid #736986;
+  color: #b7adca;
+  font: 700 clamp(10px, 1.15vw, 14px)/1.1 system-ui, sans-serif;
+}
+
+.practice-stages li[data-state="done"] { border-color: #82eabc; color: #b5fbe1; }
+.practice-stages li[data-state="retry"] { border-color: #eda4fc; color: #fae3ff; }
+.practice-stages span { flex: 0 0 auto; }
+
+.practice-history h4 {
+  margin: 0 0 4px;
+  color: #f0dbff;
+  font-size: 13px;
+}
+
+.practice-history li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  padding-block: 4px;
+  gap: 6px;
+  border-top: 1px solid #aa91c33b;
+  color: #ddd2e9;
+  font-size: 12px;
+}

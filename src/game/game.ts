@@ -32,7 +32,7 @@ import { PORT_DELIVERIES } from "./port-career";
 import { PETERBURG_DELIVERY } from "./peterburg-career";
 import { buildCareerDriftMarkings, buildSochiDriftMarkings } from "./career-visuals";
 import { SOCHI_ARC_MIN_SECONDS, SOCHI_TRANSITION_SECONDS, SochiDriftChain, type SochiDriftFailure } from "./sochi-drift-chain";
-import { DriftPractice, PRACTICE_LIMIT, PRACTICE_MIN_SECONDS } from "./drift-practice";
+import { describePracticeAttempt, DriftPractice, PRACTICE_LIMIT, PRACTICE_MIN_SECONDS, type PracticePhase } from "./drift-practice";
 import { GARAGE_PAINTS, grantGarageReward, nextGaragePaint, recordRewardRace } from "./reward-puzzle";
 import { showRewardPuzzle } from "./reward-puzzle-dialog";
 import { BLUEPRINT_PARTS, BLUEPRINT_ROUTES_REQUIRED, creditBlueprintRoute, isBlueprintUnlocked, selectBlueprintPart, type BlueprintPartId } from "./blueprints";
@@ -66,6 +66,9 @@ const DRIFT_NOTICE_SECONDS = 1.5;
 const SINK_SECONDS = 0.9;
 const PUZZLE_ENTRY = `<span><small>Чертёж AE86</small><strong>Ночной причал</strong></span><i aria-hidden="true">›</i>`;
 const PRACTICE_TITLE = "Тренировка дрифта";
+const PRACTICE_STEP_NAMES = { approach: "Вход", hold: "Удержание", exit: "Выход" } as const;
+const PRACTICE_STEP_STATES = { done: "пройден", retry: "повтори", waiting: "впереди" } as const;
+type PracticeAttempt = { number: number; phase: PracticePhase; seconds: number; ok: boolean };
 const PRACTICE_PHASES = { approach: "Вход · разгон до линии", hold: "Удержание · держи занос", exit: "Выход · выпрями машину" };
 const WORLD_CACHE_LIMIT = 2;
 const NEVA_CAR = CARS.find(({ id }) => id === NEVA_CONTRACT.carId)!;
@@ -83,6 +86,7 @@ const SOCHI_FAILURE_LABELS: Record<SochiDriftFailure, string> = {
   "off-road": "Выезд с дороги",
 };
 const shortSeconds = (seconds: number) => seconds.toFixed(1).replace(".", ",");
+const cargoPercent = (cargo: number) => Math.floor(Math.max(0, Math.min(100, cargo)));
 
 const MODE_NAMES: Record<ActivityMode, string> = {
   delivery: "Доставка", "drift-trial": "Drift Trial", "time-attack": "Time Attack", "radio-silence": RADIO_TITLE,
@@ -153,6 +157,8 @@ export class Game {
   private radioCar: Car | null = null;
   private practiceCar: Car | null = null;
   private practiceRun: DriftPractice | null = null;
+  private practiceAttempts: PracticeAttempt[] = [];
+  private practiceAttemptNumber = 0;
   private rewardPrompt = false;
   private rewardDialog?: HTMLDialogElement;
   private practiceSeenHelp = false;
@@ -1567,7 +1573,8 @@ export class Game {
   private lastResult: {
     ok: boolean; lines: string[]; mode?: GameMode; title?: string; nevaScore?: number;
     metric: { label: string; value: string };
-    gauges?: { label: string; value: number }[];
+    gauges?: { kind: "cargo" | "body"; value: number }[];
+    practice?: { steps: ReturnType<typeof describePracticeAttempt>["steps"]; attempts: PracticeAttempt[] };
     record?: string;
     rewards?: { label: string; amount: number }[];
   } = { ok: false, lines: [], metric: { label: "", value: "" } };
@@ -1586,8 +1593,20 @@ export class Game {
       if (divider < 0 || line.includes("<")) return `<li>${line}</li>`;
       return `<li class="finish-split"><span>${line.slice(0, divider + 1)}</span> <strong>${line.slice(divider + 2)}</strong></li>`;
     }).join("");
-    const gauges = r.gauges?.map(({label,value}) => `<div class="finish-gauge">
-      <span>${label}</span><strong>${Math.round(value)}<small>%</small></strong>
+    const practice = r.practice;
+    const practiceStages = practice ? `<ol class="practice-stages" aria-label="Фазы тренировки">
+      ${Object.values(PRACTICE_STEP_NAMES).map((name, index) => {
+        const state = practice.steps[index];
+        return `<li data-state="${state}" aria-label="${name} · ${PRACTICE_STEP_STATES[state]}">
+          <span aria-hidden="true">${state === "done" ? "✓" : state === "retry" ? "↻" : "·"}</span>${name}</li>`;
+      }).join("")}</ol>` : "";
+    const practiceHistory = practice && practice.attempts.length > 1 ? `<section class="practice-history">
+      <h4>Последние попытки</h4>
+      <ol>${practice.attempts.map(({number,phase,seconds,ok}) =>
+        `<li><span>Попытка ${number}</span><b>${ok ? "Пройдена" : PRACTICE_STEP_NAMES[phase]} · ${shortSeconds(seconds)} с</b></li>`).join("")}</ol>
+    </section>` : "";
+    const gauges = r.gauges?.map(({kind,value}) => `<div class="finish-gauge">
+      <span>${kind === "cargo" ? "Груз" : "Кузов"}</span><strong>${kind === "cargo" ? cargoPercent(value) : Math.round(value)}<small>%</small></strong>
       <i aria-hidden="true" style="--level:${Math.max(0,Math.min(100,value))}%"></i></div>`).join("") ?? "";
     const rewards = r.rewards?.map(({label,amount}) => `<div class="finish-reward"><span>${label}</span><b>₽${rubles.format(amount)}</b></div>`).join("") ?? "";
     const puzzleEntry = this.rewardPrompt && this.profile.rewardPuzzle.available
@@ -1610,7 +1629,7 @@ export class Game {
             ${gauges ? `<div class="finish-gauges">${gauges}</div>` : ""}
             ${rewards ? `<div class="finish-rewards">${rewards}</div>` : ""}
             ${r.record ? `<div class="finish-record"><i aria-hidden="true">★</i><span>Личный рекорд</span><strong>${r.record}</strong></div>` : ""}
-            <ul class="result-lines">${detailRows}</ul>
+            ${practiceStages}<ul class="result-lines">${detailRows}</ul>${practiceHistory}
           </div>
           ${puzzleEntry || shareBox ? `<div class="finish-extras">${puzzleEntry}${shareBox}</div>` : ""}
         </div>
@@ -1953,6 +1972,8 @@ export class Game {
 
   private startPractice(): void {
     if (!this.practiceCar) {
+      this.practiceAttempts = [];
+      this.practiceAttemptNumber = 0;
       const stock = CARS.find(({ id }) => id === "ae86")!;
       this.practiceCar = new Car(stock);
       this.configureCar(this.practiceCar);
@@ -1973,6 +1994,8 @@ export class Game {
 
   private exitPractice(): void {
     this.practiceRun = null;
+    this.practiceAttempts = [];
+    this.practiceAttemptNumber = 0;
     this.order = null;
     this.practiceCar?.group.removeFromParent();
     this.practiceCar?.dispose();
@@ -2942,15 +2965,14 @@ export class Game {
       return;
     }
     const ok = outcome === "passed";
-    const feedback = ({
-      unclean: "Касание или выезд прервали попытку. Держи машину на розовой линии.",
-      "short-drift": "Удерживай ручник и руль чуть дольше между линиями.",
-      "missed-middle": "Пропущена середина. Следуй по розовым штрихам до золотой линии.",
-      passed: "Чистый занос и выезд через золотую линию.",
-      timeout: "Время вышло. Разгонись до голубой линии перед входом в дугу.",
-    })[outcome ?? "timeout"];
-    this.lastResult = { ok, mode: "drift-trial", title: ok ? "ДУГА ПРОЙДЕНА" : "ЕЩЁ ПОПЫТКА", lines: [feedback],
-      metric: { label: "Чистый занос", value: `${practice.driftSeconds.toFixed(1).replace(".", ",")} с` } };
+    const description = describePracticeAttempt(practice.phase, outcome ?? "timeout",
+      result.offRoad ? "off-road" : result.airborne ? "flight" : "contact");
+    const seconds = practice.driftSeconds;
+    this.practiceAttempts = [...this.practiceAttempts.slice(-2),
+      { number: ++this.practiceAttemptNumber, phase: practice.phase, seconds, ok }];
+    this.lastResult = { ok, mode: "drift-trial", title: ok ? "ДУГА ПРОЙДЕНА" : "ЕЩЁ ПОПЫТКА", lines: [description.message],
+      practice: { steps: description.steps, attempts: this.practiceAttempts },
+      metric: { label: "Чистый занос", value: `${shortSeconds(seconds)} с` } };
     this.order = null;
     this.audio.stopMusic();
     this.audio.updateEngine(0, 0, 0);
@@ -3313,10 +3335,10 @@ export class Game {
     this.grantAchievements(false);
     this.persistProfile();
     this.lastResult = { ok:stagePassed, lines:[...careerLines,...lines], record:recordLabel, rewards,
-      gauges: ok || event ? [{label:"Груз",value:this.car.cargo},{label:"Кузов",value:this.car.hp}] : [{label:"Кузов",value:this.car.hp}],
+      gauges: ok || event ? [{kind:"cargo",value:this.car.cargo},{kind:"body",value:this.car.hp}] : [{kind:"body",value:this.car.hp}],
       metric:careerMetric ?? (ok
       ? { label: "Выплата за заказ", value: `₽${rubles.format(total)}` }
-      : { label: "Целостность груза", value: `${Math.round(this.car.cargo)}%` }), title:event ? (stagePassed ? "ЭТАП ПРОЙДЕН" : "ЭТАП НЕ ПРОЙДЕН") : undefined };
+      : { label: "Целостность груза", value: `${cargoPercent(this.car.cargo)}%` }), title:event ? (stagePassed ? "ЭТАП ПРОЙДЕН" : "ЭТАП НЕ ПРОЙДЕН") : undefined };
     this.order = null;
     this.police.stop();
     this.bonusMoney = 0;
@@ -3397,7 +3419,7 @@ export class Game {
     this.grantAchievements(false);
     this.persistProfile();
     this.lastResult = { ok, lines, title: NEVA_CONTRACT.title, nevaScore: score,
-      record:ok ? `${p.neva.bestScore} очк.` : undefined, gauges:[{label:"Груз",value:this.car.cargo},{label:"Кузов",value:this.car.hp}],
+      record:ok ? `${p.neva.bestScore} очк.` : undefined, gauges:[{kind:"cargo",value:this.car.cargo},{kind:"body",value:this.car.hp}],
       metric: score === undefined ? { label: "Чистые повороты", value: `${run.cleanSectors}/${NEVA_SECTORS.length}` }
         : { label: "Очки контракта", value: String(score) } };
     this.order = null;
@@ -3507,7 +3529,7 @@ export class Game {
     const cargo = Math.max(0, this.car.cargo);
     this.hCargoBar.style.transform = `scaleX(${cargo / 100})`;
     this.hCargoBar.classList.toggle("low", cargo < 35);
-    this.hCargoText.textContent = `груз ${cargo.toFixed(0)}%`;
+    this.hCargoText.textContent = `груз ${cargoPercent(cargo)}%`;
     this.hCargo.style.display = this.mode === "delivery" ? "flex" : "none";
     this.hSpeed.innerHTML = `${speedKmh(this.car.speed)}<small>км/ч</small>`;
     this.hMoney.hidden = !!this.practiceRun;

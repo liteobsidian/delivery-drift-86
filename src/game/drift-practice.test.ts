@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { DriftPractice, PRACTICE_LIMIT, PRACTICE_MIN_SECONDS } from "./drift-practice";
+import { DriftPractice, PRACTICE_LIMIT, PRACTICE_MIN_SECONDS, describePracticeAttempt } from "./drift-practice";
 
 const point = (z: number, x = 0) => ({ x, z });
 const line = [point(0), point(8), point(16), point(24), point(32)];
@@ -73,4 +73,24 @@ it("credits only the part of a step spent inside the sector", () => {
   run.update(point(1), point(30), { ...sliding, dt: 0.4 });
   expect(run.update(point(30), point(40), sliding)).toBe("short-drift");
   expect(run.driftSeconds).toBeCloseTo(0.54);
+});
+
+
+it("explains a timeout in the current phase", () => {
+  const approach = describePracticeAttempt("approach", "timeout");
+  const hold = describePracticeAttempt("hold", "timeout");
+  const exit = describePracticeAttempt("exit", "timeout");
+  expect(approach.steps).toEqual(["retry", "waiting", "waiting"]);
+  expect(hold.steps).toEqual(["done", "retry", "waiting"]);
+  expect(exit.steps).toEqual(["done", "done", "retry"]);
+  expect(approach.message).toMatch(/голубой линии/);
+  expect(hold.message).toMatch(/розовым штрихам/);
+  expect(exit.message).toMatch(/жёлтую линию/);
+});
+
+it("distinguishes a miss, off-road, and a clean completed exit", () => {
+  expect(describePracticeAttempt("hold", "missed-middle").message).toMatch(/середина дуги/);
+  expect(describePracticeAttempt("hold", "unclean", "off-road").message).toMatch(/Выезд с дороги/);
+  expect(describePracticeAttempt("exit", "unclean", "contact").message).toMatch(/Касание/);
+  expect(describePracticeAttempt("exit", "passed").steps).toEqual(["done", "done", "done"]);
 });

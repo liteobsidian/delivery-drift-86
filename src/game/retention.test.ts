@@ -73,6 +73,14 @@ describe("map-specific weekly routes", () => {
 });
 
 describe("career persistence", () => {
+  it("keeps the active map within the maps open in a repaired profile", () => {
+    expect(mergeProfileData({ mapId: "sochi", career: {}, legacyMaps: [] }).mapId).toBe("tokyo");
+    expect(mergeProfileData({ mapId: "sochi", career: {}, legacyMaps: ["sochi"] }).mapId).toBe("sochi");
+    expect(mergeProfileData({ mapId: "yokohama", career: {
+      "tokyo-delivery": 1, "tokyo-drift-trial": 1, "tokyo-time-attack": 1,
+    } }).mapId).toBe("yokohama");
+  });
+
   it("keeps gate references with the fastest run for the same route and car", () => {
     const profile = defaultProfile();
     const free = timeAttackCourse("tokyo");

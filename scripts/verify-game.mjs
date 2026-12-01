@@ -846,8 +846,14 @@ if (firstOrderStart.position.x !== 0 || firstOrderStart.position.z !== -64 || fi
   fail("The first career delivery did not launch on its authored route");
 }
 await waitForRaceStart(page);
+await page.evaluate(() => window.__gameDebug.setCargoForTest(95.7376));
+await page.waitForFunction(() => document.querySelector(".hud-cargo-text")?.textContent === "груз 95%");
 await page.evaluate(() => window.__gameDebug.teleport(58, -116));
 await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
+await page.locator(".finish-gauge").filter({hasText:"Груз"}).getByText("95%", {exact:true}).waitFor();
+if (await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")).career["tokyo-delivery"]) !== 2) {
+  fail("Cargo display and career stars disagreed at the third-star threshold");
+}
 await page.locator('[data-a="career-next"]').click();
 if (await page.locator('[data-a="stage-2"]').getAttribute("aria-pressed") !== "true") fail("Career did not select the next event");
 if (!(await page.getByRole("heading", { name: "Неоновая дуга" }).isVisible())) fail("The newly opened event did not reveal its title after returning from the race");
@@ -919,6 +925,10 @@ try {
 await page.locator(".hud-combo-status").filter({hasText: /Удержание/}).waitFor();
 await page.evaluate(() => window.__gameDebug.setElapsedForTest(19.98));
 await page.getByText("ЕЩЁ ПОПЫТКА", {exact:true}).waitFor();
+if ((await page.locator(".practice-stages li").evaluateAll(items => items.map(item => item.dataset.state))).join(",") !== "done,retry,waiting") {
+  fail("The practice result did not highlight the phase that needs another attempt");
+}
+await page.locator(".result-lines").getByText("Время вышло в дуге", { exact: false }).waitFor();
 await page.getByRole("button", {name:"Повторить тренировку"}).click();
 const practiceRetry = await page.evaluate(() => ({...window.__gameProbe(), ...window.__gameDebug.practice()}));
 if (JSON.stringify(practiceStart) !== JSON.stringify(practiceRetry)) fail("A practice retry did not reset the same position and phase");
@@ -1151,6 +1161,22 @@ for (const [width, height] of [[568, 320], [844, 390]]) {
 }
 const handbrake = mobile.locator("#tc-hb");
 const touch = await mobileContext.newCDPSession(mobile);
+const joystickBox = await mobile.locator("#tc-wheel").boundingBox();
+const joystickStart = { x: joystickBox.x + joystickBox.width / 2, y: joystickBox.y + 48 };
+await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [joystickStart] });
+await touch.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ ...joystickStart, y: joystickStart.y - 54 }] });
+await mobile.waitForFunction(() => window.__gameDebug.speed() >= 12);
+await touch.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+const brakeButton = mobile.locator("#tc-brake");
+const brakeBox = await brakeButton.boundingBox();
+await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: brakeBox.x + brakeBox.width / 2,y: brakeBox.y + brakeBox.height / 2 }] });
+await mobile.waitForFunction(() => Math.abs(window.__gameDebug.speed()) < 1e-8);
+const stoppedAt = await mobile.evaluate(() => ({ ...window.__gameProbe(), ticks: window.__gameDebug.ticks() }));
+await mobile.waitForFunction(tick => window.__gameDebug.ticks() >= tick + 10, stoppedAt.ticks);
+const afterBrake = await mobile.evaluate(() => window.__gameProbe());
+if (Math.hypot(afterBrake.x - stoppedAt.x, afterBrake.z - stoppedAt.z) > 1e-7) fail("The held mobile brake let the car creep after stopping");
+await touch.send("Input.dispatchTouchEvent", { type: "touchCancel", touchPoints: [] });
+if (await brakeButton.evaluate(button => button.classList.contains("on"))) fail("Cancelled mobile brake stayed pressed");
 const handbrakeBox = await handbrake.boundingBox();
 const touchPoint = { x: handbrakeBox.x + handbrakeBox.width / 2, y: handbrakeBox.y + handbrakeBox.height / 2 };
 await handbrake.evaluate((button) => {

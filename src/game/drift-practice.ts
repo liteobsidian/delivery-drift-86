@@ -5,8 +5,42 @@ export const PRACTICE_MIN_SECONDS = 0.6;
 
 const GATE_HALF_WIDTH = 6;
 
-type PracticePhase = "approach" | "hold" | "exit";
-type PracticeOutcome = "passed" | "short-drift" | "unclean" | "missed-middle";
+export type PracticePhase = "approach" | "hold" | "exit";
+export type PracticeOutcome = "passed" | "short-drift" | "unclean" | "missed-middle";
+type PracticeFault = "contact" | "off-road" | "flight";
+type PracticeStep = "done" | "retry" | "waiting";
+const PRACTICE_STEPS = ["approach", "hold", "exit"] as const;
+const TIMEOUT_HINT: Record<PracticePhase, string> = {
+  approach: "Время вышло на входе. Разгонись до голубой линии перед дугой.",
+  hold: "Время вышло в дуге. Держи руль и ручник и следуй по розовым штрихам.",
+  exit: "Занос уже набран. Отпусти ручник, выпрями машину и пересеки жёлтую линию.",
+};
+const FAULT_HINT: Record<PracticeFault, string> = {
+  contact: "Касание прервало попытку. Оставь место между машиной и обочиной.",
+  "off-road": "Выезд с дороги. Начни занос ближе к центру полосы.",
+  flight: "Машина оторвалась от дороги. Сбавь скорость перед дугой.",
+};
+
+export function describePracticeAttempt(
+  phase: PracticePhase,
+  outcome: PracticeOutcome | "timeout",
+  fault: PracticeFault = "contact",
+): { message: string; steps: PracticeStep[] } {
+  const hints = {
+    unclean: FAULT_HINT[fault],
+    "short-drift": "Нужно 0,6 с чистого заноса. Удерживай руль и ручник чуть дольше в дуге.",
+    "missed-middle": "Пропущена середина дуги. Следуй по розовым штрихам до жёлтой линии.",
+    passed: "Чистый занос и выход через жёлтую линию.",
+    timeout: TIMEOUT_HINT[phase],
+  };
+  const reached = PRACTICE_STEPS.indexOf(phase);
+  return {
+    message: hints[outcome],
+    steps: PRACTICE_STEPS.map((_, index) =>
+      outcome === "passed" || index < reached ? "done" : index === reached ? "retry" : "waiting"),
+  };
+}
+
 interface PracticeFrame { dt: number; controlled: boolean; clean: boolean }
 interface Gate extends CityPoint { dx: number; dz: number }
 
