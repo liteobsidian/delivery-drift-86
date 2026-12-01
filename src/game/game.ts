@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import "../progression-locks.css";
 import tokyoPreview from "../assets/map-previews/tokyo.webp";
 import yokohamaPreview from "../assets/map-previews/yokohama.webp";
 import spbPreview from "../assets/map-previews/spb.webp";
@@ -25,6 +26,7 @@ import { AudioSystem } from "./audio";
 import { Input, type InputState } from "./input";
 import { driftLinkTime, driftTip, isControlledDrift } from "./drift-pay";
 import { EVENTS, nextEvent, canRace, isTokyoCareerDrift, mapOpen, settleEvent, goal, type CareerEvent } from "./career";
+import { classifyReveals, PROGRESSION_LOCK } from "./progression-reveals";
 import { careerDeliveries, careerDriftRoutes, careerFinals, careerTimeAttackCourse, TOKYO_DELIVERY, TOKYO_DRIFT } from "./career-routes";
 import { PORT_DELIVERIES } from "./port-career";
 import { PETERBURG_DELIVERY } from "./peterburg-career";
@@ -622,6 +624,17 @@ export class Game {
   private refreshShowroom(): void {
     if (!SHOWROOM_SCREENS.has(this.screen)) return;
     const car = this.showroomSpec();
+    if (this.screen === "cars" && this.carRevealStates()[this.garageIndex] === "preview") {
+      this.showroom.setCovered(car);
+      if (this.showroomStage) {
+        this.showroomStage.dataset.car = "covered";
+        this.showroomStage.dataset.model = "covered";
+        this.showroomStage.setAttribute("aria-label", "Осмотр машины под накидкой");
+        this.showroomStage.querySelector<HTMLElement>(".showroom-message")!.hidden = true;
+        this.showroomStage.querySelector<HTMLElement>(".showroom-retry")!.hidden = true;
+      }
+      return;
+    }
     this.requestHero(car.glb);
     const hero = this.heroFor(car);
     if (hero) this.showroom.setCar(car, this.screen === "neva-contract" ? STOCK_UPGRADES : this.profile.upgrades[car.id] ?? STOCK_UPGRADES, hero);
@@ -629,6 +642,7 @@ export class Game {
     if (this.showroomStage) {
       const failed = this.heroModels.get(car.glb) === "failed";
       this.showroomStage.dataset.car = car.id;
+      if (this.screen === "cars") this.showroomStage.setAttribute("aria-label", "Осмотр машины");
       this.showroomStage.dataset.model = hero ? "ready" : failed ? "failed" : "loading";
       const message = this.showroomStage.querySelector<HTMLElement>(".showroom-message")!;
       message.hidden = !!hero;
@@ -794,9 +808,9 @@ export class Game {
     const activities = [
       { action: "neva", title: NEVA_CONTRACT.title, detail: "Петербург · два поворота с премией за занос", art: "spb" },
       { action: "activity:delivery", title: "Доставка", detail: "Бесконечные заказы · деньги на гараж", art: "tokyo" },
-      { action: "activity:drift-trial", title: "Drift Trial", detail: "60 секунд · комбо ×5 · Silvia за серебро", art: "yokohama" },
+      { action: "activity:drift-trial", title: "Drift Trial", detail: "60 секунд · комбо ×5", art: "yokohama" },
       { action: "drift-practice", title: PRACTICE_TITLE, detail: "Токио · одна дуга на стоковой AE86", art: "tokyo" },
-      { action: "activity:time-attack", title: "Time Attack", detail: "Круг на время · Evo за золото", art: "sochi" },
+      { action: "activity:time-attack", title: "Time Attack", detail: "Круг на время", art: "sochi" },
       { action: "activity:radio-silence", title: RADIO_TITLE, detail: "2 минуты · три погони за пакетами данных", art: "kazan" },
     ] as const;
     this.screenEl.style.display = "flex";
@@ -811,7 +825,7 @@ export class Game {
         </button>
         <div class="race-menu" role="group" aria-label="Игровые режимы">${activities.map(mode => `
           <button type="button" class="race-mode" data-a="${mode.action}">
-            <img src="${MAP_PREVIEWS[mode.art]}" alt=""><span><b>${mode.title}</b><small>${mode.detail}</small></span><i aria-hidden="true">›</i>
+            <img src="${MAP_PREVIEWS[mode.action === "neva" || mapOpen(mode.art, this.profile) ? mode.art : "tokyo"]}" alt=""><span><b>${mode.title}</b><small>${mode.detail}</small></span><i aria-hidden="true">›</i>
           </button>`).join("")}</div>
       </div></section>`;
     this.bindScreen({ career: () => this.openCareer(), back: () => this.showScreen("title"), neva: () => this.showScreen("neva-contract"), "drift-practice": () => this.startPractice() });
@@ -836,25 +850,103 @@ export class Game {
     this.bindScreen({ "start-neva": () => this.startNevaContract(), back: () => this.showScreen("play") });
   }
 
-  private openCareer(event = nextEvent(this.profile.career) ?? EVENTS[EVENTS.length - 1]): void {
+  private openCareer(event = nextEvent(this.profile.career) ?? EVENTS[EVENTS.length - 1], focusAction?: string): void {
     this.selectedEvent = event;
     this.showScreen("career");
+    if (focusAction) this.screenEl.querySelector<HTMLButtonElement>(`[data-a="${focusAction}"]`)?.focus({ preventScroll: true });
   }
 
   private renderCareer(): void {
     const event = this.selectedEvent;
     const stars = this.profile.career;
-    const district = WORLD_MAPS[event.chapter];
-    const available = canRace(event, stars);
+    const cities = ["Токио", "Ёкохама", "Петербург", "Казань", "Сочи"];
+    const isPlayable = (stage: CareerEvent) => mapOpen(stage.map, this.profile) && canRace(stage, stars);
+    const chapterAccess = classifyReveals(WORLD_MAPS, map =>
+      EVENTS.some(stage => stage.map === map.id && isPlayable(stage)));
+    const stageAccess = classifyReveals(EVENTS, isPlayable);
+    const chapterOpen = chapterAccess[event.chapter] === "open";
+    const count = Object.values(stars).reduce((sum, n) => sum + n, 0);
+    const buttons: Record<string, () => void> = { back: () => this.showScreen("play") };
+    const chapterActions = WORLD_MAPS.map((map, index) => {
+      if (chapterAccess[index] === "hidden") return undefined;
+      const action = chapterAccess[index] === "open" ? `chapter-${index}` : "chapter-unlock";
+      const stages = EVENTS.filter(stage => stage.map === map.id);
+      const playable = stages.filter(isPlayable);
+      const target = playable.find(stage => !stars[stage.id]) ?? playable.at(-1) ?? stages[0];
+      buttons[action] = () => this.openCareer(target, action);
+      return action;
+    });
+    const chapters = chapterActions.map((action, index) => {
+      if (!action) return `<button type="button" class="career-lock" aria-label="Закрытая глава" disabled>${PROGRESSION_LOCK}</button>`;
+      const preview = chapterAccess[index] === "preview";
+      const selected = index === event.chapter;
+      const content = preview ? PROGRESSION_LOCK : `<span>${cities[index]}</span>`;
+      return `<button type="button" data-a="${action}" aria-pressed="${selected}"
+        ${preview ? 'class="career-lock" aria-label="Закрытая глава"' : ""}
+        ${preview && selected ? 'aria-describedby="career-unlock-requirement"' : ""}>${content}</button>`;
+    }).join("");
+    const stages = EVENTS.filter(stage => stage.map === event.map).map(stage => {
+      const reveal = stageAccess[stage.number - 1];
+      if (!chapterOpen || reveal === "hidden") {
+        return `<button type="button" class="career-lock" aria-label="Закрытый этап" disabled>${PROGRESSION_LOCK}</button>`;
+      }
+      if (reveal === "preview") {
+        buttons["stage-unlock"] = () => this.openCareer(stage, "stage-unlock");
+        return `<button type="button" class="career-lock" data-a="stage-unlock" aria-label="Закрытый этап"
+          aria-pressed="${event === stage}" ${event === stage ? 'aria-describedby="career-unlock-requirement"' : ""}>${PROGRESSION_LOCK}</button>`;
+      }
+      const action = `stage-${stage.number}`;
+      buttons[action] = () => this.openCareer(stage, action);
+      const best = stars[stage.id] ?? 0;
+      const status = best ? "★".repeat(best) + "☆".repeat(3 - best) : "Открыт";
+      return `<button type="button" data-a="${action}" aria-pressed="${event === stage}">
+        <span><small>ЭТАП ${stage.number}</small><i>${status}</i></span><b>${stage.title}</b></button>`;
+    }).join("");
+    const nextChapter = WORLD_MAPS[event.chapter + 1];
+    const chapterPrize = nextChapter
+      ? `За финал главы · ${chapterAccess[event.chapter + 1] === "open" ? nextChapter.name : "новая локация"}`
+      : "Финал чемпионата";
+    const city = chapterOpen ? `<div class="career-city" style="--district-image:url('${MAP_PREVIEWS[event.map]}')">
+      <div class="career-caption"><small>ГЛАВА ${String(event.chapter + 1).padStart(2,"0")} / 05</small><h3>${cities[event.chapter]}</h3>
+      <p>${chapterPrize}</p></div></div>`
+      : `<div class="career-city career-city-locked" aria-hidden="true">${PROGRESSION_LOCK}</div>`;
+    const brief = chapterOpen && isPlayable(event) ? this.renderCareerBrief(event, buttons) : `
+      <aside class="career-brief" aria-label="Условие открытия">
+        <div class="career-objectives">
+          <h3>${chapterOpen ? "Этап закрыт" : "Глава закрыта"}</h3>
+          <p id="career-unlock-requirement">Пройди этап ${event.number - 1}</p>
+        </div>
+      </aside>`;
+    this.screenEl.style.display = "flex";
+    this.screenEl.innerHTML = `<section class="career-board" aria-label="Карьера">
+      <header class="career-mast"><button class="career-back" type="button" data-a="back" aria-label="Назад к заездам">←</button>
+        <h2>Карьера</h2><nav aria-label="Главы карьеры">${chapters}</nav>
+        <strong class="career-score" aria-label="Звёзды чемпионата: ${count} из 45"><i>★</i> ${count}<small>/45</small></strong>
+      </header>
+      <div class="career-atlas">
+        ${city}
+        <div class="career-stages" role="group" aria-label="Этапы">${stages}</div>
+        ${brief}
+      </div></section>`;
+    this.bindScreen(buttons);
+    const activeChapter = this.screenEl.querySelector<HTMLElement>(".career-mast nav [aria-pressed=true]");
+    activeChapter?.scrollIntoView({ inline: "nearest", block: "nearest" });
+    const cover = this.screenEl.querySelector<HTMLElement>(".career-city")!;
+    let startX = 0;
+    cover.onpointerdown = e => { startX = e.clientX; cover.setPointerCapture(e.pointerId); };
+    cover.onpointerup = e => {
+      const dx = e.clientX - startX;
+      if (Math.abs(dx) < 44) return;
+      const action = chapterActions[event.chapter - Math.sign(dx)];
+      if (action) buttons[action]();
+    };
+  }
+
+  private renderCareerBrief(event: CareerEvent, buttons: Record<string, () => void>): string {
     const portDelivery = event.map === "yokohama" && event.mode === "delivery";
     const routeHint = event.mode === "drift-trial" ? careerDriftRoutes[event.map].hint
       : event.mode === "time-attack" ? careerFinals[event.map].hint
         : event.map === "tokyo" ? TOKYO_DELIVERY.hint : this.careerDeliveryFor(event.map).detail;
-    const count = Object.values(stars).reduce((sum, n) => sum + n, 0);
-    const buttons: Record<string, () => void> = {
-      back: () => this.showScreen("play"),
-      launch: () => this.startCareer(event),
-    };
     const portChoices = portDelivery ? PORT_DELIVERIES.map(route => {
       buttons[`port-route:${route.id}`] = () => {
         this.selectedPortRoute = route;
@@ -866,51 +958,16 @@ export class Game {
       return `<button type="button" data-a="port-route:${route.id}" aria-pressed="${route === this.selectedPortRoute}">
         <b>${route.title}</b><small>${Math.round(route.distance)} м · ${route.timeLimit} с · ₽${route.reward}</small></button>`;
     }).join("") : "";
-    const cities = ["Токио", "Ёкохама", "Петербург", "Казань", "Сочи"];
-    const chapters = WORLD_MAPS.map((map, index) => {
-      buttons["chapter-" + index] = () => this.openCareer(EVENTS.find(e => e.map === map.id && !stars[e.id]) ?? EVENTS[index * 3 + 2]);
-      return `<button type="button" data-a="chapter-${index}" aria-pressed="${index === event.chapter}">
-        <span>${cities[index]}</span></button>`;
-    }).join("");
-    const stages = EVENTS.filter(e => e.map === event.map).map(e => {
-      buttons["stage-" + e.number] = () => this.openCareer(e);
-      const best = stars[e.id] ?? 0;
-      const status = best ? "★".repeat(best) + "☆".repeat(3 - best) : canRace(e, stars) ? "Открыт" : "Закрыт";
-      return `<button type="button" data-a="stage-${e.number}" aria-pressed="${event === e}">
-        <span><small>ЭТАП ${e.number}</small><i>${status}</i></span><b>${e.title}</b></button>`;
-    }).join("");
-    this.screenEl.style.display = "flex";
-    this.screenEl.innerHTML = `<section class="career-board" aria-label="Карьера">
-      <header class="career-mast"><button class="career-back" type="button" data-a="back" aria-label="Назад к заездам">←</button>
-        <h2>Карьера</h2><nav aria-label="Главы карьеры">${chapters}</nav>
-        <strong class="career-score" aria-label="Звёзды чемпионата: ${count} из 45"><i>★</i> ${count}<small>/45</small></strong>
-      </header>
-      <div class="career-atlas">
-        <div class="career-city" style="--district-image:url('${MAP_PREVIEWS[event.map]}')">
-          <div class="career-caption"><small>ГЛАВА ${String(event.chapter + 1).padStart(2,"0")} / 05</small><h3>${cities[event.chapter]}</h3>
-          <p>${WORLD_MAPS[event.chapter+1] ? "За финал главы · " + WORLD_MAPS[event.chapter+1].name : "Финал чемпионата"}</p></div>
-        </div>
-        <div class="career-stages" role="group" aria-label="Этапы · ${district.name}">${stages}</div>
-        <aside class="career-brief" aria-label="Задание этапа">
-          <div class="career-objectives"><div class="career-docket"><small>ЭТАП ${String(event.number).padStart(2,"0")} / 15</small><strong>${MODE_NAMES[event.mode]}</strong></div>
-          <h3>${event.title}</h3>
-          ${portChoices ? `<div class="career-route-choice" role="group" aria-label="Маршрут до причала">${portChoices}</div>` : ""}
-          ${routeHint ? `<p class="career-route-hint">${routeHint}</p>` : ""}
-          <ul>${[1,2,3].map(t => `<li><b aria-label="Звёзд: ${t}">${"★".repeat(t)}</b><span>${goal(event,t)}</span></li>`).join("")}</ul>
-          <div class="career-prize"><span>За новую звезду</span><strong>+ ₽${100+50*event.chapter}</strong></div></div>
-          <button class="career-launch" type="button" data-a="launch" ${available ? "" : "disabled"}><b>${available ? stars[event.id] ? "Улучшить результат" : "На старт" : "Пройди этап " + (event.number-1)}</b><i class="career-arrow" aria-hidden="true"></i></button>
-        </aside>
-      </div></section>`;
-    this.bindScreen(buttons);
-    const activeChapter = this.screenEl.querySelector<HTMLElement>(".career-mast nav [aria-pressed=true]");
-    activeChapter?.scrollIntoView({ inline: "nearest", block: "nearest" });
-    const cover = this.screenEl.querySelector<HTMLElement>(".career-city")!;
-    let startX = 0;
-    cover.onpointerdown = e => { startX = e.clientX; cover.setPointerCapture(e.pointerId); };
-    cover.onpointerup = e => {
-      const dx = e.clientX - startX;
-      if (Math.abs(dx) >= 44) buttons["chapter-" + (event.chapter - Math.sign(dx))]?.();
-    };
+    buttons.launch = () => this.startCareer(event);
+    return `<aside class="career-brief" aria-label="Задание этапа">
+      <div class="career-objectives"><div class="career-docket"><small>ЭТАП ${String(event.number).padStart(2,"0")} / 15</small><strong>${MODE_NAMES[event.mode]}</strong></div>
+        <h3>${event.title}</h3>
+        ${portChoices ? `<div class="career-route-choice" role="group" aria-label="Маршрут до причала">${portChoices}</div>` : ""}
+        ${routeHint ? `<p class="career-route-hint">${routeHint}</p>` : ""}
+        <ul>${[1,2,3].map(t => `<li><b aria-label="Звёзд: ${t}">${"★".repeat(t)}</b><span>${goal(event,t)}</span></li>`).join("")}</ul>
+        <div class="career-prize"><span>За новую звезду</span><strong>+ ₽${100+50*event.chapter}</strong></div></div>
+      <button class="career-launch" type="button" data-a="launch"><b>${this.profile.career[event.id] ? "Улучшить результат" : "На старт"}</b><i class="career-arrow" aria-hidden="true"></i></button>
+    </aside>`;
   }
 
   private continueCareer(): void {
@@ -937,14 +994,19 @@ export class Game {
   }
 
   private renderTracks(): void {
+    const mapAccess = classifyReveals(WORLD_MAPS, map => mapOpen(map.id, this.profile));
     const cards = WORLD_MAPS.map((map, index) => {
-      const locked = !mapOpen(map.id, this.profile);
+      if (mapAccess[index] === "hidden") return `<div class="race-track race-track-locked" role="img" aria-label="Закрытая локация">${PROGRESSION_LOCK}</div>`;
+      if (mapAccess[index] === "preview") return `<details class="race-track race-track-locked">
+        <summary role="button" aria-label="Закрытая локация">${PROGRESSION_LOCK}</summary>
+        <p>Пройди этап ${index * 3}</p>
+      </details>`;
       const selected = this.profile.mapId === map.id;
-      return `<button type="button" class="race-track" data-a="map:${map.id}" ${locked ? "disabled" : ""} aria-pressed="${selected}">
+      return `<button type="button" class="race-track" data-a="map:${map.id}" aria-pressed="${selected}">
         <span class="track-art"><img src="${MAP_PREVIEWS[map.id]}" alt="" width="768" height="340" decoding="async"></span>
         <span class="race-track-copy"><small>Глава ${String(index + 1).padStart(2, "0")}${selected ? " · Текущая локация" : ""}</small><b>${map.name}</b>
-          <span>${locked ? `Пройди этап ${index * 3} · ${EVENTS[index * 3 - 1]?.title}` : map.description}</span></span>
-        <span class="race-track-action">${locked ? "Закрыто" : "Начать заезд"}<i aria-hidden="true">${locked ? "◇" : "→"}</i></span>
+          <span>${map.description}</span></span>
+        <span class="race-track-action">Начать заезд<i aria-hidden="true">→</i></span>
       </button>`;
     }).join("");
     this.screenEl.style.display = "flex";
@@ -977,11 +1039,24 @@ export class Game {
     this.bindScreen({ back: () => this.showScreen("play"), prev: () => move(-1), next: () => move(1) });
   }
 
+  private carRevealStates() {
+    return classifyReveals(CARS, car => this.profile.ownedCars.includes(car.id) || canUnlockCar(car, this.profile));
+  }
+
   private renderCars(): void {
-    const roster = CARS.map(car => `<button type="button" class="garage-tab" data-a="inspect:${car.id}" aria-pressed="false" style="--car-paint:#${car.color.toString(16).padStart(6, "0")}">
-      <img src="${new URL(`../assets/ui/roster/${car.id}.webp`, import.meta.url).href}" alt="">
-      <span class="garage-tab-name">${car.name.split(" «")[0]}</span>
-    </button>`).join("");
+    const states = this.carRevealStates();
+    const roster = CARS.map((car, index) => {
+      if (states[index] === "hidden") {
+        return `<span class="garage-tab garage-tab-obscured" role="img" aria-label="Закрытая машина">${PROGRESSION_LOCK}</span>`;
+      }
+      if (states[index] === "preview") {
+        return `<button type="button" class="garage-tab garage-tab-covered" data-a="inspect-next-car" aria-pressed="false">
+          ${PROGRESSION_LOCK}<span>Под накидкой</span></button>`;
+      }
+      return `<button type="button" class="garage-tab" data-a="inspect:${car.id}" aria-pressed="false" style="--car-paint:#${car.color.toString(16).padStart(6, "0")}">
+        <img src="${new URL(`../assets/ui/roster/${car.id}.webp`, import.meta.url).href}" alt="">
+        <span class="garage-tab-name">${car.name.split(" «")[0]}</span></button>`;
+    }).join("");
     this.screenEl.style.display = "grid";
     this.screenEl.innerHTML = `
       <section class="motor-garage" aria-labelledby="garage-title">
@@ -1002,41 +1077,65 @@ export class Game {
           <button type="button" class="garage-arrow" data-a="car-next" aria-label="Следующая машина">›</button>
         </nav>
       </section>`;
+    const actions = Object.fromEntries(CARS.flatMap((car, index) =>
+      states[index] === "open" ? [[`inspect:${car.id}`, () => this.inspectCar(index)]] : []));
     this.bindScreen({
-      ...Object.fromEntries(CARS.map((car, index) => [`inspect:${car.id}`, () => this.inspectCar(index)])),
-      "car-prev": () => this.inspectCar((this.garageIndex + CARS.length - 1) % CARS.length),
-      "car-next": () => this.inspectCar((this.garageIndex + 1) % CARS.length),
+      ...actions,
+      "inspect-next-car": () => this.inspectCar(states.indexOf("preview")),
+      "car-prev": () => this.moveCarInspection(-1),
+      "car-next": () => this.moveCarInspection(1),
       back: () => this.showScreen(this.garageReturn),
     });
     this.renderCarDetails();
   }
 
+  private moveCarInspection(direction: -1 | 1): void {
+    const available = this.carRevealStates().flatMap((state, index) => state === "hidden" ? [] : [index]);
+    const current = available.indexOf(this.garageIndex);
+    this.inspectCar(available[(current + available.length + direction) % available.length]);
+  }
+
   private inspectCar(index: number): void {
-    if (this.garageIndex === index) return;
+    const state = this.carRevealStates()[index];
+    if (!state || state === "hidden" || this.garageIndex === index) return;
     this.garageIndex = index;
     this.renderCarDetails();
     this.refreshShowroom();
   }
 
+  private markInspectedCar(action: string): void {
+    for (const tab of this.screenEl.querySelectorAll<HTMLButtonElement>(".garage-tab[aria-pressed]")) {
+      const active = tab.dataset.a === action;
+      tab.setAttribute("aria-pressed", String(active));
+      if (active) tab.scrollIntoView({ inline: "nearest", block: "nearest" });
+    }
+  }
+
   private renderCarDetails(): void {
     const p = this.profile;
     const car = CARS[this.garageIndex];
+    const detail = this.screenEl.querySelector<HTMLElement>(".garage-detail")!;
+    detail.dataset.covered = String(this.carRevealStates()[this.garageIndex] === "preview");
+    if (detail.dataset.covered === "true") {
+      const achievement = ACHIEVEMENTS.find(({ id }) => id === car.unlockAchievement);
+      detail.innerHTML = `<div class="garage-locked-brief">
+        <span class="garage-status">${PROGRESSION_LOCK} Следующая машина</span>
+        <h3 id="garage-car-name">Под накидкой</h3>
+        <p>Доставки · ${p.deliveries} из ${car.unlockDeliveries ?? 0}</p>
+        ${achievement ? `<p>Или достижение «${achievement.name}»</p>` : ""}</div>`;
+      this.markInspectedCar("inspect-next-car");
+      return;
+    }
     const tuned = tunedSpec(car, p.upgrades[car.id] ?? STOCK_UPGRADES);
     const owned = p.ownedCars.includes(car.id);
     const current = p.carId === car.id;
-    const locked = !owned && !canUnlockCar(car, p);
-    const goal = ACHIEVEMENTS.find(({ id }) => id === car.unlockAchievement);
-    const need = car.unlockDeliveries ?? 0;
     const shortfall = car.price - p.money;
     const action = current ? '<button class="btn" disabled>Выбрана</button>'
       : owned ? `<button class="btn primary" data-a="select:${car.id}">Выбрать</button>`
-      : `<button class="btn ${!locked && shortfall <= 0 ? "primary" : ""}" data-a="buy:${car.id}" ${locked || shortfall > 0 ? "disabled" : ""}>Купить · ₽${rubles.format(car.price)}</button>`;
-    const note = locked
-      ? `${p.deliveries} из ${need} доставок${goal ? ` или ${goal.tier === "silver" ? "серебро" : goal.tier === "gold" ? "золото" : "достижение"} «${goal.name}»` : ""}`
-      : !owned && shortfall > 0 ? `Не хватает ₽${rubles.format(shortfall)}` : "";
-    const detail = this.screenEl.querySelector<HTMLElement>(".garage-detail")!;
+      : `<button class="btn ${shortfall <= 0 ? "primary" : ""}" data-a="buy:${car.id}" ${shortfall > 0 ? "disabled" : ""}>Купить · ₽${rubles.format(car.price)}</button>`;
+    const note = !owned && shortfall > 0 ? `Не хватает ₽${rubles.format(shortfall)}` : "";
     detail.innerHTML = `
-      <div class="garage-inspection"><div class="garage-ingress"><span class="car-counter">${String(this.garageIndex + 1).padStart(2, "0")} / ${String(CARS.length).padStart(2, "0")}</span><p class="garage-status">${owned ? "В гараже" : locked ? "Закрыта" : "Доступна"}</p></div>
+      <div class="garage-inspection"><div class="garage-ingress"><span class="car-counter">${String(this.garageIndex + 1).padStart(2, "0")} / ${String(CARS.length).padStart(2, "0")}</span><p class="garage-status">${owned ? "В гараже" : "Доступна"}</p></div>
       <h3 id="garage-car-name">${car.name}</h3>
       <dl class="garage-specs">
         <div class="garage-speed"><dt>Скорость</dt><dd>${speedKmh(tuned.topSpeed)} <small>км/ч</small></dd></div>
@@ -1047,11 +1146,7 @@ export class Game {
       ${car.id === NEVA_CAR.id ? `<a class="garage-credit" href="https://sketchfab.com/3d-models/lada-2107-low-poly-5959908e4e304234b22f3436291cb588" target="_blank" rel="noopener">Кузов · Name’s_Been_Classified · CC BY 4.0</a>` : ""}</div>
       <div class="garage-purchase">${action}</div>`;
     this.bindScreen({}, detail);
-    for (const tab of this.screenEl.querySelectorAll<HTMLButtonElement>(".garage-tab")) {
-      const active = tab.dataset.a === `inspect:${car.id}`;
-      tab.setAttribute("aria-pressed", String(active));
-      if (active) tab.scrollIntoView({ inline: "nearest", block: "nearest" });
-    }
+    this.markInspectedCar(`inspect:${car.id}`);
   }
 
   private garagePart: keyof UpgradeLevels | "body" | "appearance" = "engine";

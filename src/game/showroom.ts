@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { buildShowroomCover } from "./showroom-cover";
 import { showroomGround } from "./showroom-ground";
 import { showroomRain } from "./showroom-rain";
 import type { LoadedModel } from "./assets";
@@ -57,6 +58,7 @@ export function createShowroom() {
   const camera = new THREE.PerspectiveCamera(36, 1, 0.1, 80);
   let car: THREE.Group | undefined;
   let activeModel: LoadedModel | undefined;
+  let coveredId: CarSpec["id"] | undefined;
   let activeTune = "";
   const inspectionHeading = Math.atan2(3.8, 5.4);
   const parkingHeading = inspectionHeading - THREE.MathUtils.degToRad(19);
@@ -72,11 +74,12 @@ export function createShowroom() {
   function clearCar(): void {
     if (car) {
       car.removeFromParent();
-      disposeCarVisual(car, true);
+      disposeCarVisual(car, !!activeModel);
     }
     car = undefined;
     activeModel = undefined;
     activeTune = "";
+    coveredId = undefined;
   }
 
   return {
@@ -99,6 +102,18 @@ export function createShowroom() {
         camera.setViewOffset(aspect, 1, aspect * .17, 0, aspect, 1);
       }
       camera.updateProjectionMatrix();
+    },
+    setCovered(spec: CarSpec): void {
+      if (coveredId === spec.id) return;
+      clearCar();
+      coveredId = spec.id;
+      car = buildShowroomCover(spec);
+      const box = new THREE.Box3().setFromObject(car, true);
+      const center = box.getCenter(new THREE.Vector3());
+      car.position.set(-center.x, -box.min.y, -center.z);
+      ground.fit(box, []);
+      carGroup.add(car);
+      carGroup.rotation.y = inspectionHeading - THREE.MathUtils.degToRad(41);
     },
     setCar(spec: CarSpec, up: UpgradeLevels, model: LoadedModel): void {
       const style = spec.vehicleLook;

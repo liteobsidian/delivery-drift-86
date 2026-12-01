@@ -152,6 +152,21 @@ if (await page.locator('[data-a="event-dismiss"]').count()) fail("Weekly event p
 await page.evaluate(() => window.__gameDebug?.exitMode?.());
 if (await page.locator('[data-a="event-dismiss"]').count()) fail("Dismissed weekly event reappeared in the same week");
 await page.waitForFunction(() => window.__gameDebug.showroom().state === "ready");
+const beforeCover = carsRequested().length;
+await page.locator('[data-a="cars"]').click();
+const coverButton = page.locator('[data-a="inspect-next-car"]');
+if (await coverButton.count() !== 1 || await page.locator(".garage-tab-obscured").count() !== 6) {
+  fail("The starter garage did not expose exactly one covered car");
+}
+await coverButton.press("Enter");
+await page.locator('[data-showroom-stage][data-car="covered"][data-model="covered"]').waitFor();
+if (await page.locator(".garage-specs, [data-a^='buy:'], [data-a='inspect:supra']").count()) {
+  fail("The covered car exposed its specs, purchase or identity");
+}
+if (carsRequested().length !== beforeCover) fail("The covered car fetched an unrevealed GLB");
+await page.locator('[data-a="car-next"]').click();
+await page.locator('[data-showroom-stage][data-car="ae86"][data-model="ready"]').waitFor();
+await page.locator('[data-a="back"]').click();
 await page.locator('[data-a="play"]').click();
 await page.locator('[data-a="back"]').click();
 await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -201,16 +216,24 @@ await page.locator('[data-a="play"]').click();
 for (const mode of ["delivery", "drift-trial", "time-attack", "radio-silence"]) {
   if (await page.locator(`[data-a="activity:${mode}"]`).count() !== 1) fail(`Activity picker is missing ${mode}`);
 }
+await page.waitForLoadState("networkidle");
+const trackRequestStart = assetRequests.length;
 await page.locator('[data-a="activity:delivery"]').click();
+const trackCards = page.locator(".race-track");
+if (await trackCards.count() !== 5 || await page.locator(".track-art img").count() !== 1) fail("Locked tracks revealed their previews");
 await page.waitForFunction(() => {
-  const images = [...document.querySelectorAll(".track-art img")];
-  return images.length === 5 && images.every((image) => image.complete && image.naturalWidth === 768 && image.naturalHeight === 340) &&
-    new Set(images.map((image) => image.src)).size === 5;
+  const image = document.querySelector(".track-art img");
+  return image?.complete && image.naturalWidth === 768 && image.naturalHeight === 340;
 });
-const lockedPortMap = page.locator('[data-a="map:yokohama"]');
-if (await lockedPortMap.count() !== 1) fail("Yokohama Port is missing from the tracks screen");
-if (!(await lockedPortMap.isDisabled())) fail("Yokohama opened before the delivery threshold");
-if (!(await page.getByText(/Пройди этап 3/).count())) fail("Locked Yokohama does not show its career requirement");
+const trackHtml = await page.locator(".race-track-strip").innerHTML();
+if (/yokohama|Ёкохама|Петербург|Казань|Сочи/i.test(trackHtml)) fail("Locked track identities leaked into the track picker");
+const lockedLocation = page.getByRole("button", { name: "Закрытая локация" });
+if (await lockedLocation.count() !== 1 || await trackCards.locator('button, summary, [tabindex="0"]').count() !== 1) {
+  fail("More than one locked track has an inspection control");
+}
+await lockedLocation.press("Enter");
+if (!(await page.getByText("Пройди этап 3", { exact: true }).isVisible())) fail("The next track did not explain how to unlock it");
+if (assetRequests.slice(trackRequestStart).some(path => /\/(yokohama|spb|kazan|sochi)-[^/]+\.webp$/.test(path))) fail("Locked tracks requested a preview");
 await page.screenshot({ path: join(SHOTS, "04-tracks-locked.png") });
 await page.locator('[data-a="map:tokyo"]').press("Space");
 const firstTutorial = page.locator("dialog.tutorial[open]");
@@ -297,9 +320,12 @@ if (!outerLanesClear) fail("An outer Tokyo lane is blocked or its concrete perim
 await verifyRoadside(page, [0, 1]);
 await page.screenshot({ path: join(SHOTS, "06-tokyo-network.png") });
 await page.evaluate(() => window.__gameDebug?.exitMode?.());
-await page.evaluate(() => window.__gameDebug?.setLegacyMapsForTest(["yokohama"]));
+await page.evaluate(() => window.__gameDebug?.setLegacyMapsForTest(["yokohama", "kazan"]));
 await page.locator('[data-a="play"]').click();
 await page.locator('[data-a="activity:delivery"]').click();
+if (await page.locator('[data-a="map:kazan"]').isDisabled()) fail("A later legacy map was blocked by an earlier locked map");
+await page.getByRole("button", { name: "Закрытая локация" }).click();
+if (!(await page.getByText("Пройди этап 6", { exact: true }).isVisible())) fail("Legacy maps did not advance the next track requirement");
 await page.locator('[data-a="map:yokohama"]').click();
 const selectedMap = await page.evaluate(() => window.__gameDebug?.mapId?.());
 if (selectedMap !== "yokohama") fail("Selecting Yokohama did not switch the active map");
@@ -710,7 +736,7 @@ await page.evaluate(() => {
 });
 await page.locator('[data-a="play"]').click();
 await page.locator('[data-a="activity:drift-trial"]').click();
-if (!(await page.locator('[data-a="map:yokohama"]').isDisabled())) fail("Free-play medals bypassed the career gate");
+if (await page.locator('[data-a="map:yokohama"]').count()) fail("Free-play medals bypassed the career gate");
 await page.evaluate(() => {
   window.__gameDebug.exitMode();
   window.__gameDebug.setLegacyMapsForTest(["yokohama","spb","kazan","sochi"]);
@@ -797,8 +823,21 @@ if (!(await page.getByText("Время до схода", { exact: false }).isVis
 await page.locator('[data-a="menu"]').click();
 await page.locator('[data-a="play"]').click();
 await page.locator('[data-a="career"]').click();
-await page.locator('[data-a="chapter-1"]').click();
-if (!(await page.locator('[data-a="launch"]').isDisabled())) fail("Unplayed chapter let the player skip its qualifier");
+let careerHtml = await page.locator(".career-board").innerHTML();
+if (/Ёкохама|Петербург|Казань|Сочи|Неоновая дуга|Внешнее кольцо/i.test(careerHtml)) fail("Career revealed a locked chapter or event identity");
+const nextCareerStage = page.locator(".career-stages button:enabled").and(page.getByRole("button", { name: "Закрытый этап", exact: true }));
+const nextCareerChapter = page.locator(".career-mast nav button:enabled").and(page.getByRole("button", { name: "Закрытая глава", exact: true }));
+if (await nextCareerStage.count() !== 1 || await nextCareerChapter.count() !== 1) fail("More than one locked entry can be inspected in a career sequence");
+await nextCareerStage.press("Enter");
+if (!(await page.getByText("Пройди этап 1", { exact: true }).isVisible()) || await page.locator(".career-launch").count()) {
+  fail("The locked event did not show only its unlock requirement");
+}
+await nextCareerChapter.press("Space");
+if (!(await page.getByText("Пройди этап 3", { exact: true }).isVisible()) || await page.locator(".career-launch").count()) {
+  fail("The locked chapter did not show only its unlock requirement");
+}
+careerHtml = await page.locator(".career-atlas").innerHTML();
+if (/--district-image|Ёкохама|Смена в порту|Drift Trial|Time Attack|port-route/.test(careerHtml)) fail("The locked chapter revealed its city or events");
 await page.locator('[data-a="chapter-0"]').click();
 if (!(await page.locator(".career-route-hint").isVisible())) fail("The first career delivery is missing its route briefing");
 await page.locator('[data-a="launch"]').click();
@@ -811,6 +850,10 @@ await page.evaluate(() => window.__gameDebug.teleport(58, -116));
 await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
 await page.locator('[data-a="career-next"]').click();
 if (await page.locator('[data-a="stage-2"]').getAttribute("aria-pressed") !== "true") fail("Career did not select the next event");
+if (!(await page.getByRole("heading", { name: "Неоновая дуга" }).isVisible())) fail("The newly opened event did not reveal its title after returning from the race");
+await nextCareerStage.click();
+if (!(await page.getByText("Пройди этап 2", { exact: true }).isVisible())) fail("The next locked event did not advance after the first race");
+await page.locator('[data-a="stage-2"]').click();
 await page.locator('[data-a="launch"]').click();
 const driftStart = await page.evaluate(() => ({ position: window.__gameProbe(), visible: window.__gameDebug.scene.getObjectByName("career-drift-markings")?.visible }));
 if (driftStart.position.x !== 44 || driftStart.position.z !== -16 || !driftStart.visible) fail("Neon Arc did not start at the marked drift approach");
@@ -1138,6 +1181,24 @@ if (await notice.isVisible()) fail("Save warning remained after a successful ret
 const saved = await mobile.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
 if (saved.money <= 21000 || saved.deliveries !== 8 || saved.weeklyCompletions["2026-11-16"]?.length !== 1 ||
     saved.weeklyCompletions["2026-11-23"]?.length || saved.mapId !== "tokyo") fail("Retry failed to retain the career and old weekly result");
+
+await mobile.locator('[data-a="menu"]').tap();
+const weeklyDismiss = mobile.locator('[data-a="event-dismiss"]');
+if (await weeklyDismiss.isVisible()) await weeklyDismiss.tap();
+await mobile.locator('[data-a="play"]').tap();
+await mobile.locator('[data-a="activity:delivery"]').tap();
+await mobile.getByRole("button", { name: "Закрытая локация" }).tap();
+const trackRequirement = mobile.getByText("Пройди этап 3", { exact: true });
+if (!(await trackRequirement.isVisible())) fail("Touch did not open the next location requirement");
+const distantTrack = await mobile.getByRole("img", { name: "Закрытая локация" }).first().boundingBox();
+await mobile.touchscreen.tap(distantTrack.x + distantTrack.width / 2, distantTrack.y + distantTrack.height / 2);
+if (!(await trackRequirement.isVisible())) fail("Touch on a later location replaced the current requirement");
+await mobile.locator('[data-a="back"]').tap();
+await mobile.locator('[data-a="career"]').tap();
+await mobile.locator(".career-mast nav button:enabled").and(mobile.getByRole("button", {name: "Закрытая глава"})).tap();
+if (!(await mobile.getByText("Пройди этап 3", { exact: true }).isVisible()) || await mobile.locator(".career-launch").count()) {
+  fail("Touch on the next chapter did not show just its requirement");
+}
 
 const secondTab = await mobileContext.newPage();
 await secondTab.goto(`http://127.0.0.1:${port}/`);

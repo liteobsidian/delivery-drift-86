@@ -1,0 +1,51 @@
+.career-board .progression-lock-icon,
+.race-track-locked .progression-lock-icon {
+  display: block;
+  width: 1.4em;
+  height: 1.4em;
+}
+
+.career-mast .career-lock,
+.career-stages .career-lock {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  color: #bfb9d8;
+}
+
+.career-board .career-lock:disabled {
+  cursor: default;
+  opacity: .6;
+}
+
+.career-city.career-city-locked,
+.race-track-strip .race-track-locked {
+  display: grid;
+  place-items: center;
+  place-content: center;
+  gap: 12px;
+  background: #17182b;
+  color: #aaa5c4;
+}
+
+.career-city-locked .progression-lock-icon,
+.race-track-locked > .progression-lock-icon {
+  font-size: clamp(24px, 4vw, 48px);
+}
+
+.race-track-locked::after { content: none; }
+.race-track-locked summary {
+  display: grid;
+  place-items: center;
+  min-width: 56px;
+  min-height: 56px;
+  list-style: none;
+  cursor: pointer;
+  border: 1px solid #77689b;
+  border-radius: 4px;
+  background: #27243d;
+  color: #e4d7ff;
+}
+.race-track-locked summary::-webkit-details-marker { display: none; }
+.race-track-locked summary:focus-visible { outline: 2px solid #98ddff; }
+.race-track-locked p { margin: 0; color: #e4d7ff; text-align: center; }

@@ -160,3 +160,53 @@
 @media (orientation: landscape) and (max-width: 740px) {
   .pit .pit-detail[data-part="appearance"] h3 { font-size: 23px; }
 }
+
+.progression-lock-icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.garage-roster :is(.garage-tab-covered, .garage-tab-obscured) {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  align-content: center;
+  gap: 5px;
+  min-width: 106px;
+  padding: 5px;
+  background: #222032;
+  color: #b6a9c7;
+}
+
+.garage-roster .garage-tab-covered {
+  border-color: #9e74c5;
+  color: #f0defd;
+  font: 700 11px/1.1 system-ui, sans-serif;
+}
+
+.garage-roster .garage-tab-obscured {
+  min-width: 60px;
+  color: #847991;
+  border-color: #51465d;
+}
+
+.garage-locked-brief {
+  align-self: center;
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+}
+
+.garage-locked-brief .garage-status {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.garage-locked-brief .progression-lock-icon {
+  width: 15px;
+  height: 15px;
+}
+
+.garage-locked-brief p { margin: 0; }
