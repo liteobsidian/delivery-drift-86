@@ -16,6 +16,17 @@ Skyline R34 задаёт стандарт для окраски и сменны�
 | Mitsubishi Lancer Evo IX | Одна запечённая сетка с жёлтым кузовом | Четыре ступицы, золотистые или бронзовые диски, маска кузова и ливрея Stage 19 |
 | Subaru Impreza WRX STI GDB | Оригинальная модель 2005 года, рестайлинг «blobeye» | Четыре отдельные ступицы, золотистые заводские и серебристые сменные диски, отдельный материал окраски |
 
+## Subaru WRX STI VA
+
+Кузов VA построен с нуля по четырём заводским проекциям. Боковой вид и план задают профиль, форму арок и продольное сужение. Передний и задний виды задают форму и расположение оптики, решёток и оконных проёмов. Фотографии использованы для проверки объёма и выбора внешних деталей. Длина серийного кузова 4,595 м, ширина 1,795 м, высота 1,475 м, колёсная база 2,650 м. [Каталог Subaru](https://www.subaru.de/hubfs/Service%20und%20Zubeh%C3%B6r/Prospektarchiv/WRX/WRX_STI_MJ2015_PTA.pdf?hsLang=de#page=5) · [Чертежи и контрольные высоты](https://jikencenter.co.jp/wp-content/uploads/2018/06/JKC2015_08.pdf#page=25)
+
+```bash
+blender -b -t 3 --factory-startup --python-exit-code 1 --python scripts/vehicles/prepare-subaru-va-blueprint.py
+blender -b -t 3 --factory-startup --python-exit-code 1 \
+  --python scripts/vehicles/check-wheel-clearance.py -- src/assets/vehicles2/subaru-va-rig.glb --roll
+rtk node scripts/vehicles/render-options.mjs --roster subaru
+```
+
 ## Subaru Impreza WRX STI GDB
 
 Исходную геометрию строит `scripts/vehicles/prepare-subaru.py`. Длина заводского автомобиля 4,415 м, база 2,540 м. Характерные детали модели — контурные фары, высокий воздухозаборник капота, расширители арок и антикрыло. Модель собрана по [спецификации Subaru Canada](https://www.subaru.ca/content/7907/media/en-ca/download/2005imprezawrxsti.pdf) и фотографиям SsmIntrigue ([передняя часть](https://commons.wikimedia.org/wiki/File:2005_Subaru_Impreza_WRX_STI,_Front_Left,_06-20-2020.jpg), [задняя часть](https://commons.wikimedia.org/wiki/File:2005_Subaru_Impreza_WRX_STI,_Rear_Left,_06-20-2020.jpg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). Фотографии служат референсом. Геометрия и материалы созданы для игры.
