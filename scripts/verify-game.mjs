@@ -155,7 +155,7 @@ await page.waitForFunction(() => window.__gameDebug.showroom().state === "ready"
 const beforeCover = carsRequested().length;
 await page.locator('[data-a="cars"]').click();
 const coverButton = page.locator('[data-a="inspect-next-car"]');
-if (await coverButton.count() !== 1 || await page.locator(".garage-tab-obscured").count() !== 6) {
+if (await coverButton.count() !== 1 || await page.locator(".garage-tab-obscured").count() !== 7) {
   fail("The starter garage did not expose exactly one covered car");
 }
 await coverButton.press("Enter");

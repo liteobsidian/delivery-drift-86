@@ -203,6 +203,25 @@ export const CARS: CarSpec[] = [
     glb: "vaz2107turbo",
     spoiler: "wing",
   },
+  {
+    id: "subaru",
+    name: "Subaru Impreza WRX STI GDB",
+    topSpeed: 50,
+    accel: 25.5,
+    grip: 9.65,
+    steerRate: 2.48,
+    brake: 34,
+    massFeel: 1.17,
+    cargoProtect: 0.18,
+    stability: 1.42,
+    price: 48000,
+    unlockDeliveries: 52,
+    color: 0x2357bf,
+    accent: 0x111722,
+    body: "sedan",
+    glb: "subaru",
+    spoiler: "wing",
+  },
 ];
 
 /** Courier ranks by lifetime deliveries. */

@@ -1,0 +1,123 @@
+import * as THREE from "three";
+import { loadHeroModel } from "../../src/game/assets";
+import { GARAGE_PAINTS } from "../../src/game/reward-puzzle";
+import { CARS } from "../../src/game/config";
+import { FACTORY_LOOK, VEHICLE_CATALOG, type VehicleLook } from "../../src/game/vehicle-customization";
+import { prepareVehicleAppearance, setVehicleAppearance } from "../../src/game/vehicle-materials";
+
+const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.3;
+const scene = new THREE.Scene();
+const output = document.createElement("canvas");
+const outputContext = output.getContext("2d", { willReadFrequently: true })!;
+scene.add(new THREE.HemisphereLight(0xebf0ff, 0x8e7c75, 2.4));
+for (const [color, intensity, position] of [
+  [0xffe6ce, 3.2, [-4, 5, -4]],
+  [0xb2d5ff, 2.0, [4, 3, 5]],
+  [0xf8f8ff, 1.1, [1, 3, -6]],
+] as const) {
+  const light = new THREE.DirectionalLight(color, intensity);
+  light.position.set(...position);
+  scene.add(light);
+}
+
+function draw(subject: THREE.Object3D, size: [number, number], direction: THREE.Vector3): string {
+  const bounds = new THREE.Box3().setFromObject(subject);
+  const target = bounds.getCenter(new THREE.Vector3());
+  const scale = bounds.getSize(new THREE.Vector3());
+  const aspect = size[0] / size[1];
+  const camera = new THREE.OrthographicCamera(-aspect, aspect, 1, -1, 0.01, 40);
+  camera.position.copy(target).addScaledVector(direction, 8);
+  camera.lookAt(target);
+  camera.updateMatrixWorld();
+  const transformed = bounds.clone().applyMatrix4(camera.matrixWorldInverse).getSize(new THREE.Vector3());
+  const height = Math.max(transformed.y, transformed.x / aspect) * 0.56;
+  camera.left = -height * aspect;
+  camera.right = height * aspect;
+  camera.top = height;
+  camera.bottom = -height;
+  camera.updateProjectionMatrix();
+  renderer.setSize(...size, false);
+  scene.add(subject);
+  renderer.render(scene, camera);
+  scene.remove(subject);
+  if (!Number.isFinite(scale.length()) || scale.lengthSq() === 0) throw new Error("Empty preview subject");
+  output.width = size[0];
+  output.height = size[1];
+  outputContext.drawImage(renderer.domElement, 0, 0);
+  const { data } = outputContext.getImageData(0, 0, ...size);
+  let minX = size[0], minY = size[1], maxX = -1, maxY = -1;
+  for (let y = 0; y < size[1]; y++) {
+    for (let x = 0; x < size[0]; x++) {
+      if (data[(y * size[0] + x) * 4 + 3] < 12) continue;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
+  }
+  if (maxX < minX || maxY < minY) throw new Error("Blank preview rendered");
+  const width = maxX - minX + 1, heightPixels = maxY - minY + 1;
+  const fit = Math.min((size[0] - 12) / width, (size[1] - 10) / heightPixels);
+  const fitWidth = width * fit, fitHeight = heightPixels * fit;
+  outputContext.clearRect(0, 0, ...size);
+  outputContext.drawImage(renderer.domElement, minX, minY, width, heightPixels,
+    (size[0] - fitWidth) / 2, (size[1] - fitHeight) / 2, fitWidth, fitHeight);
+  return output.toDataURL("image/webp", 0.84).split(",")[1];
+}
+
+async function apply(root: THREE.Object3D, look: VehicleLook, reward?: number) {
+  const manager = THREE.DefaultLoadingManager;
+  await new Promise<void>((resolve, reject) => {
+    let pending = false;
+    manager.onStart = () => { pending = true; };
+    manager.onLoad = resolve;
+    manager.onError = url => reject(new Error(`Failed preview texture ${url}`));
+    setVehicleAppearance(root, look, reward);
+    if (!pending) resolve();
+  }).finally(() => {
+    manager.onStart = undefined;
+    manager.onLoad = undefined;
+    manager.onError = undefined;
+  });
+}
+
+export async function* renderOptions(selected: string[]) {
+  for (const car of CARS) {
+    if (selected.length && !selected.includes(car.id)) continue;
+    const catalog = VEHICLE_CATALOG[car.glb];
+    if (!catalog) continue;
+    const { root } = await loadHeroModel(car.glb);
+    if (!prepareVehicleAppearance(root, car)) throw new Error(`Can't prepare ${car.id} appearance`);
+    const wraps = [
+      ...catalog.wraps.map(({ id }) => ({ id, wrap: id })),
+      ...GARAGE_PAINTS.filter(({ color }) => catalog.rewardWraps?.[color]).map(({id,color}) => ({
+        id: `reward-${id}`, wrap: "none", reward: color,
+      })),
+    ];
+    if (wraps.length) wraps.unshift({ id: "none", wrap: "none" });
+    for (const { id, wrap, reward } of wraps) {
+      await apply(root, { ...FACTORY_LOOK, wrap }, reward);
+      yield [`${car.glb}-wrap-${id}.webp`, draw(root, [280, 126], new THREE.Vector3(-0.74, 0.34, -0.62))];
+    }
+    if (catalog.rims.length) {
+      const hub = root.getObjectByName("hub_center_FL");
+      if (!hub) throw new Error(`Missing wheel hub on ${car.id}`);
+      const side = Math.sign(hub.getWorldPosition(new THREE.Vector3()).x);
+      for (const { id } of [{ id: "factory" }, ...catalog.rims]) {
+        await apply(root, { ...FACTORY_LOOK, rims: id });
+        const wheel = hub.clone();
+        wheel.position.set(0, 0, 0);
+        wheel.quaternion.identity();
+        yield [`${car.glb}-rims-${id}.webp`, draw(wheel, [112, 90], new THREE.Vector3(side, 0.09, -0.20))];
+      }
+    }
+    root.traverse(object => {
+      if (!(object instanceof THREE.Mesh)) return;
+      object.geometry.dispose();
+      const materials = Array.isArray(object.material) ? object.material : [object.material];
+      for (const material of materials) material.dispose();
+    });
+  }
+}

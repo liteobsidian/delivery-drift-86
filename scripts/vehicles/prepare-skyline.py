@@ -1,4 +1,4 @@
-"""Rebuild the four wheel wells/assemblies of the existing Skyline GLB in Blender 4.x."""
+"""Rebuild the Skyline wheel assemblies and refine the painted body in Blender 4.x."""
 import json
 import math
 import struct
@@ -115,6 +115,47 @@ def ramp(value, start, end):
     return min(1.0, max(0.0, (value - start) / (end - start)))
 
 
+def ease(value, start, end):
+    t = ramp(value, start, end)
+    return t * t * (3 - 2 * t)
+
+
+def side_panel_offset(point):
+    """Shape the outer shoulder and the straight horizontal stamping in the door."""
+    x, y, z = point
+    front = ease(y, .10, .78) * (1 - ease(y, 1.55, 1.95))
+    rear = ease(-y, .43, .95) * (1 - ease(-y, 1.88, 2.19))
+    door = .40 * ease(y, -.97, -.47) * (1 - ease(y, .18, .77))
+    height = .871 - .046 * ease(y, .41, 1.73) + .020 * ease(-y, .63, 1.95)
+    band = z - height
+    crease = ease(band, -.074, -.009) * (1 - ease(band, .008, .076))
+    flank = ease(band, -.144, -.077) * (1 - ease(band, -.077, -.017))
+    coverage = ease(abs(x), .755, .865) * ease(z, .747, .797)
+    shoulder = (.023 * crease - .011 * flank) * coverage * max(front, rear, door)
+
+    doorskin = ease(y, -.87, -.48) * (1 - ease(y, .54, .91)) * ease(abs(x), .815, .868)
+    lower_panel = ease(z, .37, .49) * (1 - ease(z, .61, .74))
+    stamping = ease(z, .438, .527) * (1 - ease(z, .550, .647))
+    flatter = .46 * (.901 - abs(x)) * lower_panel
+    profile = shoulder + doorskin * (flatter + .011 * stamping)
+    return profile if x > 0 else -profile
+
+
+def side_panel_normal(point, normal, fraction):
+    # Transport the imported normal by the inverse transpose of the local
+    # displacement gradient so the shaped ridge catches a grazing highlight.
+    step = .001
+    derivatives = []
+    for axis in range(3):
+        ahead, behind = point.copy(), point.copy()
+        ahead[axis] += step
+        behind[axis] -= step
+        derivatives.append((side_panel_offset(ahead) - side_panel_offset(behind)) * fraction / (2 * step))
+    dx, dy, dz = derivatives
+    side = normal.x / (1 + dx)
+    return Vector((side, normal.y - side * dy, normal.z - side * dz)).normalized()
+
+
 def panel_weight(point):
     x, y, z = point
     nose = ramp(y, 1.66, 1.91) * ramp(z, .27, .39) * ramp(-z, -.75, -.61)
@@ -200,6 +241,10 @@ def fair_panels(body, rgb, normals):
             smoothed[i] = points[i] + offset * min(1, .011 / max(1e-8, offset.length))
     offsets = [(clear_outer_arch(point) if paint[i] else point) - points[i]
                for i, point in enumerate(smoothed)]
+    side_offsets = [side_panel_offset(point) if paint[i] else 0 for i, point in enumerate(points)]
+    side_fractions = [1.0 for _ in points]
+    for i, displacement in enumerate(side_offsets):
+        offsets[i].x += displacement
     # Keep narrow baked triangles where the fitted surface would flip a face.
     for _ in range(4):
         limited = set()
@@ -218,6 +263,7 @@ def fair_panels(body, rgb, normals):
         for group in limited:
             offsets[group] *= .5
             weights[group] *= .5
+            side_fractions[group] *= .5
     for vertex, group in zip(body.vertices, group_for):
         vertex.co += offsets[group]
     for i, links in enumerate(near):
@@ -226,6 +272,12 @@ def fair_panels(body, rgb, normals):
             tangent = sum([directions[i], *aligned], Vector()).normalized()
             for key in corners[i]:
                 normals[key] = normals[key].lerp(tangent, .65 * weights[i]).normalized()
+        if abs(side_offsets[i]) > .0001:
+            # The broad door polygons interpolate across the stamping. Keep
+            # their authored normals dominant to avoid jagged light bands.
+            amount = side_fractions[i] * (.45 + .55 * ease(points[i].z, .74, .80))
+            for key in corners[i]:
+                normals[key] = side_panel_normal(points[i], normals[key], amount)
 
 
 def is_blue(r, g, b):

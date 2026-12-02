@@ -10,6 +10,12 @@ export interface VehicleLook {
 
 export const FACTORY_LOOK: Readonly<VehicleLook> = { paint: "factory", wrap: "none", rims: "factory" };
 
+export const AFTERMARKET_RIMS = [
+  { id: "bbs-rs", name: "BBS RS" },
+  { id: "te37", name: "Volk TE37" },
+  { id: "meister-s1", name: "Meister S1" },
+] as const;
+
 interface PaintOption { id: string; name: string; color: number }
 interface WrapOption extends PaintOption { url: string }
 interface RimOption { id: string; name: string }
@@ -30,6 +36,13 @@ const ATLAS_PAINTS = [
 ];
 
 export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
+  subaru: {
+    material: "subaru_bodypaint",
+    paints: ATLAS_PAINTS,
+    wraps: [],
+    factoryRimName: "Золото · 10",
+    rims: [{ id: "mesh", name: "Серебро · 6" }, ...AFTERMARKET_RIMS],
+  },
   ae86: {
     material: "material_fd41c581-4839-4537-9de4-ec14a7e6dde8",
     paints: [
@@ -41,7 +54,7 @@ export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
       { id: "six-seven", name: "Six Seven", color: 0xa58af8, url: new URL("../assets/vehicle-liveries/ae86-six-seven.webp", import.meta.url).href },
     ],
     factoryRimName: "Графит · 5",
-    rims: [...BLUEPRINT_PARTS, BRIDGE_RIM],
+    rims: [...BLUEPRINT_PARTS, BRIDGE_RIM, ...AFTERMARKET_RIMS],
     paintMask: new URL("../assets/vehicle-liveries/ae86-paint-mask.webp", import.meta.url).href,
     rewardWraps: {
       0xf3a648: { id: "amber-port", name: "Янтарь порта", color: 0xf3a648, url: new URL("../assets/vehicle-liveries/ae86-amber-port.webp", import.meta.url).href },
@@ -58,7 +71,7 @@ export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
       { id: "apex-signal", name: "Apex Signal", color: 0x176b83, url: new URL("../assets/vehicle-liveries/supra-apex-signal.webp", import.meta.url).href },
     ],
     factoryRimName: "Графит",
-    rims: [{ id: "mesh", name: "Титан · 12" }],
+    rims: [{ id: "mesh", name: "Титан · 12" }, ...AFTERMARKET_RIMS],
   },
   silvia: {
     material: "silvia_atlas",
@@ -69,7 +82,7 @@ export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
       { id: "night-relay", name: "Night Relay", color: 0x254557, url: new URL("../assets/vehicle-liveries/silvia-night-relay.webp", import.meta.url).href },
     ],
     factoryRimName: "Серебро",
-    rims: [{ id: "mesh", name: "Бронза" }],
+    rims: [{ id: "mesh", name: "Бронза" }, ...AFTERMARKET_RIMS],
   },
   rx7: {
     material: "rx7_atlas",
@@ -81,7 +94,7 @@ export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
       { id: "solar-sprint", name: "Solar Sprint", color: 0x25354f, url: new URL("../assets/vehicle-liveries/rx7-solar-sprint.webp", import.meta.url).href },
     ],
     factoryRimName: "Серебро · 5",
-    rims: [{ id: "mesh", name: "Бронза" }],
+    rims: [{ id: "mesh", name: "Бронза" }, ...AFTERMARKET_RIMS],
   },
   r34: {
     material: "r34_atlas",
@@ -94,7 +107,7 @@ export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
       { id: "ghost-grid", name: "Ghost Grid", color: 0xe0d4f1, url: new URL("../assets/vehicle-liveries/skyline-ghost-grid.webp", import.meta.url).href },
     ],
     factoryRimName: "Серебро · 6",
-    rims: [{ id: "mesh", name: "Бронза · 12" }],
+    rims: [{ id: "mesh", name: "Бронза · 12" }, ...AFTERMARKET_RIMS],
   },
   nsx: {
     material: "nsx_atlas",
@@ -105,18 +118,18 @@ export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
       { id: "vector-six", name: "Vector Six", color: 0xc9cadb, url: new URL("../assets/vehicle-liveries/nsx-vector-six.webp", import.meta.url).href },
     ],
     factoryRimName: "Графит · 6",
-    rims: [{ id: "mesh", name: "Бронза · 12" }],
+    rims: [{ id: "mesh", name: "Бронза · 12" }, ...AFTERMARKET_RIMS],
   },
   evo: {
     material: "evo_atlas",
     paints: ATLAS_PAINTS,
     paintMask: new URL("../assets/vehicle-liveries/evo-paint-mask.webp", import.meta.url).href,
     wraps: [
-      { id: "gift-run", name: "Подарочный", color: 0x8e132b, url: new URL("../assets/vehicle-liveries/evo-gift-run.webp", import.meta.url).href },
+      { id: "gift-run", name: "Северный этап", color: 0x37536b, url: new URL("../assets/vehicle-liveries/evo-gift-run.webp", import.meta.url).href },
       { id: "stage-19", name: "Stage 19", color: 0x237874, url: new URL("../assets/vehicle-liveries/evo-stage-19.webp", import.meta.url).href },
     ],
     factoryRimName: "Золото · 6",
-    rims: [{ id: "mesh", name: "Бронза · 12" }],
+    rims: [{ id: "mesh", name: "Бронза · 12" }, ...AFTERMARKET_RIMS],
   },
   vaz2107turbo: {
     material: "bodypaint",
@@ -126,7 +139,8 @@ export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
       { id: "ice", name: "Ледяной синий", color: 0x3492c7 },
     ],
     wraps: [{ id: "neva-rally", name: "Нева Ралли", color: 0xffffff, url: new URL("../assets/vehicle-liveries/lada-neva-rally.webp", import.meta.url).href }],
-    rims: [],
+    factoryRimName: "Заводские",
+    rims: AFTERMARKET_RIMS,
   },
 };
 

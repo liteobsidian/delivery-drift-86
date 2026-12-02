@@ -84,6 +84,17 @@ describe("mode rewards and progression", () => {
     expect(canUnlockCar(evo, profile)).toBe(true);
   });
 
+  it("keeps the Subaru in the ninth roster slot and preserves its progression in saves", () => {
+    const subaru = CARS[8];
+    expect(subaru).toMatchObject({ id: "subaru", glb: "subaru", price: 48000 });
+    const profile = mergeProfileData({ carId: "subaru", ownedCars: ["ae86", "subaru"], deliveries: 51 });
+    expect(profile.carId).toBe("subaru");
+    expect(profile.ownedCars).toContain("subaru");
+    expect(canUnlockCar(subaru, profile)).toBe(false);
+    profile.deliveries++;
+    expect(canUnlockCar(subaru, profile)).toBe(true);
+  });
+
   it("merges new nested stats into legacy saves", () => {
     const defaults = defaultProfile();
     const migrated = mergeProfileData({ money: 1200, stats: { jumps: 4 } });

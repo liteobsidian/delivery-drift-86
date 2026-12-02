@@ -89,6 +89,84 @@ def wheelhouse(corner, axle, side, radius, outside, liner_material):
     faces = [face[::-1] if side < 0 else face for face in faces]
     mesh("wheel_well_" + corner, None, vertices, faces, liner_material, smooth=True)
 
+
+
+# Blender coordinates: the rear hinge sits beside the hood, with the
+# rectangular leading panel angled up to carry the two reflector chambers.
+NSX_POPUP_SHELL = (
+    (.370, 1.596, .749), (.711, 1.588, .741), (.721, 1.873, .782),
+    (.694, 1.968, .778), (.380, 1.988, .811), (.365, 1.909, .806),
+    (.375, 1.599, .724), (.713, 1.588, .725), (.714, 1.882, .669),
+    (.690, 1.990, .611), (.386, 2.003, .644), (.372, 1.914, .686),
+)
+
+
+def add_painted_nsx_lids(body, uv, normals):
+    """Put the pop-up lid tops in the same UV/material stream as the chassis."""
+    for side in (-1, 1):
+        cap = []
+        for x, y, z in NSX_POPUP_SHELL[:6]:
+            cap.append(body.verts.new((side * (.54 + .975 * (x - .54)),
+                                       1.79 + .98 * (y - 1.79), z + .005)))
+        for triangle in ((0, 1, 2), (0, 2, 5), (5, 2, 3), (5, 3, 4)):
+            face = body.faces.new([cap[index] for index in (triangle if side > 0 else triangle[::-1])])
+            face.normal_update()
+            for loop in face.loops:
+                x, y, _ = loop.vert.co
+                # A paint-only patch between existing decal graphics gives
+                # the lid the body tint for the factory, Wolf and Vector Six looks.
+                coordinate = (.631 + .024 * (abs(x) - .54), .3384 - .019 * (y - 1.79))
+                loop[uv].uv = coordinate
+                normals[(*loop.vert.co, *loop[uv].uv)] = face.normal.copy()
+
+def fit_nsx_popups():
+    """Model the NA1's raised headlamps over the baked lamp surfaces."""
+    housing = material("nsx_popup_housing", (.023, .030, .041), .17, .41)
+    surround = material("nsx_popup_seal", (.010, .013, .018), .07, .58)
+    reflector = material("nsx_popup_reflector", (.43, .49, .57), .47, .28)
+    glass = material("nsx_popup_optic", (.19, .23, .29), .12, .23)
+
+    body = NSX_POPUP_SHELL
+    panels = [(11, 10, 9, 8, 7, 6)]
+    panels.extend((i, (i + 1) % 6, (i + 1) % 6 + 6, i + 6) for i in range(6))
+    window = (
+        (.396, .650), (.414, .638), (.655, .613), (.682, .619),
+        (.689, .751), (.672, .771), (.415, .796), (.392, .783),
+    )
+
+    def face_depth(x, z):
+        return 2.004 - .106 * (x - .38) - .105 * (z - .642)
+
+    def fitted_surface(label, side, outline, center, rings, finish, cap=True):
+        points = []
+        for scale, offset in rings:
+            for x, z in outline:
+                x = center[0] + (x - center[0]) * scale
+                z = center[1] + (z - center[1]) * scale
+                points.append((side * x, face_depth(x, z) + offset, z))
+        count = len(outline)
+        polygons = [(base + i, base + (i + 1) % count,
+                     base + count + (i + 1) % count, base + count + i)
+                    for base in range(0, (len(rings) - 1) * count, count) for i in range(count)]
+        if cap:
+            polygons.append(tuple(range(len(points) - count, len(points))))
+        faces = [face[::-1] if side < 0 else face for face in polygons]
+        mesh(label, None, points, faces, finish, smooth=len(outline) > 8)
+
+    for label, side in (("L", -1), ("R", 1)):
+        faces = [face[::-1] if side < 0 else face for face in panels]
+        mesh("nsx_popup_door_" + label, None, [(side * x, y, z) for x, y, z in body], faces, housing)
+        fitted_surface("nsx_popup_lens_surround_" + label, side, window, (.542, .711),
+                       [(1.0, .011), (.93, .018)], surround)
+        for index, (width, height) in enumerate(((.470, .716), (.609, .704)), 1):
+            outline = [(width + .054 * math.cos(angle), height + .055 * math.sin(angle))
+                       for angle in (math.tau * i / 24 for i in range(24))]
+            prefix = f"nsx_popup_{label}_{index}"
+            fitted_surface(prefix + "_reflector", side, outline, (width, height),
+                           [(1.0, .022), (.88, .030), (.70, .027)], reflector, cap=False)
+            fitted_surface(prefix + "_optic", side, outline, (width, height),
+                           [(.72, .027), (.56, .035), (.25, .038)], glass)
+
 def prepare(name):
     length, axles, track, radius, width, stock_rim = PROFILES[name]
     bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -153,6 +231,8 @@ def prepare(name):
     deleted = [face for face in bm.faces if original_wheel(face)]
     assert 500 < len(deleted) < 5100, f"{name}: removed {len(deleted)} wheel polygons"
     bmesh.ops.delete(bm, geom=deleted, context="FACES")
+    if name == "nsx":
+        add_painted_nsx_lids(bm, uv, source_normals)
     bm.to_mesh(data)
     bm.free()
     data.use_auto_smooth = True
@@ -172,6 +252,8 @@ def prepare(name):
             wheel(end + corner, axle, side, tire, factory, alternate, brake,
                   track=track, radius=radius, half_width=width)
             wheelhouse(end + corner, axle, side, radius, outside, liner)
+    if name == "nsx":
+        fit_nsx_popups()
     bpy.ops.export_scene.gltf(filepath=str(MODELS / f"{name}-rig.glb"), export_format="GLB",
                               export_apply=True, export_yup=True, export_animations=False)
     print(f"{name}: removed {len(deleted)} baked wheel polygons")

@@ -466,8 +466,6 @@ html, body, #root {
   padding: 8px 18px;
   border-radius: 20px;
   font-size: 13px;
-  opacity: 0;
-  transition: opacity 0.3s;
   text-align: center;
 }
 
@@ -495,35 +493,6 @@ html, body, #root {
   font-weight: 900;
   cursor: pointer;
   pointer-events: auto;
-}
-
-/* bonus popups */
-.bonus-popups {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-  pointer-events: none;
-}
-
-.bonus-pop {
-  position: absolute;
-  top: 30%;
-  color: #ffd24a;
-  font-size: 15px;
-  font-weight: 900;
-  font-style: italic;
-  text-shadow: 0 0 10px rgba(255, 210, 74, 0.7), 0 2px 4px #000;
-  animation: pop-rise 1.4s ease-out forwards;
-  white-space: nowrap;
-}
-
-.bonus-pop b { color: #22ffcc; margin-left: 6px; }
-
-@keyframes pop-rise {
-  0% { opacity: 0; transform: translateY(14px) scale(0.8); }
-  15% { opacity: 1; transform: translateY(0) scale(1.05); }
-  70% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(-46px) scale(1); }
 }
 
 /* Save errors stay visible through screen changes. */

@@ -93,4 +93,7 @@ STREET_PACK = {
 for model, wraps in STREET_PACK.items():
     resolution = ae86_size if model == "ae86" else skyline_size
     check_textures(model, [(wrap, resolution, True) for wrap in wraps])
-print("Vehicle asset contracts OK: R34, LADA 2107, AE86, Supra, Silvia, RX-7, NSX, Evo")
+subaru = gltf("subaru-rig.glb")
+check_body(subaru, "subaru_bodypaint")
+check_wheels(subaru, ("factory", "mesh"))
+print("Vehicle asset contracts OK: R34, LADA 2107, AE86, Supra, Silvia, RX-7, NSX, Evo, Subaru")

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { FACTORY_LOOK, VEHICLE_CATALOG, type VehicleLook } from "./vehicle-customization";
 import type { CarSpec } from "./types";
+import { prepareRimAppearance } from "./vehicle-rims";
 
 const applyLook = new WeakMap<THREE.Object3D, (look: Readonly<VehicleLook>, rewardColor?: number) => void>();
 const textures = new Map<string, { texture: THREE.Texture; ready: boolean }>();
@@ -34,6 +35,7 @@ export function prepareVehicleAppearance(root: THREE.Object3D, spec: CarSpec): b
   const atlas = catalog.paintMask;
   const material = paintMaterial(root, catalog.material);
   if (!material) return false;
+  const setRims = prepareRimAppearance(root);
 
   if (atlas && material.map) {
     const mask = { value: null as THREE.Texture | null };
@@ -77,10 +79,8 @@ export function prepareVehicleAppearance(root: THREE.Object3D, spec: CarSpec): b
       material!.needsUpdate = true;
     }
 
-    const rims: THREE.Object3D[] = [];
-    root.traverse((object) => { if (/^rim_.+_(FL|FR|RL|RR)$/.test(object.name)) rims.push(object); });
     applyLook.set(root, (look, rewardColor) => {
-      for (const rim of rims) rim.visible = rim.name.startsWith("rim_" + look.rims + "_");
+      setRims(look.rims);
       const paint = catalog.paints.find((option) => option.id === look.paint);
       const reward = rewardColor === undefined ? undefined : catalog.rewardWraps?.[rewardColor];
       const wrap = catalog.wraps.find((option) => option.id === look.wrap) ?? reward;
@@ -105,6 +105,7 @@ export function prepareVehicleAppearance(root: THREE.Object3D, spec: CarSpec): b
   } else {
     const factoryMap = material.map;
     applyLook.set(root, (look) => {
+      setRims(look.rims);
       const paint = catalog.paints.find((option) => option.id === look.paint);
       const wrap = catalog.wraps.find((option) => option.id === look.wrap);
       const previous = material.map;

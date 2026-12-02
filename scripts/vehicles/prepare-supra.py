@@ -1,4 +1,4 @@
-"""Rebuild the four Supra wheel assemblies while retaining the factory chassis UV0.
+"""Rebuild the Supra wheel assemblies and A80 fascia with the factory chassis UV0.
 
 Run from the repo with Blender 4.x:
     blender -b -t 3 --factory-startup --python-exit-code 1 --python scripts/vehicles/prepare-supra.py
@@ -11,7 +11,8 @@ import struct
 
 import bmesh
 import bpy
-from mathutils import Matrix
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -166,6 +167,283 @@ def wheel_well(name, center, side, radius, tire):
     liner.location = center.copy()
 
 
+
+def rounded_contour(points, steps=4):
+    """Sample a closed profile while keeping the authored corner positions."""
+    contour = []
+    for index, (x, y) in enumerate(points):
+        first = points[index - 1]
+        next_point = points[(index + 1) % len(points)]
+        last = points[(index + 2) % len(points)]
+        for step in range(steps):
+            t = step / steps
+            u = t * t
+            v = u * t
+            contour.append(tuple(
+                (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * u
+                 + (-a + 3 * b - 3 * c + d) * v) / 2
+                for a, b, c, d in zip(first, (x, y), next_point, last)
+            ))
+    return contour
+
+
+def nose_hit(tree, x, height):
+    point, *_ = tree.ray_cast(Vector((x, 4, height)), Vector((0, -1, 0)))
+    return point.y if point is not None else 0
+
+
+def lamp_surface(chassis):
+    tree = BVHTree.FromPolygons(
+        [vertex.co for vertex in chassis.data.vertices],
+        [tuple(face.vertices) for face in chassis.data.polygons],
+    )
+
+    def depth(x, height):
+        # Fit to both sides of the baked nose, averaging over nearby samples
+        # so the replacement optics don't follow small scan ripples.
+        return sum(
+            max(nose_hit(tree, x + dx, height + dy), nose_hit(tree, -x - dx, height + dy))
+            for dx, dy in ((0, 0), (.011, 0), (-.011, 0), (0, .011), (0, -.011))
+        ) / 5
+
+    return depth
+
+
+def shaped_lens(name, side, outline, center, rings, depth, finish, cap=True):
+    """Build a curved lens face or bezel in the front plane of the nose."""
+    width, height = center
+    vertices = []
+    for scale, offset in rings:
+        for x, y in outline:
+            x = width + (x - width) * scale
+            y = height + (y - height) * scale
+            vertices.append((side * x, depth(x, y) + offset, y))
+    stride = len(outline)
+    faces = [(base + i, base + (i + 1) % stride,
+              base + stride + (i + 1) % stride, base + stride + i)
+             for base in range(0, len(vertices) - stride, stride) for i in range(stride)]
+    if cap:
+        center_index = len(vertices)
+        vertices.append((side * width, depth(width, height) + rings[-1][1], height))
+        faces.extend((center_index - stride + i, center_index - stride + (i + 1) % stride,
+                      center_index) for i in range(stride))
+    if side < 0:
+        faces = [face[::-1] for face in faces]
+    part(name, None, vertices, faces, finish, smooth=True)
+
+
+
+FASCIA_HEIGHTS = np.array((.233, .254, .290, .345, .420, .482, .535, .576, .602, .625, .648))
+FASCIA_DEPTHS = np.array((2.231, 2.235, 2.224, 2.217, 2.219, 2.221, 2.219, 2.204, 2.181, 2.151, 2.112))
+FASCIA_SLOPES = np.gradient(FASCIA_DEPTHS, FASCIA_HEIGHTS)
+
+
+def smoothstep(start, end, values):
+    band = np.clip((values - start) / (end - start), 0, 1)
+    return band ** 2 * (3 - 2 * band)
+
+
+def bumper_depth(x, y):
+    """The curved A80 bumper face and its molded borders over the three intakes."""
+    width = np.abs(x)
+    row = np.clip(np.searchsorted(FASCIA_HEIGHTS, y) - 1, 0, len(FASCIA_HEIGHTS) - 2)
+    span = FASCIA_HEIGHTS[row + 1] - FASCIA_HEIGHTS[row]
+    t = np.clip((y - FASCIA_HEIGHTS[row]) / span, 0, 1)
+    body = ((1 + 2 * t) * (1 - t) ** 2 * FASCIA_DEPTHS[row]
+            + t * (1 - t) ** 2 * span * FASCIA_SLOPES[row]
+            + t ** 2 * (3 - 2 * t) * FASCIA_DEPTHS[row + 1]
+            + t ** 2 * (t - 1) * span * FASCIA_SLOPES[row + 1])
+    body -= .235 * width ** 2 + .133 * (width / .94) ** 8
+    center = ((x / .536) ** 4 + ((y - .389) / .082) ** 4) ** .25
+    side = (((width - .701) / .111) ** 4 + ((y - .398) / .081) ** 4) ** .25
+    depression = 1 - smoothstep(.83, 1.089, np.minimum(center, side))
+    return body - .052 * depression
+
+
+
+def fair_hood(positions, normals):
+    """Soften local scan dents along the A80 hood without moving its seams."""
+    x, y, z = positions.T
+    envelope = (smoothstep(-2.04, -1.88, z) * (1 - smoothstep(-1.25, -1.06, z))
+                * (1 - smoothstep(.49, .72, np.abs(x))) * smoothstep(.75, .83, y))
+    candidates = positions[(y > .74) & (z < -1.02) & (z > -2.12) & (np.abs(x) < .75)].copy()
+    for index in np.flatnonzero(envelope > .001):
+        offset = candidates - positions[index]
+        radius = np.hypot(offset[:, 0] / .180, offset[:, 2] / .235)
+        nearby = (radius < 1) & (np.abs(offset[:, 1]) < .087)
+        if nearby.sum() < 12:
+            continue
+        across, height, length = offset[nearby].T
+        weight = (1 - radius[nearby] ** 2) ** 2
+        surface = np.column_stack((np.ones(len(across)), across, length, across ** 2,
+                                   across * length, length ** 2))
+        fit, _, rank, _ = np.linalg.lstsq(surface * weight[:, None], height * weight, rcond=None)
+        if rank != 6:
+            continue
+        positions[index, 1] += .72 * envelope[index] * np.clip(fit[0], -.028, .028)
+        normal = np.array((-fit[1], 1, -fit[2]))
+        normal /= np.linalg.norm(normal)
+        blended = normals[index] + .54 * envelope[index] * (normal - normals[index])
+        normals[index] = blended / np.linalg.norm(blended)
+
+def fair_front_bumper(positions):
+    # The new UV-mapped front shell closes over the old intake, number
+    # plate and molding. Recess the baked faces only under that shell.
+    x, y, z = positions.T
+    envelope = smoothstep(.246, .277, y) * (1 - smoothstep(.613, .639, y))
+    width = np.abs(x)
+    envelope *= 1 - smoothstep(.812, .944, width)
+    front = smoothstep(1.70, 1.91, -z)
+    positions[:, 2] += np.maximum(0, -z - bumper_depth(x, y) + .019) * envelope * front
+    molding = smoothstep(.548, .575, y) * (1 - smoothstep(.609, .639, y))
+    molding *= smoothstep(.756, .865, width) * smoothstep(1.59, 1.81, -z)
+    positions[:, 0] *= 1 - .033 * molding
+    positions[:, 1] -= .72 * (y - .593) * molding
+    positions[:, 2] += .064 * molding
+
+
+def front_bumper_skin(positions, faces):
+    # These UVs are on a stock paint island which stays unprinted on the
+    # approved wraps. The new bumper is part of their existing chassis material.
+    divisions = 60
+    rows = 48
+    surface = BVHTree.FromPolygons([(x, -z, y) for x, y, z in positions], faces.tolist(),
+                                   all_triangles=True)
+    verts, coordinates = [], []
+    for row in range(rows + 1):
+        v = row / rows
+        for column in range(divisions + 1):
+            u = column / divisions
+            x = (2 * u - 1) * .947
+            top = .647 - .022 * (abs(x) / .947) ** 2
+            y = .234 + v * (top - .234)
+            boundary = (smoothstep(.234, .269, y) * (1 - smoothstep(top - .028, top, y))
+                        * (1 - smoothstep(.823, .947, abs(x))))
+            depth = bumper_depth(x, y)
+            if boundary < 1:
+                backing = min(depth, nose_hit(surface, x, y) - .009)
+                depth = backing + (depth - backing) * boundary
+            verts.append((x, y, -depth))
+            coordinates.append((.044 + .018 * u, .606 + .009 * v))
+    stride = divisions + 1
+    triangles = [(base + i, base + i + stride, base + i + 1)
+                 for base in range(0, rows * stride, stride) for i in range(divisions)]
+    triangles.extend((base + i + 1, base + i + stride, base + i + stride + 1)
+                     for base in range(0, rows * stride, stride) for i in range(divisions))
+    grid = np.array(verts).reshape(rows + 1, stride, 3)
+    across = np.gradient(grid, axis=1)
+    upward = np.gradient(grid, axis=0)
+    normals = np.cross(upward, across).reshape(-1, 3)
+    normals /= np.linalg.norm(normals, axis=1, keepdims=True)
+    return np.array(verts), normals, np.array(coordinates), np.array(triangles)
+
+
+def grill_grid(name, finish, center, size, offset, side=1, rounded=True):
+    """Lay the intake surface or ribs on the same curvature as the bumper."""
+    width, height = center
+    half_width, half_height = size
+    columns = 36 if half_width > .4 else 20
+    rows = 14 if rounded else 1
+    vertices = []
+    for row in range(rows + 1):
+        v = 2 * row / rows - 1
+        limit = (1 - (.995 * abs(v)) ** 4) ** .25 if rounded else 1
+        y = height + v * half_height
+        for column in range(columns + 1):
+            u = 2 * column / columns - 1
+            x = side * (width + u * limit * half_width)
+            vertices.append((x, bumper_depth(x, y) + offset, y))
+    stride = columns + 1
+    faces = [(base + i, base + i + stride, base + i + stride + 1, base + i + 1)
+             for base in range(0, rows * stride, stride) for i in range(columns)]
+    if side < 0:
+        faces = [face[::-1] for face in faces]
+    part(name, None, vertices, faces, finish, smooth=True)
+
+
+def fit_front_grilles():
+    recess = material("supra_recessed_intake", (.015, .020, .025), .08, .74)
+    ribs = material("supra_grille_slats", (.043, .048, .052), .27, .61)
+    grill_grid("supra_center_intake", recess, (0, .389), (.513, .073), .006)
+    for index, height in enumerate((.352, .384, .417)):
+        grill_grid(f"supra_grille_slat_{index}", ribs, (0, height), (.486, .003), .014, rounded=False)
+    for label, side in (("L", -1), ("R", 1)):
+        grill_grid("supra_side_intake_" + label, recess, (.701, .398), (.101, .071), .007, side)
+
+
+def ellipse(center, size, steps=32):
+    x, y = center
+    width, height = size
+    angles = (math.tau * index / steps for index in range(steps))
+    return [(x + width * math.cos(angle), y + height * math.sin(angle)) for angle in angles]
+
+def fit_front_lamps(chassis):
+    depth = lamp_surface(chassis)
+    gasket = material("supra_lamp_gasket", (.010, .013, .018), .08, .55)
+    dome = material("supra_smoked_lens", (.087, .108, .131), .18, .34)
+    chrome = material("supra_optical_reflector", (.41, .47, .54), .62, .23)
+    projector = material("supra_projector_glass", (.085, .130, .176), .22, .18)
+    amber = material("supra_amber_indicator", (.67, .175, .022), .13, .25)
+    outline = rounded_contour((
+        (.337, .650), (.354, .716), (.404, .772), (.497, .805), (.625, .824),
+        (.755, .824), (.823, .795), (.851, .745), (.862, .688), (.832, .648),
+        (.708, .633), (.546, .631), (.406, .632),
+    ))
+    indicator = rounded_contour((
+        (.633, .424), (.635, .443), (.653, .451), (.728, .451),
+        (.756, .443), (.760, .428), (.742, .417), (.656, .417),
+    ))
+
+    badge = ellipse((0, .714), (.073, .039))
+    shaped_lens("supra_nose_badge_base", 1, badge, (0, .714),
+                [(1, .014), (.93, .020)], depth, gasket)
+    for name, center, size in (
+        ("outer", (0, .714), (.070, .037)),
+        ("horizontal", (0, .725), (.055, .019)),
+        ("vertical", (0, .713), (.023, .034)),
+    ):
+        shaped_lens("supra_nose_badge_" + name, 1, ellipse(center, size), center,
+                    [(1, .024), (.96, .028), (.84, .026)], depth, chrome, cap=False)
+
+    for label, side in (("L", -1), ("R", 1)):
+        shaped_lens("supra_headlight_seal_" + label, side, outline, (.601, .727),
+                    [(1.025, .014), (.966, .022)], depth, gasket, cap=False)
+        shaped_lens("supra_headlight_housing_" + label, side, outline, (.601, .727),
+                    [(.982, .022), (.88, .032), (.32, .037)], depth, dome)
+        for index, (x, y, radius) in enumerate(((.474, .702, .064), (.622, .722, .057),
+                                                (.754, .719, .045)), 1):
+            aperture = ellipse((x, y), (radius, radius))
+            name = f"supra_front_optic_{label}_{index}"
+            shaped_lens(name + "_chrome", side, aperture, (x, y),
+                        [(1, .042), (.88, .053), (.74, .049)], depth, chrome, cap=False)
+            shaped_lens(name + "_glass", side, aperture, (x, y),
+                        [(.76, .049), (.59, .055), (.25, .059)], depth, projector)
+
+        def marker_depth(x, y):
+            return float(bumper_depth(x, y)) + .014
+
+        shaped_lens("supra_indicator_recess_" + label, side, indicator, (.698, .435),
+                    [(1.065, .004), (1.0, .010)], marker_depth, gasket)
+        shaped_lens("supra_front_indicator_" + label, side, indicator, (.698, .435),
+                    [(.90, .011), (.72, .018)], marker_depth, amber)
+
+
+def fit_lower_trim(chassis):
+    depth_at = lamp_surface(chassis)
+    finish = material("supra_lower_bumper_trim", (.018, .020, .025), .18, .52)
+    slices = 56
+    vertices = []
+    for height, forward in ((.233, .0), (.224, .007), (.215, .003), (.212, -.013)):
+        for i in range(slices + 1):
+            x = .933 * (2 * i / slices - 1)
+            tuck = .018 * smoothstep(.82, .933, abs(x))
+            depth = max(depth_at(x, .242), bumper_depth(x, .244))
+            vertices.append((x, min(2.250, depth + forward) - tuck, height + tuck * .31))
+    stride = slices + 1
+    faces = [(base + i, base + i + 1, base + i + stride + 1, base + i + stride)
+             for base in range(0, 3 * stride, stride) for i in range(slices)]
+    part("supra_lower_bumper_trim", None, vertices, faces, finish, smooth=True)
+
 def fair_wheel_openings(positions):
     # Adjust the baked fender lips around the swept tire envelope in glTF axes.
     # A retained slope across the opening leaves nested edge loops distinct.
@@ -261,11 +539,10 @@ def glb_chunks(path):
 
 
 def preserve_chassis_normals(retained):
-    """Keep the original glTF corner normals and UV0 at the freshly cut arches.
+    """Pack the original UV0, repaired nose and untouched body into the rig.
 
-    Blender encodes normals in the surrounding face basis, so a topology
-    change can shift even custom corner normals. Keep the source primitive's
-    surviving corners and merge those into the exported wheel rig.
+    Blender encodes normals in the surrounding face basis. Reading the
+    original primitive directly keeps distant corners and UV seams exact.
     """
     source, binary = glb_chunks(SOURCE)
     original = source["meshes"][0]["primitives"][0]
@@ -285,17 +562,22 @@ def preserve_chassis_normals(retained):
     positions *= BODY_LENGTH / np.ptp(positions[:, 2])
     positions[:, 1] -= positions[:, 1].min()
     fair_wheel_openings(positions)
+    fair_front_bumper(positions)
     normals = source_values(attributes["NORMAL"], "<f4", 3)[:, [2, 1, 0]] * [-1, 1, 1]
+    fair_hood(positions, normals)
     uv = source_values(attributes["TEXCOORD_0"], "<f4", 2)
 
     rig, packed = glb_chunks(OUTPUT)
     chassis = next(node for node in rig["nodes"] if node["name"] == "chassis")
     target = rig["meshes"][chassis["mesh"]]["primitives"][0]
+    bumper_positions, bumper_normals, bumper_uv, bumper_faces = front_bumper_skin(
+        positions[used], indices.reshape(-1, 3))
     new_attributes = {
-        target["indices"]: (5123, indices.astype("<u2").reshape(-1, 1)),
-        target["attributes"]["POSITION"]: (5126, positions[used].astype("<f4")),
-        target["attributes"]["NORMAL"]: (5126, normals[used].astype("<f4")),
-        target["attributes"]["TEXCOORD_0"]: (5126, uv[used]),
+        target["indices"]: (5123, np.concatenate((indices.reshape(-1), (bumper_faces + len(used)).reshape(-1)))
+                            .astype("<u2").reshape(-1, 1)),
+        target["attributes"]["POSITION"]: (5126, np.concatenate((positions[used], bumper_positions)).astype("<f4")),
+        target["attributes"]["NORMAL"]: (5126, np.concatenate((normals[used], bumper_normals)).astype("<f4")),
+        target["attributes"]["TEXCOORD_0"]: (5126, np.concatenate((uv[used], bumper_uv)).astype("<f4")),
     }
     replacements = {}
     for accessor_index, (component_type, values) in new_attributes.items():
@@ -349,6 +631,9 @@ def prepare():
     for axle, (forward, track, radius) in AXLES.items():
         wheel(axle + "L", forward, -1, track, radius, materials)
         wheel(axle + "R", forward, 1, track, radius, materials)
+    fit_front_lamps(chassis)
+    fit_front_grilles()
+    fit_lower_trim(chassis)
     bpy.ops.export_scene.gltf(filepath=str(OUTPUT), export_format="GLB", export_apply=True,
                               export_yup=True, export_animations=False)
     preserve_chassis_normals(retained)

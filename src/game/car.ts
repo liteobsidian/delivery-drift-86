@@ -782,13 +782,20 @@ export function buildHeroMesh(
   // per-instance materials + body recolor
   const glassMats: THREE.MeshStandardMaterial[] = [];
   const paintSurfaces: PaintSurface[] = [];
+  // Keep the template immutable, while letting separate body panels on this
+  // car share exactly one paint material (including the removable wing).
+  const materialClones = new Map<THREE.Material, THREE.Material>();
   let bodyMesh: THREE.Mesh | null = null;
   inner.traverse((o) => {
     const mesh = o as THREE.Mesh;
     if (!mesh.material) return;
     const mats = (Array.isArray(mesh.material) ? mesh.material : [mesh.material]).map(
       (m) => {
-        const c = m.clone();
+        let c = materialClones.get(m);
+        if (!c) {
+          c = m.clone();
+          materialClones.set(m, c);
+        }
         const sm = c as THREE.MeshStandardMaterial;
         if (/body|paint/i.test(c.name) && sm.color) {
           sm.color.set(spec.color);

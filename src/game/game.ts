@@ -1,3 +1,5 @@
+import { vehicleStylePreview } from "./vehicle-style-preview";
+import { RaceNotices } from "./race-notices";
 import * as THREE from "three";
 import "../progression-locks.css";
 import tokyoPreview from "../assets/map-previews/tokyo.webp";
@@ -273,7 +275,7 @@ export class Game {
   private camForward = new THREE.Vector3();
   private camDesired = new THREE.Vector3();
   private camLook = new THREE.Vector3();
-  private toastTimer = 0;
+  private readonly notices = new RaceNotices();
   private hudTimer = 0;
   private countdownLeft = 0;
   private countdownFrameTime?: number;
@@ -311,7 +313,6 @@ export class Game {
   private markedDeliveryGuide?: ReturnType<typeof guideAlongMarkedRoute>;
   private routeGuide: { world: World; x: number; z: number; aim: (point: CityPoint) => CityPoint } | null = null;
   private arrowAngle: number | null = null;
-  private popups!: HTMLElement;
   private tutorialEl!: HTMLDialogElement;
   private saveNotice: HTMLElement;
 
@@ -1213,13 +1214,13 @@ export class Game {
 
   private garagePart: keyof UpgradeLevels | "body" | "appearance" | "blueprints" = "engine";
   private inspectedBlueprint?: Ae86PartId;
-  private liveryPickerStart: number | null = null;
+  private stylePicker?: { field: keyof VehicleLook; start: number };
   private blueprintVideoProvider?: BlueprintVideoProvider;
   private blueprintVideoPending: BlueprintPartId | null = null;
   private blueprintVideoFeedback?: { id: BlueprintPartId; text: string };
 
   private renderGarage(): void {
-    this.liveryPickerStart = null;
+    this.stylePicker = undefined;
     const model = this.currentCarSpec().glb;
     const customizable = !!VEHICLE_CATALOG[model];
     if ((!customizable && this.garagePart === "appearance") || (model !== "ae86" && this.garagePart === "blueprints")) {
@@ -1255,7 +1256,7 @@ export class Game {
 
   private renderGaragePart(): void {
     const key = this.garagePart;
-    if (key !== "appearance") this.liveryPickerStart = null;
+    if (key !== "appearance") this.stylePicker = undefined;
     for (const tab of this.screenEl.querySelectorAll<HTMLButtonElement>(".pit-rack button")) {
       const selected = tab.dataset.a === `part:${key}`;
       tab.setAttribute("aria-pressed", String(selected));
@@ -1331,8 +1332,12 @@ export class Game {
     detail.innerHTML = `<div class="pit-readout blueprint-readout">
       <h3>${part.name}</h3>
       <div class="blueprint-choices" role="group" aria-label="Диски AE86">
-        ${AE86_PARTS.map(choice => `<button type="button" data-a="blueprint:${choice.id}" aria-pressed="${choice.id === id}">
-          ${choice.id === "mesh" ? "Сетка" : choice.id === "forged" ? "Ралли" : choice.name}</button>`).join("")}
+        ${AE86_PARTS.map(choice => {
+          const preview = vehicleStylePreview("ae86", "rims", choice.id);
+          const title = choice.id === "mesh" ? "Сетка" : choice.id === "forged" ? "Ралли" : choice.name;
+          return `<button type="button" data-a="blueprint:${choice.id}" aria-pressed="${choice.id === id}">
+            ${preview ? `<img alt="" src="${preview}" decoding="async">` : ""}<span>${title}</span></button>`;
+        }).join("")}
       </div>
       <div class="blueprint-progress">
         ${weeklyId ? `<progress value="${count}" max="${BLUEPRINT_ROUTES_REQUIRED}" aria-label="Фрагменты чертежа"></progress>` : ""}
@@ -1425,17 +1430,31 @@ export class Game {
     detail.dataset.part = "appearance";
     const progress = this.profile.rewardPuzzle;
     const unlocked = model === "ae86" ? GARAGE_PAINTS.filter((paint) => paint.fragments <= progress.fragments) : [];
-    const controls: { field: keyof VehicleLook; label: string; entries: readonly { id: string; name: string }[] }[] = [
-      { field: "paint", label: "Краска", entries: [{ id: "factory", name: "Заводская" }, ...catalog.paints] },
-    ];
-    const wraps = [{ id: "none", name: "Без ливреи", color: catalog.paints.find(paint => paint.id === look.paint)?.color ?? car.color },
-      ...catalog.wraps, ...unlocked.map(({ id, name, color }) => ({ id: `reward-${id}`, name, color }))];
-    const selectedWrap = look.wrap === "none" && unlocked.some(({ id }) => id === progress.paint)
-      ? `reward-${progress.paint}` : look.wrap;
-    const currentWrap = wraps.find(wrap => wrap.id === selectedWrap) ?? wraps[0];
-    const pageSize = this.viewportHeight <= 300 && wraps.length > 4 ? 2 : wraps.length > 6 ? 4 : 6;
-    const maximumPage = Math.ceil(wraps.length / pageSize) - 1;
+    const options = {
+      paint: [{ id: "factory", name: "Заводская", color: car.color }, ...catalog.paints],
+      wrap: [{ id: "none", name: "Без ливреи", color: car.color }, ...catalog.wraps,
+        ...unlocked.map(({ id, name, color }) => ({ id: `reward-${id}`, name, color }))],
+      rims: [{ id: "factory", name: catalog.factoryRimName ?? "Заводские" }, ...(model === "ae86"
+        ? catalog.rims.filter(({ id }) => isBlueprintPartId(id) ? isBlueprintUnlocked(this.profile.blueprints, id)
+          : id === BRIDGE_RIM.id ? this.profile.neva.bridgeRim : true)
+        : catalog.rims)],
+    };
+    const selected = {
+      ...look,
+      wrap: look.wrap === "none" && unlocked.some(({ id }) => id === progress.paint)
+        ? `reward-${progress.paint}` : look.wrap,
+    };
+    const groups = {
+      paint: { title: "Краска", action: "paint" },
+      wrap: { title: "Ливреи", action: "livery" },
+      rims: { title: "Диски", action: "rims" },
+    };
     const swatch = (color: number) => `#${color.toString(16).padStart(6, "0")}`;
+    const art = (field: keyof VehicleLook, item: { id: string; color?: number }) => {
+      const url = field === "paint" ? undefined : vehicleStylePreview(model, field, item.id);
+      if (url) return `<img alt="" src="${url}" decoding="async" draggable="false">`;
+      return `<i aria-hidden="true" style="--style-ink:${swatch(item.color ?? 0x9295a5)}"></i>`;
+    };
     const setLook = (field: keyof VehicleLook, value: string) => {
       if (this.saveStatus === "conflict") return;
       const next = { ...(this.profile.vehicleLooks[model] ?? FACTORY_LOOK), [field]: value };
@@ -1452,65 +1471,70 @@ export class Game {
       this.refreshShowroom();
       this.persistProfile();
     };
-    const renderLiveryPage = (page: number | null, focusAction: string) => {
-      this.liveryPickerStart = page === null ? null : page * pageSize;
-      this.renderVehicleStyle();
-      const focus = [...detail.querySelectorAll<HTMLButtonElement>("button:enabled")].find(button => button.dataset.a === focusAction);
-      (focus ?? detail.querySelector<HTMLButtonElement>(".livery-choices button[aria-pressed=true], .livery-choices button"))?.focus({ preventScroll: true });
+    const focusStyle = (action: string) => {
+      [...detail.querySelectorAll<HTMLButtonElement>("button:enabled")]
+        .find(button => button.dataset.a === action)?.focus({ preventScroll: true });
     };
+    const renderPicker = (picker: typeof this.stylePicker, action: string) => {
+      this.stylePicker = picker;
+      this.renderVehicleStyle();
+      focusStyle(action);
+    };
+    const pageSize = (field: keyof VehicleLook) => field === "paint" ? 4 : this.viewportHeight <= 325 ? 2 : 4;
     detail.onkeydown = null;
-    if (this.liveryPickerStart !== null) {
-      const page = Math.min(maximumPage, Math.floor(this.liveryPickerStart / pageSize));
-      const visible = wraps.slice(page * pageSize, (page + 1) * pageSize);
-      detail.innerHTML = `<section class="livery-picker" aria-labelledby="livery-picker-heading">
-        <header><button type="button" data-a="livery-back" aria-label="Назад к стилю">‹</button><h3 id="livery-picker-heading">Ливреи</h3></header>
-        <div class="livery-choices" role="group" aria-label="Ливреи машины">
-          ${visible.map(wrap => `<button type="button" data-a="livery:${wrap.id}" aria-pressed="${wrap.id === selectedWrap}">
-            <i aria-hidden="true" style="--livery-ink:${swatch(wrap.color)}"></i><span>${wrap.name}</span>
+    if (this.stylePicker) {
+      const { field, start } = this.stylePicker;
+      const { title, action } = groups[field];
+      const size = pageSize(field);
+      const maximumPage = Math.ceil(options[field].length / size) - 1;
+      const page = Math.min(maximumPage, Math.floor(start / size));
+      const visible = options[field].slice(page * size, (page + 1) * size);
+      detail.innerHTML = `<section class="style-picker" data-style-field="${field}" data-pages="${maximumPage > 0}" aria-labelledby="style-picker-heading">
+        <header><button type="button" data-a="${action}-back" aria-label="Назад к стилю">‹</button>
+          <div class="style-picker-title"><h3 id="style-picker-heading">${title}</h3>
+            ${maximumPage ? `<small>${page + 1} / ${maximumPage + 1}</small>` : ""}</div>
+          ${maximumPage ? `<button type="button" data-a="${action}-prev" aria-label="Предыдущие варианты" ${!page ? "disabled" : ""}>‹</button>
+            <button type="button" data-a="${action}-next" aria-label="Следующие варианты" ${page === maximumPage ? "disabled" : ""}>›</button>` : ""}
+        </header>
+        <div class="style-options" role="group" aria-label="${title}">
+          ${visible.map(item => `<button type="button" data-a="${action}:${item.id}" aria-pressed="${item.id === selected[field]}" aria-label="${item.name}">
+            ${art(field, item)}<span>${item.name}</span>
           </button>`).join("")}
         </div>
-        ${maximumPage ? `<footer><button type="button" data-a="livery-prev" aria-label="Предыдущие ливреи" ${!page ? "disabled" : ""}>‹</button>
-          <span>${page + 1} / ${maximumPage + 1}</span><button type="button" data-a="livery-next" aria-label="Следующие ливреи" ${page === maximumPage ? "disabled" : ""}>›</button></footer>` : ""}
       </section>`;
-      const close = () => renderLiveryPage(null, "livery-open");
+      const close = () => renderPicker(undefined, `${action}-open`);
       detail.onkeydown = event => {
-        if (event.key === "Escape" && event.target instanceof Element && event.target.closest(".livery-picker")) {
+        if (event.key === "Escape" && event.target instanceof Element && event.target.closest(".style-picker")) {
           event.preventDefault();
           close();
         }
       };
       this.bindScreen({
-        "livery-back": close,
-        "livery-prev": () => renderLiveryPage(page - 1, "livery-prev"),
-        "livery-next": () => renderLiveryPage(page + 1, "livery-next"),
-        ...Object.fromEntries(visible.map(wrap => [`livery:${wrap.id}`, () => {
-          setLook("wrap", wrap.id);
-          renderLiveryPage(page, `livery:${wrap.id}`);
+        [`${action}-back`]: close,
+        [`${action}-prev`]: () => renderPicker({ field, start: (page - 1) * size }, page === 1 ? `${action}-next` : `${action}-prev`),
+        [`${action}-next`]: () => renderPicker({ field, start: (page + 1) * size }, page + 1 === maximumPage ? `${action}-prev` : `${action}-next`),
+        ...Object.fromEntries(visible.map(item => [`${action}:${item.id}`, () => {
+          setLook(field, item.id);
+          renderPicker({ field, start: page * size }, `${action}:${item.id}`);
         }])),
       }, detail);
       return;
     }
-    const rims = model === "ae86" ? AE86_PARTS.filter(part => isBlueprintPartId(part.id)
-      ? isBlueprintUnlocked(this.profile.blueprints, part.id) : this.profile.neva.bridgeRim) : catalog.rims;
-    if (rims.length) controls.push({ field: "rims", label: "Диски", entries: [{ id: "factory", name: catalog.factoryRimName ?? "Заводские" }, ...rims] });
-    const [paintControl, rimControl = ""] = controls.map(({field,label,entries}) => `<label><span>${label}</span><select data-look="${field}">
-      ${entries.map(({id,name}) => `<option value="${id}" ${look[field] === id ? "selected" : ""}>${name}</option>`).join("")}</select></label>`);
-    detail.innerHTML = `<div class="pit-readout"><h3>Стиль</h3></div><div class="vehicle-style-controls">
-      ${paintControl}<div class="style-livery-row"><span>Ливрея</span><button type="button" data-a="livery-open" aria-label="Ливрея · ${currentWrap.name}">
-        <i aria-hidden="true" style="--livery-ink:${swatch(currentWrap.color)}"></i><span>${currentWrap.name}</span><b aria-hidden="true">›</b></button></div>
-      ${rimControl}</div>`;
-    this.bindScreen({ "livery-open": () => renderLiveryPage(Math.floor(wraps.indexOf(currentWrap) / pageSize), `livery:${currentWrap.id}`) }, detail);
-    for (const { field, entries } of controls) {
-      const select = detail.querySelector<HTMLSelectElement>(`[data-look="${field}"]`)!;
-      select.onchange = () => {
-        if (this.saveStatus === "conflict" || !entries.some(({id}) => id === select.value)) return;
-        setLook(field, select.value);
-        if (field === "paint") {
-          this.renderVehicleStyle();
-          detail.querySelector<HTMLSelectElement>('[data-look="paint"]')?.focus({ preventScroll: true });
-        }
-      };
-    }
+    const fields: (keyof VehicleLook)[] = ["paint"];
+    if (options.wrap.length > 1) fields.push("wrap");
+    if (catalog.rims.length) fields.push("rims");
+    const rows = fields.map(field => {
+      const { title, action } = groups[field];
+      const item = options[field].find(entry => entry.id === selected[field]) ?? options[field][0];
+      return `<button type="button" data-a="${action}-open" aria-label="${title} · ${item.name}">
+        ${art(field, item)}<span><small>${title}</small>${item.name}</span><b aria-hidden="true">›</b></button>`;
+    });
+    detail.innerHTML = `<div class="vehicle-style-controls">${rows.join("")}</div>`;
+    this.bindScreen(Object.fromEntries(fields.map(field => {
+      const { action } = groups[field];
+      const index = Math.max(0, options[field].findIndex(item => item.id === selected[field]));
+      return [`${action}-open`, () => renderPicker({ field, start: index }, `${action}:${selected[field]}`)];
+    })), detail);
   }
 
   private get repairCost(): number {
@@ -2412,8 +2436,8 @@ export class Game {
     this.markedDeliveryGuide = deliveryRoute && guideAlongMarkedRoute(this.world.layout, [deliveryRoute.start, ...deliveryRoute.line]);
     this.routeGuide = null;
     this.arrowAngle = null;
-    this.toastTimer = 0;
-    this.toastEl.style.opacity = "0";
+    this.notices.reset();
+    this.updateToast();
     this.redFinedX.clear();
     if (this.radioRun) this.updateRadioMarkers(this.radioRun);
     else if (mode === "drift-trial") this.world.hideDestination();
@@ -2523,10 +2547,9 @@ export class Game {
     this.hudEl.appendChild(this.mmCanvas);
 
     this.toastEl = el("div", "toast");
+    this.toastEl.hidden = true;
+    this.toastEl.setAttribute("role", "status");
     heading.appendChild(this.toastEl);
-
-    this.popups = el("div", "bonus-popups");
-    this.hudEl.appendChild(this.popups);
 
     const pauseBtn = el("button", "hud-pause", "❚❚");
     pauseBtn.setAttribute("aria-label", "Пауза");
@@ -2626,14 +2649,10 @@ export class Game {
     </div>`;
   }
 
-  /** Floating "+₽" bonus popup. */
   private addBonus(amount: number, label: string): void {
     if (this.mode !== "delivery" || this.nevaRun) return;
     this.bonusMoney += amount;
-    const p = el("div", "bonus-pop", `${label} <b>+₽${amount}</b>`);
-    p.style.left = `${42 + Math.random() * 16}%`;
-    this.popups.appendChild(p);
-    window.setTimeout(() => p.remove(), 1400);
+    this.toast(`${label} · +₽${amount}`);
   }
 
   private buildMinimapBase(): void {
@@ -2762,11 +2781,17 @@ export class Game {
     g.restore();
   }
 
-  private toast(msg: string, bad = false): void {
-    this.toastEl.textContent = msg;
-    this.toastEl.classList.toggle("bad", bad);
-    this.toastEl.style.opacity = "1";
-    this.toastTimer = 2.4;
+  private toast(msg: string, bad = false, channel?: string): void {
+    const before = this.notices.current;
+    this.notices.show(msg, bad, channel);
+    if (this.notices.current !== before) this.updateToast();
+  }
+
+  private updateToast(): void {
+    const notice = this.notices.current;
+    this.toastEl.hidden = !notice;
+    this.toastEl.textContent = notice?.text ?? "";
+    this.toastEl.classList.toggle("bad", !!notice?.urgent);
   }
 
   // ================= main loop =================
@@ -2819,6 +2844,9 @@ export class Game {
       return;
     }
     this.elapsed += dt;
+    const notice = this.notices.current;
+    this.notices.update(dt);
+    if (this.notices.current !== notice) this.updateToast();
     if (this.driftNotice && (this.driftNotice.left -= dt) <= 0) this.driftNotice = null;
     this.world.update(dt);
     if (this.sinkLeft > 0) {
@@ -3088,17 +3116,12 @@ export class Game {
         this.careerDeliveryStop++;
         this.order.dest = nextStop;
         this.world.setDestination(nextStop.x, nextStop.z);
-        this.toast(`Далее · ${authoredRoute.labels[this.careerDeliveryStop]}`);
+        this.toast(`Далее · ${authoredRoute.labels[this.careerDeliveryStop]}`, false, "checkpoint");
       } else this.completeOrder(true, "Точка назначения достигнута");
     } else if (this.mode === "time-attack" && dDest < 8.5) {
       this.advanceTimeAttackCheckpoint();
     }
 
-    // toast fade
-    if (this.toastTimer > 0) {
-      this.toastTimer -= dt;
-      if (this.toastTimer <= 0) this.toastEl.style.opacity = "0";
-    }
     this.shake = Math.max(0, this.shake - dt * 2.2);
 
     this.tickHud(dt);
@@ -3283,7 +3306,7 @@ export class Game {
     const checkpointCount = course.checkpoints.length;
     this.toast(this.timeAttackCheckpointIndex === checkpointCount - 1
       ? `Финишная контрольная точка ${checkpointCount}/${checkpointCount} · возвращайся на старт`
-      : `Контрольная точка ${this.timeAttackCheckpointIndex + 1}/${checkpointCount}`);
+      : `Контрольная точка ${this.timeAttackCheckpointIndex + 1}/${checkpointCount}`, false, "checkpoint");
   }
 
   private startWreck(): void {
@@ -3323,6 +3346,7 @@ export class Game {
     this.effects.spawnSplash(x, z);
     this.audio.updateEngine(0, 0, 0);
     this.audio.splash();
+    this.notices.reset();
     this.toast("Машина тонет!", true);
     return true;
   }
@@ -3810,7 +3834,7 @@ export class Game {
   private resize = (): void => {
     const w = window.innerWidth;
     const h = window.innerHeight;
-    const liveryLayoutChanged = (this.viewportHeight <= 300) !== (h <= 300);
+    const styleLayoutChanged = (this.viewportHeight <= 325) !== (h <= 325);
     this.viewportWidth = w;
     this.viewportHeight = h;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -3819,12 +3843,12 @@ export class Game {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.frameShowroom();
-    if (liveryLayoutChanged && this.screen === "garage" && this.liveryPickerStart !== null) {
+    if (styleLayoutChanged && this.screen === "garage" && this.stylePicker) {
       const active = document.activeElement instanceof HTMLButtonElement ? document.activeElement.dataset.a : undefined;
       this.renderVehicleStyle();
       const detail = this.screenEl.querySelector(".pit-detail")!;
       const focus = [...detail.querySelectorAll<HTMLButtonElement>("button:enabled")].find(button => button.dataset.a === active);
-      (focus ?? detail.querySelector<HTMLButtonElement>(".livery-choices button"))?.focus({ preventScroll: true });
+      (focus ?? detail.querySelector<HTMLButtonElement>(".style-options button"))?.focus({ preventScroll: true });
     }
   };
 
