@@ -1,11 +1,13 @@
 ---
 name: drift-vehicle-art
-description: Prepare and visually verify Delivery Drift 86 vehicle GLBs, body paint masks, proper UV liveries, and replaceable wheels or exterior parts. Use for new wraps, paint, vehicle mesh repairs, and matching garage and race visuals.
+description: Model and verify Delivery Drift 86 vehicles from photos or measured references. Prepare vehicle GLBs, paint masks, UV liveries, interchangeable wheels and exterior parts for garage and race visuals.
 ---
 
 # Delivery Drift 86 vehicle art
 
 Read `docs/vehicle-assets.md` before changing a mesh or approving a livery. Identify the vehicle ID and the exact source GLB first. Keep original GLBs for regeneration and register only the approved outputs in the game.
+
+For a new body or a complaint about proportions, start with [photo-based body modeling](references/photo-body.md). Confirm the untextured silhouette and sections before building lights, trim or a game rig.
 
 ## Choose the supported path
 
