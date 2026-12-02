@@ -83,13 +83,17 @@ async function apply(root: THREE.Object3D, look: VehicleLook, reward?: number) {
   });
 }
 
-export async function* renderOptions(selected: string[]) {
+export async function* renderOptions(selected: string[], roster = false) {
   for (const car of CARS) {
     if (selected.length && !selected.includes(car.id)) continue;
     const catalog = VEHICLE_CATALOG[car.glb];
     if (!catalog) continue;
     const { root } = await loadHeroModel(car.glb);
     if (!prepareVehicleAppearance(root, car)) throw new Error(`Can't prepare ${car.id} appearance`);
+    if (roster) {
+      await apply(root, FACTORY_LOOK);
+      yield [`roster/${car.id}.webp`, draw(root, [240, 119], new THREE.Vector3(-0.74, 0.34, -0.62))];
+    }
     const wraps = [
       ...catalog.wraps.map(({ id }) => ({ id, wrap: id })),
       ...GARAGE_PAINTS.filter(({ color }) => catalog.rewardWraps?.[color]).map(({id,color}) => ({

@@ -21,6 +21,7 @@ const bodyShapes = {
 // Approximate proportions for the drape. No car model or trim is needed underneath it.
 const carShapes = new Map<string, CoverShape>([
   ["supra", { width: 1.82, length: 4.52, hood: .72, deck: .85, roof: 1.29, cabin: [.34, .55, .66, .95] }],
+  ["supra-a90", { width: 1.85, length: 4.382, hood: .74, deck: .84, roof: 1.29, cabin: [.42, .57, .68, .90] }],
   ["silvia", { width: 1.73, length: 4.45, hood: .71, deck: .79, roof: 1.29, cabin: [.29, .49, .66, .86] }],
   ["rx7", { width: 1.78, length: 4.30, hood: .62, deck: .75, roof: 1.24, cabin: [.34, .53, .63, .94] }],
   ["r34", { width: 1.84, length: 4.61, hood: .79, deck: .89, roof: 1.39, cabin: [.27, .47, .68, .82] }],

@@ -1195,6 +1195,11 @@ export class Game {
       : owned ? `<button class="btn primary" data-a="select:${car.id}">Выбрать</button>`
       : `<button class="btn ${shortfall <= 0 ? "primary" : ""}" data-a="buy:${car.id}" ${shortfall > 0 ? "disabled" : ""}>Купить · ₽${rubles.format(car.price)}</button>`;
     const note = !owned && shortfall > 0 ? `Не хватает ₽${rubles.format(shortfall)}` : "";
+    const credits: Record<string, [string, string]> = {
+      [NEVA_CAR.id]: ["https://sketchfab.com/3d-models/lada-2107-low-poly-5959908e4e304234b22f3436291cb588", "Кузов · Name’s_Been_Classified · CC BY 4.0"],
+      "supra-a90": ["https://sketchfab.com/3d-models/toyota-supra-mk5-a90-30528ef37af844919074498f979b9515", "Кузов · pryanex · CC BY 4.0 · доработан"],
+    };
+    const credit = credits[car.id];
     detail.innerHTML = `
       <div class="garage-inspection"><div class="garage-ingress"><span class="car-counter">${String(this.garageIndex + 1).padStart(2, "0")} / ${String(CARS.length).padStart(2, "0")}</span><p class="garage-status">${owned ? "В гараже" : "Доступна"}</p></div>
       <h3 id="garage-car-name">${car.name}</h3>
@@ -1204,7 +1209,7 @@ export class Game {
         <div class="garage-grip"><dt>Сцепление</dt><dd>${tuned.grip.toFixed(1).replace(".", ",")}</dd></div>
       </dl>
       ${note ? `<p class="garage-unlock">${note}</p>` : ""}
-      ${car.id === NEVA_CAR.id ? `<a class="garage-credit" href="https://sketchfab.com/3d-models/lada-2107-low-poly-5959908e4e304234b22f3436291cb588" target="_blank" rel="noopener">Кузов · Name’s_Been_Classified · CC BY 4.0</a>` : ""}</div>
+      ${credit ? `<a class="garage-credit" href="${credit[0]}" target="_blank" rel="noopener">${credit[1]}</a>` : ""}</div>
       <div class="garage-purchase" ${owned ? "" : 'data-test-drive="true"'}>${action}
         ${owned ? "" : '<button type="button" class="btn test-drive" data-a="test-drive">Пробный заезд</button>'}
       </div>`;

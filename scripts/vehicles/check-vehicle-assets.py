@@ -96,4 +96,7 @@ for model, wraps in STREET_PACK.items():
 subaru = gltf("subaru-rig.glb")
 check_body(subaru, "subaru_bodypaint")
 check_wheels(subaru, ("factory", "mesh"))
-print("Vehicle asset contracts OK: R34, LADA 2107, AE86, Supra, Silvia, RX-7, NSX, Evo, Subaru")
+supra_a90 = gltf("supra-a90-rig.glb")
+check_body(supra_a90, "supra_a90_bodypaint")
+check_wheels(supra_a90, ("factory", "mesh"))
+print("Vehicle asset contracts OK: R34, LADA 2107, AE86, Supra A80 and A90, Silvia, RX-7, NSX, Evo, Subaru")

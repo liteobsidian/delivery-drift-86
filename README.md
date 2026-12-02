@@ -49,6 +49,8 @@
 
 Кузов LADA 2107 Turbo основан на [LADA 2107 Low Poly](https://sketchfab.com/3d-models/lada-2107-low-poly-5959908e4e304234b22f3436291cb588) от Name’s_Been_Classified, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Для игры изменены материалы кузова, диски и обвес, а также упрощена геометрия и добавлены поворотные узлы колёс.
 
+Toyota GR Supra A90 основана на [Toyota Supra MK5 A90](https://sketchfab.com/3d-models/toyota-supra-mk5-a90-30528ef37af844919074498f979b9515) от pryanex (lbrtwlk), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Для игры оптимизирована сетка, настроены материалы, добавлены развёртка кузова и сменные колёса.
+
 ## Разработка
 
 ```bash

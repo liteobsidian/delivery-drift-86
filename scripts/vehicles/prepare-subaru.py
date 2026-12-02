@@ -39,16 +39,16 @@ CABIN_SECTIONS = (
     (-1.604, .695, .875, .617, .901),
     (-1.430, .741, .878, .581, .981),
     (-1.220, .767, .885, .565, 1.111),
-    (-.980, .781, .890, .562, 1.269),
-    (-.778, .785, .891, .580, 1.360),
-    (-.612, .786, .892, .590, 1.390),
-    (-.287, .788, .893, .596, 1.408),
-    ( .020, .792, .895, .600, 1.408),
-    ( .308, .794, .900, .606, 1.392),
-    ( .479, .797, .903, .617, 1.345),
-    ( .635, .790, .904, .641, 1.206),
-    ( .824, .763, .901, .669, 1.041),
-    ( .975, .731, .899, .705, .920),
+    (-.980, .781, .890, .545, 1.249),
+    (-.778, .785, .891, .553, 1.342),
+    (-.612, .786, .892, .566, 1.388),
+    (-.287, .788, .893, .574, 1.411),
+    ( .020, .792, .895, .582, 1.409),
+    ( .308, .794, .900, .594, 1.383),
+    ( .479, .797, .903, .608, 1.322),
+    ( .635, .790, .904, .635, 1.198),
+    ( .824, .763, .901, .666, 1.053),
+    ( .976, .731, .899, .697, .890),
 )
 
 
@@ -86,7 +86,7 @@ def solid(name, front, depth, finish, *, parent=None, bevel=0):
     if bevel:
         rounding = obj.modifiers.new("Machined edge", "BEVEL")
         rounding.width = bevel
-        rounding.segments = 2
+        rounding.segments = 1 if bevel < .007 else 2
     return obj
 
 
@@ -139,9 +139,9 @@ def body_half(y):
     return [
         (low_width - .017, y, arch),
         (low_width, y, arch + .019),
-        (width, y, arch + (shoulder - arch) * .45),
-        (width - .011, y, shoulder - .087),
-        (width - .037, y, shoulder - .021),
+        (width - .021, y, arch + (shoulder - arch) * .40),
+        (width, y, max(shoulder - .124, arch + (shoulder - arch) * .60)),
+        (width - .014, y, shoulder - .034),
         (width - .090, y, shoulder + .004),
         (width * .69, y, shoulder * .38 + bonnet * .62),
         (width * .34, y, shoulder * .13 + bonnet * .87),
@@ -149,22 +149,47 @@ def body_half(y):
     ]
 
 
-def fascia_depth(x, z):
-    """Wrap the body corners and roll the lower edge back under its overhang."""
-    return 2.190 - .061 * (abs(x) / .80) ** 4 - .030 * max(0, (.39 - z) / .19) ** 2
+def fascia_depth(x, z, front=True):
+    """Wrap the corners from the bumper center into the wheel arches."""
+    lateral = abs(x) / .80
+    corner_sweep = (.153 if front else .086) * lateral ** 3.8
+    lower_roll = .037 * max(0, (.43 - z) / .21) ** 2
+    return 2.190 - corner_sweep - lower_roll
 
 
 def rounded_ends(x, y, z):
-    blend = max(0, (abs(y) - 1.96) / .230) ** 2
-    return (x, y + math.copysign(blend * (2.190 - fascia_depth(x, z)), -y), z)
+    blend = max(0, (abs(y) - 1.86) / .330) ** 1.6
+    return (x, y + math.copysign(blend * (2.190 - fascia_depth(x, z, y > 0)), -y), z)
+
+
+def bumper_cap(name, edge, front, paint):
+    """Create the curved fascia with no long diagonals across the nose."""
+    direction = 1 if front else -1
+    cross = edge + [(x, 0, edge[0][2]) for x in (.46, .23, 0, -.23, -.46)]
+    center = .54
+    outline = [(x, z) for x, _, z in cross]
+    stride = len(outline)
+    points = []
+    for scale in (1, .75, .50, .25):
+        for x, z in outline:
+            px, pz = x * scale, center + (z - center) * scale
+            points.append((px, direction * fascia_depth(px, pz, front), pz))
+    points.append((0, direction * fascia_depth(0, center, front), center))
+    faces = [(a + i, a + (i + 1) % stride, a + stride + (i + 1) % stride, a + stride + i)
+             for a in range(0, 3 * stride, stride) for i in range(stride)]
+    faces.extend((3 * stride + i, 3 * stride + (i + 1) % stride, 4 * stride)
+                 for i in range(stride))
+    if not front:
+        faces = [face[::-1] for face in faces]
+    mesh(name, None, points, faces, paint, True)
 
 
 def body(finish, liner):
     stations = {point[0] for point in BODY_SECTIONS}
-    stations.update(i / 20 for i in range(-43, 44))
+    stations.update(i / 15 for i in range(-32, 33))
     for axle, (center, _) in AXLES.items():
         radius = WHEEL_ARCH[axle]
-        stations.update(center + radius * math.sin(math.pi * index / 48) for index in range(-23, 24))
+        stations.update(center + radius * math.sin(math.pi * index / 32) for index in range(-15, 16))
         stations.update((center - radius - .002, center - radius + .001,
                          center + radius - .001, center + radius + .002))
     rows = []
@@ -175,7 +200,7 @@ def body(finish, liner):
     surface("chassis", rows, finish, smooth=True)
 
     for label, end, direction in (("Rear", rows[0], -1), ("Front", rows[-1], 1)):
-        solid(f"{label} painted bumper", end, (0, -.019 * direction, 0), finish)
+        bumper_cap(f"{label} painted bumper", end, direction == 1, finish)
         across = [(-.695, .282), (-.659, .327), (0, .344), (.659, .327), (.695, .282)]
         z_band = .025 if direction == 1 else .043
         trim = [(x, z) for x, z in across] + [(x, z - z_band) for x, z in reversed(across)]
@@ -210,28 +235,31 @@ def cabin(materials):
     paint, seal, glass = (materials[key] for key in ("paint", "seal", "glass"))
     # The upper deck is a single uninterrupted surface across windshield, roof,
     # and rear light, with separate weather seals and inset glass installed above it.
-    rows = []
-    for y, *_ in CABIN_SECTIONS:
+    cross = (-1, -.86, -.65, -.37, 0, .37, .65, .86, 1)
+
+    def crown_point(y, ratio, lift=0):
         _, edge = cabin_edge(y)
-        x, _, z = edge
-        crown = .027 if -.85 < y < .53 else .017
-        rows.append([(x * factor, y, z + crown * (1 - factor ** 2))
-                     for factor in (-1, -.76, -.4, 0, .4, .76, 1)])
-    surface("Crown and front and rear window frames", rows, paint, smooth=True)
-    # Glazing patch uses the same measured cross sections as the roof cap.
+        crown = .024 + .018 * max(0, 1 - abs(y + .15) / 1.05)
+        # Windscreen and rear light bow around the sides of the greenhouse.
+        front_bow = .056 * max(0, 1 - abs(y - .76) / .46)
+        rear_bow = .035 * max(0, 1 - abs(y + 1.25) / .54)
+        return (edge.x * ratio, y + (front_bow - rear_bow) * (1 - ratio ** 2),
+                edge.z + crown * (1 - ratio ** 2) + lift)
+
+    surface("Crown and front and rear window frames",
+            [[crown_point(y, ratio) for ratio in cross] for y, *_ in CABIN_SECTIONS],
+            paint, smooth=True)
+
+    # Glass and seal share the curvature of the surrounding bodywork.
     for name, stations, lower, upper in (
-        ("Front windscreen", (.458, .479, .635, .824, .939), .935, .866),
-        ("Rear windscreen", (-1.523, -1.430, -1.220, -.980, -.798), .901, .907),
+        ("Front windscreen", (.447, .479, .635, .824, .944), .922, .950),
+        ("Rear windscreen", (-1.523, -1.430, -1.220, -.980, -.804), .900, .909),
     ):
-        for edge_factor, finish, lift in ((1.0, seal, .0045), (.967, glass, .007)):
+        for edge_factor, finish, lift in ((1.0, seal, .006), (.979, glass, .010)):
             rows = []
             for j, y in enumerate(stations):
-                _, edge = cabin_edge(y)
                 width = (lower + (upper - lower) * j / (len(stations) - 1)) * edge_factor
-                crown = .027 if -.85 < y < .53 else .017
-                rows.append([(edge.x * side * width, y,
-                              edge.z + crown * (1 - (side * width) ** 2) + lift)
-                             for side in (-1, -.76, -.4, 0, .4, .76, 1)])
+                rows.append([crown_point(y, factor * width, lift) for factor in cross])
             surface(name if finish == glass else name + " seal", rows, finish, smooth=True)
 
     def side_point(y, ratio, side, offset=0):
@@ -241,7 +269,7 @@ def cabin(materials):
 
     for side in (-1, 1):
         for name, samples in (("Rear", ((-1.397, .13, .177), (-1.155, .09, .61),
-                                       (-.970, .07, .83), (-.775, .07, .92),
+                                       (-.970, .07, .77), (-.775, .07, .88),
                                        (-.610, .07, .92), (-.205, .07, .93))),
                               ("Front", ((-.149, .07, .93), (.020, .07, .93),
                                          (.309, .08, .93), (.461, .09, .90),
@@ -251,7 +279,8 @@ def cabin(materials):
                         for y, low, high in samples]
                 if side > 0:
                     rows.reverse()
-                surface(f"{name} side {'window' if finish == glass else 'weatherstrip'} {side}", rows, finish)
+                surface(f"{name} side {'window' if finish == glass else 'weatherstrip'} {side}",
+                        rows, finish, smooth=True)
 
         rows = [[side_point(y, 0, side), side_point(y, 1, side)] for y, *_ in CABIN_SECTIONS]
         if side > 0:
@@ -266,7 +295,7 @@ def cabin(materials):
 def face_panel(name, outline, front, setback, finish, *, bevel=0):
     """Place shaped front and rear details against the rounded bumper face."""
     direction = 1 if front else -1
-    points = [(x, direction * (fascia_depth(x, z) - setback), z)
+    points = [(x, direction * (fascia_depth(x, z, front) - setback), z)
               for x, z in outline]
     return solid(name, points, (0, -.030 * direction, 0), finish, bevel=bevel)
 
@@ -287,7 +316,7 @@ def badge(name, xy, front, text, finish, width):
     obj = bpy.data.objects.new(name, curve)
     bpy.context.collection.objects.link(obj)
     x, z = xy
-    obj.location = (x, (1 if front else -1) * (fascia_depth(x, z) + .026), z)
+    obj.location = (x, (1 if front else -1) * (fascia_depth(x, z, front) + .026), z)
     obj.rotation_euler = (math.pi / 2, 0, math.pi if front else 0)
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
@@ -302,6 +331,28 @@ def fascia(materials):
     )
     def front(name, outline, setback, material):
         face_panel(name, outline, True, setback, material, bevel=.003)
+
+    def lamp_lens(name, outline, side):
+        """A continuous convex headlamp surface with the outer corner pulled back."""
+        cx, cz = .521, .715
+        rings = []
+        for scale, lift in ((1.0, .009), (.81, .018), (.46, .023), (.16, .025)):
+            ring = []
+            for x, z in outline:
+                px = cx + (x - cx) * scale
+                pz = cz + (z - cz) * scale
+                ring.append((side * px, fascia_depth(px, pz) + lift, pz))
+            rings.append(ring)
+        stride = len(outline)
+        vertices = [point for ring in rings for point in ring]
+        vertices.append((side * cx, fascia_depth(cx, cz) + .025, cz))
+        faces = [(a + i, a + (i + 1) % stride, a + stride + (i + 1) % stride, a + stride + i)
+                 for a in range(0, 3 * stride, stride) for i in range(stride)]
+        faces.extend((3 * stride + i, 3 * stride + (i + 1) % stride, 4 * stride)
+                     for i in range(stride))
+        if side < 0:
+            faces = [face[::-1] for face in faces]
+        return mesh(name, None, vertices, faces, light, True)
 
     front("Upper grille weatherstrip", [(-.304, .686), (-.280, .772), (-.232, .793), (.232, .793),
                                        (.280, .772), (.304, .686), (.278, .661), (-.278, .661)], -.009, black)
@@ -325,22 +376,24 @@ def fascia(materials):
         def mirrored(outline):
             return [(side * x, z) for x, z in outline]
 
-        # Draw inward toward the grille, then broaden into the two bulb pockets
-        # and a gently sloped outer amber section characteristic of the blobeye.
-        outline = [( .293, .693), (.306, .733), (.349, .771), (.441, .788),
-                   (.552, .799), (.650, .787), (.723, .765), (.757, .729),
-                   (.751, .693), (.717, .656), (.642, .640), (.527, .646),
-                   (.441, .625), (.374, .632), (.321, .653)]
-        front(f"Headlamp graphite surround {side}", mirrored(outline), -.010, black)
-        inner = [(.530 + (x - .530) * .951, .724 + (z - .724) * .915) for x, z in outline]
-        front(f"Headlamp smoke housing {side}", mirrored(inner), -.015, smoked)
-        for x, z, rx, rz in ((.397, .701, .068, .053), (.542, .711, .085, .064)):
-            front(f"Headlamp chrome reflector {side}", mirrored(ellipse(x, z, rx, rz)), -.020, chrome)
-            front(f"Headlamp inner lens {side}", mirrored(ellipse(x, z, rx * .81, rz * .80)), -.025, light)
-            front(f"Headlamp focal glass {side}", mirrored(ellipse(x + .013, z + .004, rx * .28, rz * .31)),
-                  -.029, white)
-        front(f"Amber turn reflector {side}", mirrored([(.659, .775), (.714, .756),
-              (.738, .728), (.724, .690), (.691, .669), (.650, .670), (.671, .714)]), -.022, amber)
+        # The inner edge drops around the projector. The long outer edge climbs
+        # into the front fender, following the rounded corner rather than a plane.
+        outline = [(.308, .688), (.318, .725), (.348, .751), (.405, .771),
+                   (.493, .795), (.599, .810), (.686, .810), (.736, .792),
+                   (.769, .769), (.772, .740), (.756, .698), (.731, .666),
+                   (.680, .648), (.609, .643), (.535, .643), (.476, .626),
+                   (.421, .620), (.376, .628), (.338, .648), (.313, .670)]
+        front(f"Headlamp recessed seal {side}", mirrored(outline), -.008, black)
+        inner = [(.521 + (x - .521) * .969, .715 + (z - .715) * .939) for x, z in outline]
+        lamp_lens(f"Continuous swept headlamp lens {side}", inner, side)
+        front(f"Inner projector shadow {side}", mirrored(ellipse(.416, .694, .067, .055)), -.028, smoked)
+        front(f"Inner projector reflector {side}", mirrored(ellipse(.418, .697, .054, .043)), -.030, chrome)
+        front(f"Inner projector glass {side}", mirrored(ellipse(.423, .702, .033, .031)), -.033, materials["projector"])
+        front(f"Outer reflector cup {side}", mirrored(ellipse(.565, .711, .082, .060)), -.029, chrome)
+        front(f"Outer reflector glass {side}", mirrored(ellipse(.564, .713, .055, .043)), -.032, light)
+        front(f"Amber turn reflector {side}", mirrored([(.694, .794), (.732, .781),
+              (.755, .760), (.754, .731), (.737, .694), (.705, .667),
+              (.680, .666), (.674, .699), (.680, .747)]), -.025, amber)
 
         front(f"Fog blank gasket {side}", mirrored([(.428, .500), (.722, .518), (.748, .481),
                (.724, .377), (.661, .330), (.503, .330), (.445, .360)]), -.013, black)
@@ -377,29 +430,35 @@ def fascia(materials):
 
 def body_details(materials):
     paint, seal, glass, chrome = (materials[key] for key in ("paint", "seal", "glass", "chrome"))
-    scoop = [(-.30, 1.510, .858), (-.284, 1.510, .982), (-.242, 1.508, 1.008),
-             (.242, 1.508, 1.008), (.284, 1.510, .982), (.30, 1.510, .858)]
-    base = [(-.263, .845, .896), (-.231, .831, .944), (-.198, .828, .950),
-            (.198, .828, .950), (.231, .831, .944), (.263, .845, .896)]
-    scoop_obj = surface("Signature high intercooler scoop", [base, scoop], paint)
+    def scoop_section(y, width, foot, crown):
+        quarter = [(width, y, foot), (width * .951, y, foot + (crown - foot) * .63),
+                   (width * .82, y, crown - .009), (width * .57, y, crown - .002)]
+        return [(-x, depth, z) for x, depth, z in quarter] + [(0, y, crown)] + list(reversed(quarter))
+
+    scoop_obj = surface("Signature high intercooler scoop", [
+        scoop_section(.876, .261, .907, .916),
+        scoop_section(1.015, .271, .895, .959),
+        scoop_section(1.180, .280, .882, .989),
+        scoop_section(1.371, .291, .869, 1.010),
+        scoop_section(1.522, .288, .856, 1.017),
+    ], paint, smooth=True)
     bevel = scoop_obj.modifiers.new("Rolled scoop edge", "BEVEL")
-    bevel.width, bevel.segments = .009, 2
-    solid("Recessed intercooler scoop opening", [(-.268, 1.514, .892), (-.250, 1.514, .976),
-          (-.216, 1.514, .986), (.216, 1.514, .986), (.250, 1.514, .976), (.268, 1.514, .892)],
-          (0, -.076, 0), seal, bevel=.006)
-    solid("Intercooler screen", [(-.235, 1.520, .918), (-.225, 1.520, .964), (.225, 1.520, .964),
-          (.235, 1.520, .918)], (0, -.012, 0), materials["grille"], bevel=.002)
+    bevel.width, bevel.segments = .005, 2
+    throat = scoop_section(1.525, .282, .876, 1.009)
+    solid("Recessed intercooler scoop opening", throat, (0, -.071, 0), seal, bevel=.006)
+    screen = scoop_section(1.529, .245, .897, .987)
+    solid("Intercooler screen", screen, (0, -.012, 0), materials["grille"], bevel=.002)
 
     wing = group("rear wing")
-    blade = [(-.734, -2.046, 1.270), (-.712, -1.736, 1.279), (-.450, -1.685, 1.295),
-             (0, -1.671, 1.302), (.450, -1.685, 1.295), (.712, -1.736, 1.279),
-             (.734, -2.046, 1.270), (.438, -2.086, 1.271), (0, -2.094, 1.278), (-.438, -2.086, 1.271)]
-    solid("Wing upper airfoil", blade, (0, 0, -.035), paint, parent=wing, bevel=.011)
+    blade = [(-.718, -2.023, 1.270), (-.706, -1.751, 1.279), (-.450, -1.742, 1.295),
+             (0, -1.732, 1.302), (.450, -1.742, 1.295), (.706, -1.751, 1.279),
+             (.718, -2.023, 1.270), (.438, -2.047, 1.271), (0, -2.063, 1.278), (-.438, -2.047, 1.271)]
+    solid("Wing upper airfoil", blade, (0, 0, -.028), paint, parent=wing, bevel=.011)
     pedestal_outline = [(-2.083, .894), (-2.135, .941), (-2.106, 1.025), (-2.049, 1.276),
                         (-1.735, 1.282), (-1.800, 1.198), (-1.821, .960), (-1.773, .911)]
     for side in (-1, 1):
-        pedestal = [(side * (.715 + (z - .895) * .029), y, z) for y, z in pedestal_outline]
-        solid(f"WRC wing endplate {side}", pedestal, (side * -.060, 0, 0), paint, parent=wing, bevel=.014)
+        pedestal = [(side * (.716 - (z - .895) * .049), y, z) for y, z in pedestal_outline]
+        solid(f"WRC wing endplate {side}", pedestal, (side * -.037, 0, 0), paint, parent=wing, bevel=.014)
     solid("Rear deck spoiler base", [(-.714, -2.090, .904), (-.702, -1.856, .909),
           (.702, -1.856, .909), (.714, -2.090, .904)], (0, 0, .037), paint, parent=wing, bevel=.012)
     solid("Wing center brake strip", [(-.18, -2.098, .927), (.18, -2.098, .927),
@@ -532,10 +591,11 @@ def prepare():
         "paint_deep": ("door recess", (.021, .034, .057), .29, .45),
         "panel_gap": ("panel gap", (.011, .018, .035), .08, .74),
         "seal": ("black TPU trim", (.014, .017, .021), .10, .72),
-        "glass": ("tinted glass", (.037, .060, .088), .28, .22),
+        "glass": ("tinted glass", (.018, .033, .049), .03, .41),
         "grille": ("black aluminum insert", (.035, .044, .052), .35, .63),
         "chrome": ("polished nickel", (.55, .58, .62), .73, .24),
-        "headlamp": ("headlamp reflector", (.41, .47, .54), .35, .29),
+        "headlamp": ("headlamp reflector", (.48, .55, .62), .28, .29),
+        "projector": ("projector glass", (.20, .281, .37), .24, .24),
         "smoked": ("smoked lamp bezel", (.105, .128, .155), .36, .44),
         "red": ("red acrylic", (.540, .019, .031), .20, .35),
         "red_deep": ("red rear reflector", (.26, .007, .019), .36, .36),

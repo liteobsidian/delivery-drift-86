@@ -26,6 +26,16 @@ blender -b -t 3 --factory-startup --python-exit-code 1 \
   --python scripts/vehicles/check-wheel-clearance.py -- src/assets/vehicles2/subaru-rig.glb --roll
 ```
 
+## Toyota GR Supra A90
+
+Для GR Supra A90 исходник [Toyota Supra MK5 A90](https://sketchfab.com/3d-models/toyota-supra-mk5-a90-30528ef37af844919074498f979b9515) от pryanex (lbrtwlk) доступен под [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Копия исходного GLB](https://github.com/rup2014/Garage-Log/blob/e2fdb716fb37ccf15b307f76d45b06a076112e43/models/supra-a90.glb) соответствует версии, которую читает скрипт. База 2,47 м и габариты взяты из [спецификации Toyota](https://pressroom.toyota.com/2020-supra-product-supra/). В игре используется упрощённая сетка с отдельной развёрткой окрашиваемых деталей и сменными колёсами.
+
+```bash
+blender -b -t 3 --factory-startup --python-exit-code 1 \
+  --python scripts/vehicles/prepare-supra-a90.py -- /путь/к/supra-a90.glb
+rtk node scripts/vehicles/render-options.mjs --roster subaru supra-a90
+```
+
 ## Контракт ассета
 
 - Экспорт glTF 2.0 GLB. В игровом пространстве (+Y) вверх, нос смотрит в (-Z), размеры в метрах, шины касаются (Y=0). Сохранить исходник для повторной сборки и проверить масштаб после экспорта.

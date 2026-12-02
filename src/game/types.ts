@@ -77,7 +77,7 @@ export interface Profile {
   neva: { bestScore: number; mastered: boolean; seenHelp: boolean; bridgeRim: boolean };
 }
 
-export type HeroModelKey = "ae86" | "supra" | "silvia" | "rx7" | "r34" | "nsx" | "evo" | "vaz2107turbo" | "subaru";
+export type HeroModelKey = "ae86" | "supra" | "silvia" | "rx7" | "r34" | "nsx" | "evo" | "vaz2107turbo" | "subaru" | "supra-a90";
 
 export interface CarSpec {
   id: string;

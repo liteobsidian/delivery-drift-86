@@ -15,6 +15,7 @@ import type { HeroModelKey } from "./types";
 // One GLB per car. Individual cars are requested by the game when needed.
 import ae86Url from "../assets/vehicles2/ae86-rig.glb?url";
 import supraUrl from "../assets/vehicles2/supra-rig.glb?url";
+import supraA90Url from "../assets/vehicles2/supra-a90-rig.glb?url";
 import silviaUrl from "../assets/vehicles2/silvia-rig.glb?url";
 import rx7Url from "../assets/vehicles2/rx7-rig.glb?url";
 import r34Url from "../assets/vehicles2/r34-rig.glb?url";
@@ -90,6 +91,7 @@ const B64_URLS: Record<string, { "data.json.gz": string; "pack-1.bin.gz": string
 const HERO_GLBS: Record<HeroModelKey, { url: string; noseRotY: number; len: number }> = {
   ae86: { url: ae86Url, noseRotY: 0, len: 4.2 },
   supra: { url: supraUrl, noseRotY: 0, len: 4.5 },
+  "supra-a90": { url: supraA90Url, noseRotY: 0, len: 4.382 },
   silvia: { url: silviaUrl, noseRotY: 0, len: 4.45 },
   rx7: { url: rx7Url, noseRotY: 0, len: 4.4 },
   r34: { url: r34Url, noseRotY: 0, len: 4.6 },

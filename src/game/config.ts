@@ -222,6 +222,24 @@ export const CARS: CarSpec[] = [
     glb: "subaru",
     spoiler: "wing",
   },
+  {
+    id: "supra-a90",
+    name: "Toyota GR Supra A90",
+    topSpeed: 57,
+    accel: 28,
+    grip: 9.0,
+    steerRate: 2.5,
+    brake: 34,
+    massFeel: 1.18,
+    cargoProtect: 0.1,
+    stability: 1.25,
+    price: 62000,
+    unlockDeliveries: 58,
+    color: 0xd82738,
+    accent: 0x14161c,
+    body: "coupe",
+    glb: "supra-a90",
+  },
 ];
 
 /** Courier ranks by lifetime deliveries. */

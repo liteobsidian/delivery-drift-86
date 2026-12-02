@@ -73,6 +73,13 @@ export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
     factoryRimName: "Графит",
     rims: [{ id: "mesh", name: "Титан · 12" }, ...AFTERMARKET_RIMS],
   },
+  "supra-a90": {
+    material: "supra_a90_bodypaint",
+    paints: ATLAS_PAINTS,
+    wraps: [],
+    factoryRimName: "Графит",
+    rims: [{ id: "mesh", name: "Титан" }, ...AFTERMARKET_RIMS],
+  },
   silvia: {
     material: "silvia_atlas",
     paints: ATLAS_PAINTS,
