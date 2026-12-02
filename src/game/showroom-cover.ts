@@ -27,7 +27,7 @@ const carShapes = new Map<string, CoverShape>([
   ["r34", { width: 1.84, length: 4.61, hood: .79, deck: .89, roof: 1.39, cabin: [.27, .47, .68, .82] }],
   ["nsx", { width: 1.84, length: 4.43, hood: .55, deck: .77, roof: 1.17, cabin: [.23, .42, .53, .89] }],
   ["evo", { width: 1.80, length: 4.52, hood: .85, deck: .90, roof: 1.46, cabin: [.22, .43, .69, .85] }],
-  ["subaru", { width: 1.795, length: 4.595, hood: .81, deck: .91, roof: 1.475, cabin: [.28, .44, .68, .84] }],
+  ["subaru", { width: 1.74, length: 4.415, hood: .82, deck: .85, roof: 1.43, cabin: [.27, .39, .66, .79] }],
   ["vaz2107turbo", { width: 1.64, length: 4.20, hood: .78, deck: .83, roof: 1.43, cabin: [.30, .44, .68, .82] }],
 ]);
 

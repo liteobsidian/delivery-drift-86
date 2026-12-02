@@ -21,7 +21,7 @@ import rx7Url from "../assets/vehicles2/rx7-rig.glb?url";
 import r34Url from "../assets/vehicles2/r34-rig.glb?url";
 import nsxUrl from "../assets/vehicles2/nsx-rig.glb?url";
 import evoUrl from "../assets/vehicles2/evo-rig.glb?url";
-import subaruUrl from "../assets/vehicles2/subaru-va-rig.glb?url";
+import subaruUrl from "../assets/vehicles2/subaru-rig.glb?url";
 import ladaUrl from "../assets/vehicles2/vaz2107-rig.glb?url";
 import tHatchUrl from "../assets/vehicles2/t_hatch.glb?url";
 import tSedanUrl from "../assets/vehicles2/t_sedan.glb?url";
@@ -98,7 +98,7 @@ const HERO_GLBS: Record<HeroModelKey, { url: string; noseRotY: number; len: numb
   nsx: { url: nsxUrl, noseRotY: 0, len: 4.4 },
   evo: { url: evoUrl, noseRotY: 0, len: 4.5 },
   vaz2107turbo: { url: ladaUrl, noseRotY: 0, len: 4.16 },
-  subaru: { url: subaruUrl, noseRotY: 0, len: 4.595 },
+  subaru: { url: subaruUrl, noseRotY: 0, len: 4.415 },
 };
 
 const TRAFFIC_GLBS: { url: string; noseRotY: number; len: number }[] = [

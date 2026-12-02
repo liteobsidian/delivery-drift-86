@@ -205,7 +205,7 @@ export const CARS: CarSpec[] = [
   },
   {
     id: "subaru",
-    name: "Subaru WRX STI VA",
+    name: "Subaru Impreza WRX STI GDB",
     topSpeed: 50,
     accel: 25.5,
     grip: 9.65,
@@ -216,7 +216,7 @@ export const CARS: CarSpec[] = [
     stability: 1.42,
     price: 48000,
     unlockDeliveries: 52,
-    color: 0x1856ad,
+    color: 0x145eab,
     accent: 0x111722,
     body: "sedan",
     glb: "subaru",

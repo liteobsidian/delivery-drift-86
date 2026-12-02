@@ -40,7 +40,7 @@ export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
     material: "subaru_bodypaint",
     paints: ATLAS_PAINTS,
     wraps: [],
-    factoryRimName: "Графит · 10",
+    factoryRimName: "Золото · 10",
     rims: [{ id: "mesh", name: "Серебро · 6" }, ...AFTERMARKET_RIMS],
   },
   ae86: {
