@@ -10,6 +10,7 @@ from pathlib import Path
 import bmesh
 import bpy
 from mathutils import Vector
+from mathutils.bvhtree import BVHTree
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wheel_geometry import lathe, material, mesh
@@ -20,35 +21,39 @@ TIRE_RADIUS = .316
 WHEEL_ARCH = {"F": .396, "R": .360}
 SILL_HEIGHT = .205
 
-# y, fender width, shoulder height, hood/deck height on the centerline
+# y, fender width, shoulder height, hood/deck height on the centerline.
+# Longitudinal heights follow the factory side profile, scaled to the axles.
 BODY_SECTIONS = (
-    (-2.190, .795, .810, .840), (-2.153, .839, .838, .866),
-    (-2.070, .857, .855, .878), (-1.940, .863, .866, .889),
-    (-1.730, .858, .874, .896), (-1.440, .870, .876, .905),
-    (-1.220, .874, .880, .909), (-.975, .865, .882, .909),
-    (-.710, .847, .883, .914), (-.420, .837, .883, .918),
-    ( .140, .834, .882, .926), ( .640, .840, .881, .934),
-    ( .898, .854, .874, .923), (1.190, .870, .870, .908),
-    (1.445, .867, .856, .890), (1.705, .852, .836, .864),
-    (1.920, .826, .803, .834), (2.095, .815, .769, .805),
-    (2.167, .787, .777, .832), (2.190, .773, .770, .823),
+    (-2.190, .797, .797, .868), (-2.153, .830, .830, .897),
+    (-2.070, .847, .859, .923), (-1.940, .857, .880, .943),
+    (-1.730, .861, .900, .955), (-1.440, .869, .913, .962),
+    (-1.220, .873, .923, .969), (-.975, .857, .927, .969),
+    (-.710, .834, .924, .953), (-.420, .827, .916, .947),
+    ( .140, .826, .909, .940), ( .640, .836, .892, .920),
+    ( .898, .854, .874, .903), (1.190, .868, .856, .883),
+    (1.445, .864, .831, .864), (1.705, .851, .789, .828),
+    (1.920, .832, .734, .779), (2.095, .816, .687, .736),
+    (2.167, .801, .664, .715), (2.190, .789, .651, .701),
 )
 
 # y, x at beltline, z at beltline, x at roof edge, z at roof edge
 CABIN_SECTIONS = (
-    (-1.604, .695, .875, .617, .901),
-    (-1.430, .741, .878, .581, .981),
-    (-1.220, .767, .885, .565, 1.111),
-    (-.980, .781, .890, .545, 1.249),
-    (-.778, .785, .891, .553, 1.342),
-    (-.612, .786, .892, .566, 1.388),
-    (-.287, .788, .893, .574, 1.411),
-    ( .020, .792, .895, .582, 1.409),
-    ( .308, .794, .900, .594, 1.383),
-    ( .479, .797, .903, .608, 1.322),
-    ( .635, .790, .904, .635, 1.198),
-    ( .824, .763, .901, .666, 1.053),
-    ( .976, .731, .899, .697, .890),
+    (-1.602, .691, .945, .611, .933),
+    (-1.438, .732, .942, .566, 1.011),
+    (-1.211, .765, .943, .540, 1.122),
+    (-.988, .779, .946, .531, 1.232),
+    (-.827, .783, .946, .535, 1.308),
+    (-.682, .788, .944, .544, 1.356),
+    (-.476, .790, .941, .557, 1.373),
+    (-.265, .791, .937, .567, 1.373),
+    (-.068, .793, .933, .577, 1.365),
+    ( .102, .794, .929, .586, 1.349),
+    ( .232, .793, .926, .603, 1.291),
+    ( .383, .787, .922, .625, 1.209),
+    ( .536, .777, .919, .649, 1.123),
+    ( .685, .763, .914, .679, 1.036),
+    ( .840, .742, .904, .701, .950),
+    ( .991, .718, .890, .708, .868),
 )
 
 
@@ -135,13 +140,19 @@ def body_half(y):
     arch = arch_height(y)
     # A separate drawn-in arch lip follows the wheel opening. The body side
     # tightens toward the rockers and keeps a defined shoulder across the doors.
-    low_width = width - (.042 if arch < .28 else .003)
+    side_depth = max(0, 1 - abs(y + .17) / 1.18)
+    rear_taper = .084 * max(0, (-y - 1.76) / .43) ** 1.6
+    low_width = width - (.058 if arch < .28 else .003) - rear_taper
+    span = shoulder - arch
     return [
         (low_width - .017, y, arch),
         (low_width, y, arch + .019),
-        (width - .021, y, arch + (shoulder - arch) * .40),
-        (width, y, max(shoulder - .124, arch + (shoulder - arch) * .60)),
-        (width - .014, y, shoulder - .034),
+        (width - .024 - .019 * side_depth, y, arch + span * .22),
+        (width - .014 - .016 * side_depth, y, arch + span * .37),
+        (width - .013 + .008 * side_depth, y, arch + span * .42),
+        (width, y, max(shoulder - .142, arch + span * .54)),
+        (width - .011, y, max(shoulder - .083, arch + span * .70)),
+        (width - .026, y, shoulder - .027),
         (width - .090, y, shoulder + .004),
         (width * .69, y, shoulder * .38 + bonnet * .62),
         (width * .34, y, shoulder * .13 + bonnet * .87),
@@ -152,13 +163,15 @@ def body_half(y):
 def fascia_depth(x, z, front=True):
     """Wrap the corners from the bumper center into the wheel arches."""
     lateral = abs(x) / .80
-    corner_sweep = (.153 if front else .086) * lateral ** 3.8
-    lower_roll = .037 * max(0, (.43 - z) / .21) ** 2
-    return 2.190 - corner_sweep - lower_roll
+    corner_sweep = (.218 if front else .118) * lateral ** 4
+    lower_roll = (.054 * max(0, (.43 - z) / .21) ** 2 if front
+                  else .132 * max(0, (.53 - z) / .31) ** 2)
+    upper_roll = .059 * max(0, (z - .615) / .18) if front else .033 * max(0, (z - .66) / .26)
+    return 2.190 - corner_sweep - lower_roll - upper_roll
 
 
 def rounded_ends(x, y, z):
-    blend = max(0, (abs(y) - 1.86) / .330) ** 1.6
+    blend = max(0, (abs(y) - 1.80) / .390) ** 1.55
     return (x, y + math.copysign(blend * (2.190 - fascia_depth(x, z, y > 0)), -y), z)
 
 
@@ -246,50 +259,82 @@ def cabin(materials):
         return (edge.x * ratio, y + (front_bow - rear_bow) * (1 - ratio ** 2),
                 edge.z + crown * (1 - ratio ** 2) + lift)
 
-    surface("Crown and front and rear window frames",
-            [[crown_point(y, ratio) for ratio in cross] for y, *_ in CABIN_SECTIONS],
-            paint, smooth=True)
+    def crown_band(name, stations, low, high, finish, lift=0):
+        surface(name, [[crown_point(y, left + (right - left) * t, lift)
+                        for t in (0, .13, .25, .38, .50, .62, .75, .87, 1)]
+                       for y, left, right in zip(stations, low, high)], finish, smooth=True)
 
-    # Glass and seal share the curvature of the surrounding bodywork.
-    for name, stations, lower, upper in (
-        ("Front windscreen", (.447, .479, .635, .824, .944), .922, .950),
-        ("Rear windscreen", (-1.523, -1.430, -1.220, -.980, -.804), .900, .909),
-    ):
-        for edge_factor, finish, lift in ((1.0, seal, .006), (.979, glass, .010)):
-            rows = []
-            for j, y in enumerate(stations):
-                width = (lower + (upper - lower) * j / (len(stations) - 1)) * edge_factor
-                rows.append([crown_point(y, factor * width, lift) for factor in cross])
-            surface(name if finish == glass else name + " seal", rows, finish, smooth=True)
+    def range_band(name, samples):
+        stations = [y for y, *_ in samples]
+        widths = [width for _, width in samples]
+        ones = [1] * len(samples)
+        crown_band(name + " A-pillar left", stations, [-1] * len(samples), [-w for w in widths], paint)
+        crown_band(name + " A-pillar right", stations, widths, ones, paint)
+        crown_band(name, stations, [-w for w in widths], widths, glass, .002)
+        for side in (-1, 1):
+            tube(name + f" edge trim {side}", [crown_point(y, w * side, .003) for y, w in samples], seal, .004)
+        for y, w in (samples[0], samples[-1]):
+            tube(name + " header weatherstrip", [crown_point(y, w * t, .003) for t in cross], seal, .004)
+
+    rear = ((-1.521, .923), (-1.438, .936), (-1.211, .920), (-.988, .889), (-.839, .855))
+    front = ((.150, .852), (.232, .882), (.383, .910), (.536, .939),
+             (.685, .952), (.840, .950), (.925, .928))
+    range_band("Rear glass", rear)
+    range_band("Front windscreen", front)
+    for name, low, high in (("Backlight sill", CABIN_SECTIONS[0][0], rear[0][0]),
+                            ("Sculpted roof panel", rear[-1][0], front[0][0]),
+                            ("Cowl", front[-1][0], CABIN_SECTIONS[-1][0])):
+        stations = [low, *(y for y, *_ in CABIN_SECTIONS if low < y < high), high]
+        crown_band(name, stations, [-1] * len(stations), [1] * len(stations), paint)
 
     def side_point(y, ratio, side, offset=0):
         bottom, top = cabin_edge(y)
         x, depth, z = bottom.lerp(top, ratio)
         return (side * (x + offset), depth, z)
 
+    front_window = ((-.236, .039, .950), (-.068, .034, .953), (.102, .034, .95),
+                    (.232, .035, .94), (.383, .043, .91), (.536, .058, .82),
+                    (.685, .068, .65), (.806, .083, .31), (.863, .084, .115))
+    rear_window = ((-1.154, .065, .092), (-1.086, .061, .343), (-.988, .056, .609),
+                   (-.827, .047, .809), (-.682, .044, .907), (-.476, .043, .941), (-.281, .040, .948))
     for side in (-1, 1):
-        for name, samples in (("Rear", ((-1.397, .13, .177), (-1.155, .09, .61),
-                                       (-.970, .07, .77), (-.775, .07, .88),
-                                       (-.610, .07, .92), (-.205, .07, .93))),
-                              ("Front", ((-.149, .07, .93), (.020, .07, .93),
-                                         (.309, .08, .93), (.461, .09, .90),
-                                         (.620, .10, .72), (.805, .11, .38), (.876, .12, .167)))):
-            for margin, offset, finish in ((0, .005, seal), (.023, .008, glass)):
-                rows = [[side_point(y, ratio, side, offset) for ratio in (low + margin, high - margin)]
-                        for y, low, high in samples]
-                if side > 0:
-                    rows.reverse()
-                surface(f"{name} side {'window' if finish == glass else 'weatherstrip'} {side}",
-                        rows, finish, smooth=True)
+        def side_band(name, bands, finish, inset=0):
+            rows = [[side_point(y, norm, side, inset) for norm in (lo, hi)] for y, lo, hi in bands]
+            surface(name + f" {side}", rows if side < 0 else list(reversed(rows)), finish, smooth=True)
 
-        rows = [[side_point(y, 0, side), side_point(y, 1, side)] for y, *_ in CABIN_SECTIONS]
-        if side > 0:
-            rows.reverse()
-        surface(f"Cabin frame {side}", rows, paint)
-        start, end = -.195, -.154
-        solid(f"Black B-pillar {side}", [side_point(start, .08, side, .013),
-               side_point(end, .08, side, .013), side_point(end, .95, side, .013),
-               side_point(start, .95, side, .013)], (-.012 * side, 0, 0), seal)
+        for name, spans in (("Rear side door", rear_window), ("Front side door", front_window)):
+            side_band(name + " painted sill", [(y, 0, lo) for y, lo, _ in spans], paint)
+            side_band(name + " painted cant rail", [(y, hi, 1) for y, _, hi in spans], paint)
+            side_band(name + " glass", spans, glass, .002)
+            for index in (1, 2):
+                tube(name + f" window trim {side}", [side_point(row[0], row[index], side, .003) for row in spans],
+                     seal, .0038)
+
+        for name, low, high, finish in (
+            ("C-pillar", CABIN_SECTIONS[0][0], rear_window[0][0], paint),
+            ("B-pillar", rear_window[-1][0], front_window[0][0], seal),
+            ("A-pillar foot", front_window[-1][0], CABIN_SECTIONS[-1][0], paint),
+        ):
+            stations = [low, *(y for y, *_ in CABIN_SECTIONS if low < y < high), high]
+            side_band(name, [(y, 0, 1) for y in stations], finish, .002)
+
+    cockpit = materials["cockpit"]
+    solid("Dashboard back", [(-.68, .767, .906), (.68, .767, .906),
+          (.62, .410, .942), (-.62, .410, .942)], (0, 0, -.10), cockpit, bevel=.026)
+    solid("Dark parcel shelf", [(-.65, -1.32, .965), (.65, -1.32, .965),
+          (.62, -.85, .956), (-.62, -.85, .956)], (0, 0, -.10), cockpit, bevel=.032)
+    for side in (-1, 1):
+        cx = .33 * side
+        seat_back = [(cx + x, y, z) for x, y, z in
+                     ((-.235, -.34, .87), (.235, -.34, .87), (.222, -.46, 1.125),
+                      (.154, -.494, 1.187), (.091, -.514, 1.217), (.085, -.535, 1.277),
+                      (-.085, -.535, 1.277), (-.091, -.514, 1.217), (-.154, -.494, 1.187),
+                      (-.222, -.46, 1.125))]
+        solid(f"Molded STI bucket seat {side}", seat_back, (0, .115, -.025), cockpit, bevel=.023)
+        cushion = [(cx + x * .49, y + .112, .93 + (z - .93) * .83)
+                   for x, y, z in ((-.235, -.337, .92), (.235, -.337, .92), (.20, -.46, 1.119),
+                                  (.128, -.496, 1.181), (-.128, -.496, 1.181), (-.20, -.46, 1.119))]
+        solid(f"Blue seat insert {side}", cushion, (0, -.025, 0), materials["seat_blue"], bevel=.008)
 
 
 def face_panel(name, outline, front, setback, finish, *, bevel=0):
@@ -316,7 +361,8 @@ def badge(name, xy, front, text, finish, width):
     obj = bpy.data.objects.new(name, curve)
     bpy.context.collection.objects.link(obj)
     x, z = xy
-    obj.location = (x, (1 if front else -1) * (fascia_depth(x, z, front) + .026), z)
+    front_lift = .038 if name == "Front number plate marking" else .026
+    obj.location = (x, (1 if front else -1) * (fascia_depth(x, z, front) + front_lift), z)
     obj.rotation_euler = (math.pi / 2, 0, math.pi if front else 0)
     bpy.ops.object.select_all(action="DESELECT")
     obj.select_set(True)
@@ -332,137 +378,207 @@ def fascia(materials):
     def front(name, outline, setback, material):
         face_panel(name, outline, True, setback, material, bevel=.003)
 
-    def lamp_lens(name, outline, side):
-        """A continuous convex headlamp surface with the outer corner pulled back."""
-        cx, cz = .521, .715
+    depsgraph = bpy.context.evaluated_depsgraph_get()
+    chassis = BVHTree.FromObject(bpy.data.objects["chassis"], depsgraph)
+    bumper_hulls = {front: BVHTree.FromObject(bpy.data.objects[f"{name} painted bumper"], depsgraph)
+                    for front, name in ((True, "Front"), (False, "Rear"))}
+
+    def lens_depth(x, z, front):
+        direction = 1 if front else -1
+        origin = Vector((x, direction * 2.4, z))
+        inward = Vector((0, -direction, 0))
+        points = [tree.ray_cast(origin, inward, .70)[0] for tree in (chassis, bumper_hulls[front])]
+        return direction * max((direction * point.y for point in points if point is not None),
+                               default=fascia_depth(x, z, front))
+
+    def lamp_surface(name, outline, side, finish, edge_lift, crown_lift=0, *, front=True):
+        """Draw a curved inset from points projected onto the surrounding panels."""
+        direction = 1 if front else -1
+        cx = sum(point[0] for point in outline) / len(outline)
+        cz = sum(point[1] for point in outline) / len(outline)
         rings = []
-        for scale, lift in ((1.0, .009), (.81, .018), (.46, .023), (.16, .025)):
+        for scale in (1, .78, .50, .24):
             ring = []
             for x, z in outline:
-                px = cx + (x - cx) * scale
-                pz = cz + (z - cz) * scale
-                ring.append((side * px, fascia_depth(px, pz) + lift, pz))
+                px, pz = side * (cx + (x - cx) * scale), cz + (z - cz) * scale
+                lift = edge_lift + (1 - scale ** 2) * crown_lift
+                ring.append((px, lens_depth(px, pz, front) + direction * lift, pz))
             rings.append(ring)
         stride = len(outline)
         vertices = [point for ring in rings for point in ring]
-        vertices.append((side * cx, fascia_depth(cx, cz) + .025, cz))
+        vertices.append((side * cx, lens_depth(side * cx, cz, front) + direction * (edge_lift + crown_lift), cz))
         faces = [(a + i, a + (i + 1) % stride, a + stride + (i + 1) % stride, a + stride + i)
                  for a in range(0, 3 * stride, stride) for i in range(stride)]
         faces.extend((3 * stride + i, 3 * stride + (i + 1) % stride, 4 * stride)
                      for i in range(stride))
-        if side < 0:
+        area = sum(x * nz - nx * z for (x, z), (nx, nz) in zip(outline, outline[1:] + outline[:1]))
+        if area * side * direction > 0:
             faces = [face[::-1] for face in faces]
-        return mesh(name, None, vertices, faces, light, True)
+        mesh(name, None, vertices, faces, finish, True)
 
-    front("Upper grille weatherstrip", [(-.304, .686), (-.280, .772), (-.232, .793), (.232, .793),
-                                       (.280, .772), (.304, .686), (.278, .661), (-.278, .661)], -.009, black)
-    front("Upper grille insert", [(-.277, .689), (-.249, .767), (.249, .767),
-                                 (.277, .689), (.255, .675), (-.255, .675)], -.013, grille)
-    front("Subaru grille emblem chrome", ellipse(0, .730, .040, .023), -.019, chrome)
-    front("Subaru grille emblem", ellipse(0, .730, .033, .018), -.023, materials["emblem"])
-    front("Emblem large star", [(-.023, .733), (-.013, .737), (-.009, .746), (-.006, .736),
-                                (.006, .731), (-.005, .727), (-.010, .720), (-.013, .728)], -.026, white)
-    for x, z in ((.011, .740), (.022, .733), (.013, .730), (.020, .724), (.001, .722)):
+    def wire_grille(name, width, lo, hi, pitch):
+        vertices, faces = [], []
+        for slope in (-1, 1):
+            for i in range(-math.ceil((width + hi - lo) / pitch), math.ceil(width / pitch) + 1):
+                x0 = i * pitch
+                start = max(lo, lo + ((-width if slope > 0 else width) - x0) / slope)
+                end = min(hi, lo + ((width if slope > 0 else -width) - x0) / slope)
+                if end - start < .006:
+                    continue
+                vertices.extend((x, fascia_depth(x, z) + .018, z) for z, dx in
+                                ((start, -.0015), (end, -.0015), (end, .0015), (start, .0015))
+                                for x in (x0 + (z - lo) * slope + dx,))
+                faces.append(tuple(range(len(vertices) - 4, len(vertices))))
+        mesh(name, None, vertices, faces, materials["grille_wire"])
+
+    front("Upper grille weatherstrip", [(-.371, .572), (-.342, .651), (-.297, .667), (.297, .667),
+                                       (.342, .651), (.371, .572), (.332, .547), (-.332, .547)], -.008, black)
+    front("Upper grille insert", [(-.345, .576), (-.320, .645), (.320, .645),
+                                 (.345, .576), (.319, .562), (-.319, .562)], -.014, grille)
+    wire_grille("Upper grille metal diamond mesh", .304, .574, .638, .020)
+    front("Subaru grille emblem chrome", ellipse(0, .607, .043, .020), -.019, chrome)
+    front("Subaru grille emblem", ellipse(0, .607, .036, .015), -.023, materials["emblem"])
+    front("Emblem large star", [(-.023, .609), (-.013, .613), (-.009, .622), (-.006, .612),
+                                (.006, .607), (-.005, .603), (-.010, .596), (-.013, .604)], -.026, white)
+    for x, z in ((.011, .616), (.022, .609), (.013, .606), (.020, .600), (.001, .598)):
         front("Emblem smaller star", ellipse(x, z, .0031, .0031, 4), -.026, white)
-    badge("Grille STI marking", (-.19, .719), True, "STI", magenta, .030)
+    badge("Grille STI marking", (-.246, .604), True, "STI", magenta, .030)
 
-    front("Lower grille intake", [(-.351, .507), (.351, .507), (.334, .352),
-                                  (.299, .328), (-.299, .328), (-.334, .352)], -.013, black)
-    front("Lower grille intercooler", [(-.267, .465), (.267, .465), (.256, .355), (-.256, .355)], -.017, grille)
-    for z in (.373, .394, .415, .436, .455):
-        front("Intercooler fin", [(-.257, z), (.257, z), (.256, z + .003), (-.256, z + .003)], -.021, smoked)
+    front("Lower grille intake", [(-.399, .457), (.399, .457), (.386, .309),
+                                  (.355, .283), (-.355, .283), (-.386, .309)], -.010, black)
+    front("Lower grille recessed mesh", [(-.378, .443), (.378, .443), (.365, .315),
+                                         (.346, .303), (-.346, .303), (-.365, .315)], -.014, grille)
+    wire_grille("Lower grille metal diamond mesh", .353, .315, .438, .019)
+    front("Factory front plate surround", [(-.252, .453), (.252, .453), (.252, .348), (-.252, .348)],
+          -.026, black)
+    front("Number plate face", [(-.232, .441), (.232, .441), (.232, .359), (-.232, .359)],
+          -.031, white)
+    badge("Front number plate marking", (0, .400), True, "WRX 05", black, .050)
 
     for side in (-1, 1):
         def mirrored(outline):
             return [(side * x, z) for x, z in outline]
 
-        # The inner edge drops around the projector. The long outer edge climbs
-        # into the front fender, following the rounded corner rather than a plane.
-        outline = [(.308, .688), (.318, .725), (.348, .751), (.405, .771),
-                   (.493, .795), (.599, .810), (.686, .810), (.736, .792),
-                   (.769, .769), (.772, .740), (.756, .698), (.731, .666),
-                   (.680, .648), (.609, .643), (.535, .643), (.476, .626),
-                   (.421, .620), (.376, .628), (.338, .648), (.313, .670)]
-        front(f"Headlamp recessed seal {side}", mirrored(outline), -.008, black)
-        inner = [(.521 + (x - .521) * .969, .715 + (z - .715) * .939) for x, z in outline]
-        lamp_lens(f"Continuous swept headlamp lens {side}", inner, side)
-        front(f"Inner projector shadow {side}", mirrored(ellipse(.416, .694, .067, .055)), -.028, smoked)
-        front(f"Inner projector reflector {side}", mirrored(ellipse(.418, .697, .054, .043)), -.030, chrome)
-        front(f"Inner projector glass {side}", mirrored(ellipse(.423, .702, .033, .031)), -.033, materials["projector"])
-        front(f"Outer reflector cup {side}", mirrored(ellipse(.565, .711, .082, .060)), -.029, chrome)
-        front(f"Outer reflector glass {side}", mirrored(ellipse(.564, .713, .055, .043)), -.032, light)
-        front(f"Amber turn reflector {side}", mirrored([(.694, .794), (.732, .781),
-              (.755, .760), (.754, .731), (.737, .694), (.705, .667),
-              (.680, .666), (.674, .699), (.680, .747)]), -.025, amber)
+        # A low circular inner projector extending into the wider outer housing.
+        outline = [(.434, .567), (.419, .592), (.422, .620), (.437, .644),
+                   (.471, .671), (.531, .694), (.618, .717), (.697, .733),
+                   (.742, .725), (.771, .704), (.784, .675), (.788, .645),
+                   (.780, .611), (.753, .573), (.695, .556), (.625, .551),
+                   (.550, .548), (.490, .544), (.455, .551)]
+        lamp_surface(f"Swept headlamp seal {side}", outline, side, black, .004)
+        inside = [(.607 + (x - .607) * .962, .641 + (z - .641) * .914) for x, z in outline]
+        lamp_surface(f"Continuous swept clear headlamp housing {side}", inside, side, light, .007, .006)
+        lamp_surface(f"Chrome inner projector reflector {side}", ellipse(.481, .611, .051, .054, 22),
+                     side, chrome, .014, .009)
+        lamp_surface(f"Inner projector glass {side}", ellipse(.485, .614, .040, .042, 22),
+                     side, materials["projector"], .025, .007)
+        lamp_surface(f"Outer reflector cup {side}", ellipse(.667, .620, .091, .061, 22),
+                     side, chrome, .015, .008)
+        lamp_surface(f"Outer reflector glass {side}", ellipse(.667, .621, .077, .047, 22),
+                     side, light, .024, .007)
+        lamp_surface(f"Parking-light reflector {side}", ellipse(.737, .679, .025, .023, 14),
+                     side, light, .019, .008)
+        lamp_surface(f"Inlaid upper amber turn reflector {side}", [(.489, .669), (.540, .692),
+                      (.610, .712), (.690, .720), (.698, .708), (.656, .682),
+                      (.604, .672), (.552, .657), (.526, .643)], side, amber, .013, .005)
 
-        front(f"Fog blank gasket {side}", mirrored([(.428, .500), (.722, .518), (.748, .481),
-               (.724, .377), (.661, .330), (.503, .330), (.445, .360)]), -.013, black)
-        front(f"STI body-color fog blank {side}", mirrored([(.439, .490), (.714, .506), (.733, .478),
-                (.714, .386), (.656, .344), (.510, .343), (.459, .369)]), -.018, p)
-        badge(f"Fog STI marking {side}", (.604 * side, .413), True, "STI", magenta, .040)
-        front(f"Front corner chin trim {side}", mirrored([(.367, .289), (.762, .318),
-               (.779, .288), (.745, .252), (.415, .242)]), -.018, black)
+        rocker_outline = [(.454, .453), (.643, .463), (.768, .469), (.786, .447),
+                          (.758, .359), (.717, .309), (.653, .282), (.548, .283), (.480, .312)]
+        front(f"Fog recess weatherstrip {side}", mirrored(rocker_outline), -.006, black)
+        blank = [(.622 + (x - .622) * .965, .383 + (z - .383) * .925) for x, z in rocker_outline]
+        front(f"Painted fog recess factory blank {side}", mirrored(blank), -.012, p)
+        badge(f"Fog STI marking {side}", (.630 * side, .385), True, "STI", magenta, .046)
+        front(f"Front corner chin trim {side}", mirrored([(.448, .277), (.739, .285),
+               (.763, .263), (.735, .244), (.484, .242)]), -.010, black)
 
-        tail = [(.338, .672), (.365, .739), (.431, .795), (.528, .815), (.677, .820),
-                (.744, .797), (.780, .751), (.785, .677), (.755, .620), (.695, .597),
-                (.545, .599), (.430, .615), (.368, .639)]
-        face_panel(f"Tail lamp gasket {side}", mirrored(tail), False, -.016, black, bevel=.003)
-        inner = [(.56 + (x - .56) * .96, .716 + (z - .716) * .93) for x, z in tail]
-        face_panel(f"Red tail lamp {side}", mirrored(inner), False, -.020, red, bevel=.004)
-        face_panel(f"Clear rear turn and reverse {side}", mirrored([(.379, .728), (.433, .776),
-                   (.544, .795), (.689, .800), (.740, .776), (.758, .743), (.681, .729)]),
-                   False, -.025, white, bevel=.004)
-        for x in (.535, .673):
-            face_panel(f"Rear lamp inner reflector {side}", mirrored(ellipse(x, .666, .047, .040)),
-                       False, -.024, materials["red_deep"], bevel=.002)
+        tail = [(.410, .662), (.426, .706), (.447, .750), (.488, .788), (.550, .814),
+                (.625, .838), (.702, .858), (.762, .865), (.786, .850), (.792, .823),
+                (.803, .743), (.798, .685), (.778, .653), (.744, .639),
+                (.635, .633), (.546, .634), (.483, .639), (.436, .645)]
+        lamp_surface(f"Swept rear lamp gasket {side}", tail, side, black, .003, front=False)
+        inner = [(.61 + (x - .61) * .972, .738 + (z - .738) * .955) for x, z in tail]
+        lamp_surface(f"Red rear light cluster {side}", inner, side, red, .005, .006, front=False)
+        lamp_surface(f"Clear rear turn and reverse {side}", [(.476, .752), (.495, .778),
+                     (.551, .802), (.625, .827), (.705, .846), (.756, .850), (.780, .827),
+                     (.777, .793), (.710, .783), (.623, .772), (.535, .755)],
+                     side, white, .011, .004, front=False)
+        for x, z, radius in ((.500, .691, .047), (.681, .697, .050)):
+            lamp_surface(f"Flush rear lamp reflector {side}", ellipse(x, z, radius, .042),
+                         side, materials["red_reflector"], .014, .003, front=False)
 
     face_panel("Recessed rear plate holder", [(-.251, .517), (.251, .517), (.231, .333),
                (-.231, .333)], False, -.021, black, bevel=.008)
     face_panel("Rear plate", [(-.150, .478), (.150, .478), (.150, .376), (-.150, .376)],
-               False, -.024, white, bevel=.004)
+               False, -.024, materials["rear_plate"], bevel=.004)
     badge("Rear plate marking", (0, .429), False, "GD 05", black, .050)
+    badge("Trunk Subaru marking", (0, .778), False, "S U B A R U", chrome, .028)
     badge("Trunk WRX marking", (.278, .591), False, "WRX", chrome, .045)
     badge("Trunk STI marking", (-.281, .591), False, "STI", magenta, .044)
     face_panel("Trunk lock", ellipse(-.221, .588, .009, .010), False, -.021, chrome)
     face_panel("Bumper diffuser lower trim", [(-.55, .28), (.55, .28), (.49, .245), (-.49, .245)],
                False, -.011, black, bevel=.004)
+    trunk_outline = [(-.509, .891), (-.442, .837), (-.408, .698), (-.370, .622),
+                     (-.310, .584), (0, .580), (.310, .584), (.370, .622), (.408, .698),
+                     (.442, .837), (.509, .891)]
+    tube("Tailgate shut line", [(x, lens_depth(x, z, False) - .001, z) for x, z in trunk_outline],
+         materials["panel_gap"], .0015)
 
 
 def body_details(materials):
-    paint, seal, glass, chrome = (materials[key] for key in ("paint", "seal", "glass", "chrome"))
+    paint, seal, glass, chrome = (materials[key] for key in ("paint", "seal", "mirror", "chrome"))
     def scoop_section(y, width, foot, crown):
         quarter = [(width, y, foot), (width * .951, y, foot + (crown - foot) * .63),
                    (width * .82, y, crown - .009), (width * .57, y, crown - .002)]
         return [(-x, depth, z) for x, depth, z in quarter] + [(0, y, crown)] + list(reversed(quarter))
 
     scoop_obj = surface("Signature high intercooler scoop", [
-        scoop_section(.876, .261, .907, .916),
-        scoop_section(1.015, .271, .895, .959),
-        scoop_section(1.180, .280, .882, .989),
-        scoop_section(1.371, .291, .869, 1.010),
-        scoop_section(1.522, .288, .856, 1.017),
+        scoop_section(.892, .251, .888, .911),
+        scoop_section(1.015, .263, .883, .949),
+        scoop_section(1.180, .272, .868, .974),
+        scoop_section(1.371, .282, .853, .992),
+        scoop_section(1.522, .284, .845, .989),
     ], paint, smooth=True)
     bevel = scoop_obj.modifiers.new("Rolled scoop edge", "BEVEL")
     bevel.width, bevel.segments = .005, 2
-    throat = scoop_section(1.525, .282, .876, 1.009)
+    throat = scoop_section(1.525, .275, .861, .981)
     solid("Recessed intercooler scoop opening", throat, (0, -.071, 0), seal, bevel=.006)
-    screen = scoop_section(1.529, .245, .897, .987)
+    screen = scoop_section(1.529, .245, .876, .969)
     solid("Intercooler screen", screen, (0, -.012, 0), materials["grille"], bevel=.002)
 
     wing = group("rear wing")
-    blade = [(-.718, -2.023, 1.270), (-.706, -1.751, 1.279), (-.450, -1.742, 1.295),
-             (0, -1.732, 1.302), (.450, -1.742, 1.295), (.706, -1.751, 1.279),
-             (.718, -2.023, 1.270), (.438, -2.047, 1.271), (0, -2.063, 1.278), (-.438, -2.047, 1.271)]
-    solid("Wing upper airfoil", blade, (0, 0, -.028), paint, parent=wing, bevel=.011)
-    pedestal_outline = [(-2.083, .894), (-2.135, .941), (-2.106, 1.025), (-2.049, 1.276),
-                        (-1.735, 1.282), (-1.800, 1.198), (-1.821, .960), (-1.773, .911)]
-    for side in (-1, 1):
-        pedestal = [(side * (.716 - (z - .895) * .049), y, z) for y, z in pedestal_outline]
-        solid(f"WRC wing endplate {side}", pedestal, (side * -.037, 0, 0), paint, parent=wing, bevel=.014)
-    solid("Rear deck spoiler base", [(-.714, -2.090, .904), (-.702, -1.856, .909),
-          (.702, -1.856, .909), (.714, -2.090, .904)], (0, 0, .037), paint, parent=wing, bevel=.012)
-    solid("Wing center brake strip", [(-.18, -2.098, .927), (.18, -2.098, .927),
-          (.18, -2.098, .924), (-.18, -2.098, .924)], (0, .009, .004), materials["red_deep"], parent=wing)
+    # Molded continuous frame. The lower contour wraps into the trunk with
+    # large corner radii, while the top stays a thin airfoil across the span.
+    outside = [(0, .919), (.542, .918), (.660, .920), (.710, .935), (.743, .970),
+               (.749, 1.019), (.736, 1.132), (.719, 1.244), (.697, 1.274),
+               (.631, 1.292), (.460, 1.296), (0, 1.300)]
+    opening = [(0, .958), (.531, .953), (.614, .957), (.643, .976), (.671, 1.008),
+               (.685, 1.044), (.674, 1.135), (.661, 1.221), (.638, 1.249),
+               (.591, 1.264), (.439, 1.272), (0, 1.273)]
+
+    def frame_profile(half, leading):
+        profile = half + [(-x, z) for x, z in reversed(half[1:-1])]
+        points = []
+        for x, z in profile:
+            height = (z - .915) / .385
+            y = -2.104 + .055 * height ** 2 + .019 * (abs(x) / .750) ** 2
+            if leading:
+                y += .178 + .046 * (1 - (abs(x) / .75) ** 2) + .019 * height
+            points.append((x, y, z + (.006 if leading else 0)))
+        return points
+
+    sections = [frame_profile(half, leading) for half, leading in
+                ((outside, False), (outside, True), (opening, True), (opening, False))]
+    stride = len(sections[0])
+    faces = [(a * stride + i, a * stride + (i + 1) % stride,
+              ((a + 1) % 4) * stride + (i + 1) % stride, ((a + 1) % 4) * stride + i)
+             for a in range(4) for i in range(stride)]
+    deck_wing = mesh("Molded rear airfoil and rounded supports", wing,
+                     [point for section in sections for point in section], faces, paint, True)
+    regular_normals(deck_wing)
+    bevel = deck_wing.modifiers.new("Rounded spoiler profile", "BEVEL")
+    bevel.width, bevel.segments = .009, 3
+    solid("Wing center brake strip", [(-.18, -2.105, .946), (.18, -2.105, .946),
+          (.18, -2.105, .932), (-.18, -2.105, .932)], (0, .006, .001), materials["red_deep"], parent=wing)
 
     for side in (-1, 1):
         # Recessed lines sit just above the skin. Their x offsets follow the
@@ -476,40 +592,42 @@ def body_details(materials):
             return (side * (rows[4][0] + offset), y, z)
 
         for label, seam in (
-            ("Front fender", ((.811, .867), (.778, .770), (.758, .606), (.769, .458), (.806, .281))),
-            ("B-pillar", ((-.169, .880), (-.167, .776), (-.172, .560), (-.180, .341), (-.195, .248))),
-            ("Rear door", ((-.995, .883), (-1.014, .817), (-1.014, .744), (-.938, .643),
-                           (-.868, .529), (-.850, .409), (-.850, .290))),
+            ("Front fender", ((.859, .873), (.807, .784), (.780, .606), (.775, .458), (.809, .251))),
+            ("B-pillar", ((-.255, .914), (-.245, .789), (-.236, .560), (-.231, .341), (-.231, .252))),
+            ("Rear door", ((-1.151, .917), (-1.142, .822), (-1.108, .746), (-1.009, .692),
+                           (-.882, .566), (-.858, .409), (-.841, .252))),
         ):
             tube(f"{label} panel gap {side}", [skin(y, z) for y, z in seam], materials["panel_gap"], .0015)
 
-        for label, y in (("Front", .020), ("Rear", -.810)):
-            coords = [skin(y + ey, .805 + ez, .005) for ey, ez in ellipse(0, 0, .058, .026, 14)]
+        for label, y, z in (("Front", -.047, .823), ("Rear", -.831, .850)):
+            coords = [skin(y + ey, z + ez, .005) for ey, ez in ellipse(0, 0, .062, .021, 16)]
             solid(f"{label} door recess {side}", coords, (-side * .011, 0, 0), materials["paint_deep"], bevel=.003)
-            coords = [skin(y + ey, .807 + ez, .013) for ey, ez in ellipse(0, 0, .050, .010, 12)]
+            coords = [skin(y + ey, z + .004 + ez, .013) for ey, ez in ellipse(0, 0, .052, .009, 14)]
             solid(f"{label} body-color door handle {side}", coords, (-side * .027, 0, 0), paint, bevel=.004)
 
+        marker = [skin(.925 + ey, .737 + ez, .003) for ey, ez in ellipse(0, 0, .026, .012, 16)]
+        solid(f"Clear side repeater {side}", marker, (-side * .013, 0, 0), materials["white"], bevel=.002)
         # STi aerodynamic sill: a thin faceted outer extension between the wells.
-        sill = [(side * x, y, z) for x, y, z in ((.805, -.832, .240), (.852, -.786, .252),
-                (.846, .775, .263), (.827, .855, .230), (.809, .822, .194), (.806, -.823, .183))]
+        sill = [(side * x, y, z) for x, y, z in ((.804, -.840, .231), (.832, -.786, .238),
+                (.817, .775, .232), (.814, .849, .213), (.787, .822, .192), (.784, -.819, .185))]
         solid(f"Shaped rocker extension {side}", sill, (-side * .068, 0, 0), paint, bevel=.007)
-        mirror_base = [(side * .758, .739, .949), (side * .792, .783, .956),
-                       (side * .846, .751, .966), (side * .854, .681, .972)]
+        mirror_base = [(side * .745, .740, .925), (side * .782, .781, .930),
+                       (side * .832, .751, .943), (side * .847, .685, .952)]
         solid(f"Mirror pedestal {side}", mirror_base, (0, 0, .038), seal, bevel=.009)
-        mirror_outline = [(side * x, .696, z) for x, z in ((.818, .959), (.829, 1.043),
-                          (.873, 1.077), (1.001, 1.071), (1.031, 1.046), (1.027, .980),
-                          (.983, .953), (.859, .948))]
-        solid(f"Painted door mirror {side}", mirror_outline, (0, .083, 0), paint, bevel=.011)
+        mirror_outline = [(side * x, .700, z) for x, z in ((.817, .936), (.825, .995),
+                          (.867, 1.018), (.967, 1.014), (.995, .994), (.994, .951),
+                          (.965, .933), (.858, .927))]
+        solid(f"Painted door mirror {side}", mirror_outline, (0, .101, 0), paint, bevel=.013)
         mirror_surface = [(x, y - .005, z) for x, y, z in mirror_outline]
-        cx, cz = .924 * side, 1.007
+        cx, cz = .908 * side, .978
         inset = [(cx + (x - cx) * .84, y, cz + (z - cz) * .78) for x, y, z in mirror_surface]
         solid(f"Mirror glass {side}", inset, (0, .009, 0), glass, bevel=.003)
 
     for side in (-1, 1):
         tube(f"Parked windscreen wiper {side}", [
-            (side * .522, .924, .975), (side * .420, .902, .993),
-            (side * .185, .895, 1.002), (side * .052, .897, 1.002),
-        ], seal, .005)
+            (side * .553, .925, .904), (side * .437, .921, .915),
+            (side * .185, .932, .925), (side * .048, .932, .928),
+        ], seal, .0045)
     exhaust = -.516
     opening = [(exhaust + .072 * math.cos(angle), -2.185, .231 + .072 * math.sin(angle))
                for angle in (math.tau * i / 26 for i in range(26))]
@@ -557,14 +675,14 @@ def batch_materials():
         signature = (obj.parent, obj.data.materials[0])
         batches.setdefault(signature, []).append(obj)
     for (parent, finish), pieces in batches.items():
-        if len(pieces) < 2:
-            continue
         bpy.ops.object.select_all(action="DESELECT")
         for piece in pieces:
             bpy.context.view_layer.objects.active = piece
             piece.select_set(True)
             for modifier in list(piece.modifiers):
                 bpy.ops.object.modifier_apply(modifier=modifier.name)
+        if len(pieces) < 2:
+            continue
         bpy.context.view_layer.objects.active = pieces[0]
         bpy.ops.object.join()
         pieces[0].name = f"{parent.name} {finish.name}" if parent else f"Subaru {finish.name}"
@@ -587,18 +705,24 @@ def unwrap_paint(paint):
 def prepare():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     colors = {
-        "paint": ("subaru_bodypaint", (.017, .090, .502), .38, .32),
+        "paint": ("subaru_bodypaint", (.008, .112, .365), .46, .28),
         "paint_deep": ("door recess", (.021, .034, .057), .29, .45),
         "panel_gap": ("panel gap", (.011, .018, .035), .08, .74),
         "seal": ("black TPU trim", (.014, .017, .021), .10, .72),
-        "glass": ("tinted glass", (.018, .033, .049), .03, .41),
+        "glass": ("cool windscreen glass", (.053, .088, .112), .04, .18),
+        "mirror": ("rear-view mirror glass", (.12, .17, .203), .65, .21),
+        "cockpit": ("molded anthracite cabin", (.022, .027, .035), .01, .89),
+        "seat_blue": ("STI blue seat fabric", (.006, .016, .034), 0, .93),
         "grille": ("black aluminum insert", (.035, .044, .052), .35, .63),
+        "grille_wire": ("dark brushed grille mesh", (.15, .16, .17), .58, .38),
         "chrome": ("polished nickel", (.55, .58, .62), .73, .24),
-        "headlamp": ("headlamp reflector", (.48, .55, .62), .28, .29),
-        "projector": ("projector glass", (.20, .281, .37), .24, .24),
+        "headlamp": ("headlamp reflector", (.64, .70, .77), .20, .24),
+        "projector": ("projector glass", (.31, .391, .48), .24, .21),
         "smoked": ("smoked lamp bezel", (.105, .128, .155), .36, .44),
         "red": ("red acrylic", (.540, .019, .031), .20, .35),
         "red_deep": ("red rear reflector", (.26, .007, .019), .36, .36),
+        "red_reflector": ("rear lens inner red", (.45, .012, .023), .29, .30),
+        "rear_plate": ("rear license plate amber", (.72, .46, .037), .10, .45),
         "amber": ("amber reflector", (.85, .238, .030), .23, .36),
         "white": ("ivory clear acrylic", (.73, .77, .77), .15, .34),
         "magenta": ("STI cherry blossom", (.81, .033, .193), .10, .46),
@@ -611,6 +735,9 @@ def prepare():
         "silver": ("alternate forged silver", (.55, .589, .639), .64, .29),
     }
     materials = {key: material(*values) for key, values in colors.items()}
+    glass = materials["glass"]
+    glass.blend_method = "BLEND"
+    glass.node_tree.nodes.get("Principled BSDF").inputs["Alpha"].default_value = .56
     body(materials["paint"], materials["liner"])
     cabin(materials)
     fascia(materials)

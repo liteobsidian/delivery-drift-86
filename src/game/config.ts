@@ -216,7 +216,7 @@ export const CARS: CarSpec[] = [
     stability: 1.42,
     price: 48000,
     unlockDeliveries: 52,
-    color: 0x2357bf,
+    color: 0x145eab,
     accent: 0x111722,
     body: "sedan",
     glb: "subaru",

@@ -20,6 +20,8 @@ Skyline R34 задаёт стандарт для окраски и сменны�
 
 Исходную геометрию строит `scripts/vehicles/prepare-subaru.py`. Длина заводского автомобиля 4,415 м, база 2,540 м. Характерные детали модели — контурные фары, высокий воздухозаборник капота, расширители арок и антикрыло. Модель собрана по [спецификации Subaru Canada](https://www.subaru.ca/content/7907/media/en-ca/download/2005imprezawrxsti.pdf) и фотографиям SsmIntrigue ([передняя часть](https://commons.wikimedia.org/wiki/File:2005_Subaru_Impreza_WRX_STI,_Front_Left,_06-20-2020.jpg), [задняя часть](https://commons.wikimedia.org/wiki/File:2005_Subaru_Impreza_WRX_STI,_Rear_Left,_06-20-2020.jpg), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)). Фотографии служат референсом. Геометрия и материалы созданы для игры.
 
+Профили капота, крыши и бокового остекления уточнены по [снимкам серийной WRX STI Type UK](https://www.iconicauctioneers.com/2005-subaru-impreza-wrx-sti-type-uk-ppp-rec16009-1-nec-1125). Форма фар следует изгибу передних крыльев. Стёкла, салон и оптика имеют отдельные материалы, кузов сохраняет развёртку UV0.
+
 ```bash
 blender -b --factory-startup --python-exit-code 1 --python scripts/vehicles/prepare-subaru.py
 blender -b -t 3 --factory-startup --python-exit-code 1 \
