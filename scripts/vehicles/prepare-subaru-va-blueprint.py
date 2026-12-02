@@ -75,6 +75,16 @@ front_arch = curve(ARCH_FRONT)
 rear_arch = curve(ARCH_REAR)
 roof_rail = curve(ROOF_RAIL)
 
+# The side silhouette already follows the windscreen above the rear of the
+# hood. Trace the rear hood edge independently from the cowl line on the CAD.
+BONNET_TRACE_START = 233
+COWL_HEIGHT = z_at(129)
+bonnet_center = curve([
+    (BONNET_TRACE_START,z_at(top(BONNET_TRACE_START))),
+    (256,.972),(285,.980),(COWL,COWL_HEIGHT),
+])
+cowl_drop = z_at(top(COWL))-COWL_HEIGHT
+
 # The upper door shoulder and the transverse roof shoulder meet the side CAD
 # below the silhouette. Hood and trunk heights use separate transverse crowns.
 shoulder = curve([
@@ -280,7 +290,8 @@ def bonnet(px,t):
     unit = abs(t)
     x = edge_x*unit
     leading = px-84*(1-slow((px-FRONT_JOIN)/95))
-    crown = (z_at(top(leading))-edge_z)*max(0,1-unit**2)
+    center_z = bonnet_center(px) if px>BONNET_TRACE_START else z_at(top(leading))
+    crown = (center_z-edge_z)*max(0,1-unit**2)
     creases = .016*slow((px-162)/50)*(1-slow((px-271)/45))
     crest = creases*math.exp(-((unit-.72)/.115)**2)
     z = edge_z+crown+crest
@@ -354,6 +365,7 @@ def roof_point(px,t):
     y = station(px)
     crown = .035*max(.16,1-.34*abs(px-539)/302)
     center = z_at(top(px))
+    center -= cowl_drop*(1-slow((px-COWL)/(399-COWL)))
     edge_z = max(shoulder(px)+.033,center-crown)
     return (t*x,y+.037*(1-t*t)*(1-slow((px-316)/126))-.030*(1-t*t)*slow((px-735)/123),
             mix(edge_z,center,1-t*t))
@@ -440,7 +452,8 @@ def cabin(mat,body_only):
                       (-.080,-.520,1.296),(-.080,-.501,1.213),(-.139,-.421,1.193),
                       (-.204,-.332,1.128))]
             solid("Bucket seat pad",shape,(0,.124,-.026),mat["interior"],bevel=.020)
-        solid("Instrument panel",[(-.644,station(333),1.043),(.644,station(333),1.043),
+        dash_front = roof_point(333,1)[2]-.044
+        solid("Instrument panel",[(-.644,station(333),dash_front),(.644,station(333),dash_front),
               (.612,station(428),1.061),(-.612,station(428),1.061)],(0,0,-.18),mat["interior"],bevel=.025)
         solid("Rear materials tray",[(-.580,station(814),1.072),(.580,station(814),1.072),
               (.621,station(716),1.045),(-.621,station(716),1.045)],(0,0,-.12),mat["interior"],bevel=.019)
