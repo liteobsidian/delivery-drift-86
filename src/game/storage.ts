@@ -1,3 +1,4 @@
+import { ECONOMY_VERSION, scaleMoney } from "./economy";
 import { isBlueprintPartId, isBlueprintUnlocked, readBlueprintProgress } from "./blueprints";
 import { CARS, UPGRADE_DEFS, UPGRADE_MAX } from "./config";
 import { NEVA_CONTRACT } from "./neva-contract";
@@ -45,7 +46,8 @@ function weekKey(value: unknown): value is string {
 export function defaultProfile(): Profile {
   return {
     career: {}, legacyMaps: [],
-    money: 500,
+    economyVersion: ECONOMY_VERSION,
+    money: scaleMoney(500),
     deliveries: 0,
     carId: "ae86",
     mapId: "tokyo",
@@ -83,6 +85,7 @@ export function defaultProfile(): Profile {
 export function mergeProfileData(input: unknown): Profile {
   const saved = object(input);
   const profile = defaultProfile();
+  const legacyEconomy = saved.economyVersion !== ECONOMY_VERSION;
   const carId = CARS.find((car) => car.id === saved.carId)?.id;
   const owned = strings(saved.ownedCars);
   profile.ownedCars = ["ae86", ...owned.filter((id) => id !== "ae86" && CARS.some((car) => car.id === id))];
@@ -90,9 +93,12 @@ export function mergeProfileData(input: unknown): Profile {
   if (carId && profile.ownedCars.includes(carId)) profile.carId = carId;
   profile.mapId = MAP_IDS.find((id) => id === saved.mapId) ?? profile.mapId;
 
-  for (const key of ["money", "deliveries", "bestEarn", "totalEarn", "driftBest"] as const) {
-    profile[key] = Math.floor(number(saved[key], profile[key]));
+  for (const key of ["money", "bestEarn", "totalEarn"] as const) {
+    const value = number(saved[key], -1);
+    if (value >= 0) profile[key] = legacyEconomy ? scaleMoney(value) : Math.floor(value);
   }
+  profile.deliveries = Math.floor(number(saved.deliveries, 0));
+  profile.driftBest = Math.floor(number(saved.driftBest, 0));
   profile.muted = saved.muted === true;
   profile.volume = number(saved.volume, profile.volume, 1);
   const stats = object(saved.stats);
@@ -115,7 +121,7 @@ export function mergeProfileData(input: unknown): Profile {
   for (const [key, value] of Object.entries(object(saved.records))) {
     const entry = recordDetails(key);
     if (entry && typeof value === "number" && Number.isFinite(value) && value >= 0 &&
-      (entry.mode !== "time-attack" || value > 0)) profile.records[key] = value;
+      (entry.mode !== "time-attack" || value > 0)) profile.records[key] = legacyEconomy && entry.mode === "delivery" ? scaleMoney(value) : value;
   }
   for (const [key, splits] of Object.entries(object(saved.lapSplits))) {
     const entry = recordDetails(key);

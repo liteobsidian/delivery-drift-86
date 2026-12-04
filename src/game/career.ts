@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 import { MAP_IDS, type MapId, type Profile } from "./types";
 import { careerTimeAttackCourse, TOKYO_DRIFT } from "./career-routes";
 
@@ -61,6 +62,10 @@ export function goal(event: CareerEvent, tier: number) {
     ? `Набрать ${value} очк. за 60 с`
     : tier === 1 ? "Финишировать до конца таймера" : `Пройти круг за ${value} с`;
 }
+export function careerStarReward(chapter: number): number {
+  return scaleMoney(100 + 50 * chapter);
+}
+
 export function settleEvent(
   profile: Profile,
   event: CareerEvent,
@@ -73,7 +78,7 @@ export function settleEvent(
       ).length
     : 0;
   const previous = profile.career[event.id] ?? 0;
-  const bonus = Math.max(0, earned - previous) * (100 + 50 * event.chapter);
+  const bonus = Math.max(0, earned - previous) * careerStarReward(event.chapter);
   if (earned > previous) {
     profile.career[event.id] = earned;
     profile.money += bonus;

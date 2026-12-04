@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { careerMedalPoints, completeWeeklyRoute, mapAccessFor, saveRecord, saveTimeAttackResult, timeAttackRecordKey, weeklyRoutes } from "./retention";
 import { defaultProfile, mergeProfileData, ProfileStore, PROFILE_KEY } from "./storage";
@@ -40,7 +41,7 @@ describe("map-specific weekly routes", () => {
 
     const store = new ProfileStore();
     expect(store.profile.records).toEqual({
-      "tokyo:delivery:ae86": 820,
+      "tokyo:delivery:ae86": scaleMoney(820),
       "tokyo:drift-trial:ae86": 510,
     });
     expect(saveRecord(store.profile.records, "tokyo", "time-attack", "ae86", 55)).toBe(55);
@@ -96,7 +97,7 @@ describe("career persistence", () => {
     expect(profile.lapSplits[freeKey]).toEqual([8, 16, 24, 32, 40]);
     profile.lapSplits[freeKey] = [9, 18, 27, 36, 45];
     expect(mergeProfileData(profile).lapSplits).toEqual({ [careerKey]: [9, 18, 27, 36, 45] });
-    expect(mergeProfileData({ records: profile.records }).records).toEqual(profile.records);
+    expect(mergeProfileData({ economyVersion: profile.economyVersion, records: profile.records }).records).toEqual(profile.records);
   });
 
   it("saves an original backup and repairs invalid fields without losing the garage", () => {
@@ -111,16 +112,40 @@ describe("career persistence", () => {
     storage.setItem("delivery-drift-86-save-v1", raw);
     const store = new ProfileStore();
     expect(store.profile).toMatchObject({
-      money: 21000, deliveries: 7, carId: "silvia", mapId: "tokyo", ownedCars: ["ae86", "silvia"],
+      money: scaleMoney(21000), deliveries: 7, carId: "silvia", mapId: "tokyo", ownedCars: ["ae86", "silvia"],
       upgrades: { silvia: { engine: 2, tires: 0, suspension: 0, turbo: 1 } },
-      unlockedAch: [], records: { "tokyo:delivery:ae86": 800 }, seenTutorials: { delivery: true },
+      unlockedAch: [], records: { "tokyo:delivery:ae86": scaleMoney(800) }, seenTutorials: { delivery: true },
     });
     expect(Object.keys(store.profile.records)).toHaveLength(1);
     expect(store.save()).toBe("saved");
     expect(storage.getItem(`${PROFILE_KEY}-backup`)).toBe(raw);
     // An already-open older build can still write to v1 during deployment.
     storage.setItem("delivery-drift-86-save-v1", JSON.stringify({ money: 500 }));
-    expect(new ProfileStore().profile.money).toBe(21000);
+    expect(new ProfileStore().profile.money).toBe(scaleMoney(21000));
+  });
+
+  it("converts an old wallet and cash records once without changing race scores or times", () => {
+    const storage = memoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    storage.setItem(PROFILE_KEY, JSON.stringify({
+      money: 500, bestEarn: 300, totalEarn: 1000, driftBest: 800, records: {
+        "tokyo:delivery:ae86": 300,
+        "tokyo:drift-trial:ae86": 800,
+        "tokyo:time-attack-course-v1:ae86": 40.2,
+        "tokyo:radio-silence:ae86": 750,
+      },
+    }));
+    const store = new ProfileStore();
+    expect(store.profile).toMatchObject({
+      money: 76074, bestEarn: 45644, totalEarn: 152148, driftBest: 800, records: {
+        "tokyo:delivery:ae86": 45644,
+        "tokyo:drift-trial:ae86": 800,
+        "tokyo:time-attack-course-v1:ae86": 40.2,
+        "tokyo:radio-silence:ae86": 750,
+      },
+    });
+    expect(store.save()).toBe("saved");
+    expect(new ProfileStore().profile).toEqual(store.profile);
   });
 
   it("refuses to overwrite a newer save with a stale snapshot", () => {
@@ -145,7 +170,7 @@ describe("career persistence", () => {
     expect(storage.getItem(PROFILE_KEY)).toBeNull();
     expect(setItem).toHaveBeenCalledOnce();
     expect(store.save()).toBe("saved");
-    expect(new ProfileStore().profile).toMatchObject({ money: 600, records: { "tokyo:delivery:ae86": 100 } });
+    expect(new ProfileStore().profile).toMatchObject({ money: scaleMoney(500) + 100, records: { "tokyo:delivery:ae86": 100 } });
   });
 
   it("does not overwrite a career after read permission is restored", () => {
@@ -156,6 +181,6 @@ describe("career persistence", () => {
     const store = new ProfileStore();
     expect(store.readable).toBe(false);
     expect(store.save()).toBe("conflict");
-    expect(new ProfileStore().profile.money).toBe(12000);
+    expect(new ProfileStore().profile.money).toBe(scaleMoney(12000));
   });
 });

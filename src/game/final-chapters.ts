@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 import { formatCompactNumber } from "./number-format";
 import { cityLayoutFor, KAZAN_DEPOT_LINK, type CityPoint } from "./map-layouts";
 
@@ -7,7 +8,7 @@ const KAZAN_FINISH = { x: 73, z: 57 };
 export const KAZAN_DELIVERY = {
   id: "old-town", title: "Через рынок", start: { x: -129, z: -8.302, heading: Math.atan2(37, -0.698) },
   detail: "Через рынок и Старый город. На главной улице светофор.",
-  reward: 760, timeLimit: 62, distance: 258, trafficSeed: 86401,
+  reward: scaleMoney(760), timeLimit: 62, distance: 258, trafficSeed: 86401,
   stops: [OLD_TOWN, KAZAN_FINISH], labels: ["Въезд в Старый город", "Финиш в слободе"],
   line: [{ x: -92, z: -9 }, { x: -78, z: 28 }, { x: -64.234, z: 67.463 }, OLD_TOWN,
     { x: -39, z: 58 }, { x: 0, z: 58 }, { x: 24, z: 55 }, KAZAN_FINISH],
@@ -15,11 +16,11 @@ export const KAZAN_DELIVERY = {
 
 const DEPOT_GATE = KAZAN_DEPOT_LINK[3];
 const depotLine = [{ x: -92, z: -9 }, { x: -58, z: 0 }, { x: 0, z: 0 }, ...KAZAN_DEPOT_LINK];
-export const DEPOT_PREMIUM = { amount: 190, time: 22, cargo: 99 };
+export const DEPOT_PREMIUM = { amount: scaleMoney(190), time: 22, cargo: 99 };
 export const KAZAN_DEPOT_DELIVERY = {
   id: "depot", title: "Служебный проезд", start: KAZAN_DELIVERY.start,
   detail: `Узкая связка у склада. Премия ₽${formatCompactNumber(DEPOT_PREMIUM.amount)} за ≤${DEPOT_PREMIUM.time} с и ≥${DEPOT_PREMIUM.cargo}% груза.`,
-  reward: 700, timeLimit: 48, trafficSeed: 86401,
+  reward: scaleMoney(700), timeLimit: 48, trafficSeed: 86401,
   distance: depotLine.reduce((sum, point, index) => {
     const previous = depotLine[index - 1] ?? KAZAN_DELIVERY.start;
     return sum + Math.hypot(point.x - previous.x, point.z - previous.z);
@@ -50,7 +51,7 @@ const SOCHI_FINISH = { x: -90, z: -121.931 };
 export const SOCHI_DELIVERY = {
   id: "promenade", start: { x: 126, z: -122, heading: Math.atan2(-62, -16) },
   detail: "На узком променаде сбавь ход перед лужами и поворотом у морского вокзала, чтобы сохранить груз.",
-  reward: 880, timeLimit: 66, distance: 278, trafficSeed: 86501,
+  reward: scaleMoney(880), timeLimit: 66, distance: 278, trafficSeed: 86501,
   stops: [PROMENADE, SOCHI_FINISH], labels: ["Морской променад", "Финиш у морского вокзала"],
   line: [{ x: 64, z: -138 }, { x: 45, z: -147 }, PROMENADE, { x: -30, z: -152 }, { x: -70, z: -151 },
     { x: -99, z: -147 }, { x: -109, z: -135 }, { x: -103, z: -117 }, SOCHI_FINISH],

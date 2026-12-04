@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 import { describe, expect, it } from "vitest";
 import { cityLayoutFor, isOnLayoutRoad } from "./map-layouts";
 import type { CityPoint } from "./map-layouts";
@@ -73,8 +74,8 @@ describe("Neva contract", () => {
   it("separates ordinary pay and time from the optional drift premium", () => {
     const safe = nevaResult(100, 15, 0);
     const stylish = nevaResult(100, 15, 2);
-    expect(safe).toMatchObject({ score: 600, base: 380, driftBonus: 0, mastered: false });
-    expect(stylish).toMatchObject({ score: 800, base: safe.base, timeBonus: safe.timeBonus, driftBonus: 320, mastered: true });
+    expect(safe).toMatchObject({ score: 600, base: scaleMoney(380), driftBonus: 0, mastered: false });
+    expect(stylish).toMatchObject({ score: 800, base: safe.base, timeBonus: safe.timeBonus, driftBonus: 2 * scaleMoney(160), mastered: true });
     expect(nevaResult(89, 20, 2).mastered).toBe(false);
     expect(nevaResult(150, 99, 2).score).toBe(1000);
   });

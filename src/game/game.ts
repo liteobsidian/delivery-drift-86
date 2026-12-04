@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 import { formatCompactNumber } from "./number-format";
 import { vehicleStylePreview } from "./vehicle-style-preview";
 import { RaceNotices } from "./race-notices";
@@ -31,7 +32,7 @@ import { PROFILE_KEY, ProfileStore, type SaveStatus } from "./storage";
 import { AudioSystem } from "./audio";
 import { Input, type InputState } from "./input";
 import { driftLinkTime, driftTip, isControlledDrift } from "./drift-pay";
-import { EVENTS, nextEvent, canRace, isTokyoCareerDrift, mapOpen, settleEvent, goal, type CareerEvent } from "./career";
+import { EVENTS, nextEvent, canRace, isTokyoCareerDrift, mapOpen, settleEvent, goal, careerStarReward, type CareerEvent } from "./career";
 import { classifyReveals, PROGRESSION_LOCK } from "./progression-reveals";
 import { careerDeliveries, careerDeliveryChoices, careerDriftRoutes, careerFinals, careerTimeAttackCourse, TOKYO_DELIVERY, TOKYO_DRIFT } from "./career-routes";
 import { awardBridgeRim, BRIDGE_RIM, PETERBURG_DELIVERY } from "./peterburg-career";
@@ -81,6 +82,9 @@ type PracticeAttempt = { number: number; phase: PracticePhase; seconds: number; 
 const PRACTICE_PHASES = { approach: "Вход · разгон до линии", hold: "Удержание · держи занос", exit: "Выход · выпрями машину" };
 const WORLD_CACHE_LIMIT = 2;
 const NEVA_CAR = CARS.find(({ id }) => id === NEVA_CONTRACT.carId)!;
+const SIGN_REWARD = scaleMoney(12);
+const POLICE_CAPTURE_FINE = scaleMoney(350);
+const DRIFT_CREDIT_STEP = scaleMoney(5);
 const STOCK_UPGRADES: UpgradeLevels = { engine: 0, tires: 0, turbo: 0, suspension: 0 };
 const { start: NEVA_START, finish: NEVA_FINISH } = NEVA_CONTRACT;
 const SD = ROAD_W / 2 + 1.6; // stop-line distance from intersection center
@@ -1034,7 +1038,7 @@ export class Game {
         ${routeChoices}
         ${routeHint ? `<p class="career-route-hint">${routeHint}</p>` : ""}
         <ul>${[1,2,3].map(t => `<li><b aria-label="Звёзд: ${t}">${"★".repeat(t)}</b><span>${goal(event,t)}</span></li>`).join("")}</ul>
-        <div class="career-prize"><span>За новую звезду</span><strong>+ ₽${formatCompactNumber(100 + 50 * event.chapter)}</strong></div></div>
+        <div class="career-prize"><span>За новую звезду</span><strong>+ ₽${formatCompactNumber(careerStarReward(event.chapter))}</strong></div></div>
       <button class="career-launch" type="button" data-a="launch"><b>${this.profile.career[event.id] ? "Улучшить результат" : "На старт"}</b><i class="career-arrow" aria-hidden="true"></i></button>
     </aside>`;
   }
@@ -1054,7 +1058,7 @@ export class Game {
     }
     if (event.map === "tokyo") {
       this.startOrder({ id: this.orderId++, title: event.title, dest: TOKYO_DELIVERY.dest,
-        reward: 400, timeLimit: TOKYO_DELIVERY.timeLimit, fragility: 1, distance: 110 });
+        reward: scaleMoney(400), timeLimit: TOKYO_DELIVERY.timeLimit, fragility: 1, distance: 110 });
       return;
     }
     const route = this.careerDeliveryFor(event.map);
@@ -1558,7 +1562,7 @@ export class Game {
   }
 
   private get repairCost(): number {
-    return Math.round((100 - this.car.hp) * 3.5);
+    return scaleMoney((100 - this.car.hp) * 3.5);
   }
 
   private repairCar(): void {
@@ -1760,7 +1764,7 @@ export class Game {
       id: this.orderId++,
       title: route.title,
       dest: route.dest,
-      reward: Math.round(220 + distance * 1.2),
+      reward: scaleMoney(220 + distance * 1.2),
       timeLimit: route.timeLimit,
       fragility: 1,
       distance,
@@ -2127,7 +2131,7 @@ export class Game {
       if (!route) break;
       const { dest, distance } = route;
       const fragility = 0.8 + Math.random() * 1.0;
-      const reward = Math.round(
+      const reward = scaleMoney(
         180 + distance * 1.1 + fragility * 120 + Math.random() * 80
       );
       const timeLimit = Math.round(distance / 15 + 26 + Math.random() * 12);
@@ -2639,7 +2643,7 @@ export class Game {
       : mode === "delivery"
         ? [
             ["Заказ", `Береги груз от ударов и луж. Проезд на красный стоит ₽${formatCompactNumber(RED_LIGHT_FINE)}.`],
-            ["Премия", `Секунда заноса приносит ₽${formatCompactNumber(driftTip(1))}, сбитая вывеска — ₽12.`],
+            ["Премия", `Секунда заноса приносит ₽${formatCompactNumber(driftTip(1))}, сбитая вывеска — ₽${formatCompactNumber(SIGN_REWARD)}.`],
           ]
         : mode === "radio-silence"
           ? [
@@ -2670,8 +2674,9 @@ export class Game {
     </div>`;
   }
 
-  private addBonus(amount: number, label: string): void {
+  private addBonus(baseAmount: number, label: string): void {
     if (this.mode !== "delivery" || this.nevaRun) return;
+    const amount = scaleMoney(baseAmount);
     this.bonusMoney += amount;
     this.toast(`${label} · +₽${formatCompactNumber(amount)}`);
   }
@@ -2904,7 +2909,7 @@ export class Game {
     const signs = this.roadside.update(dt, {x:prevX,z:prevZ}, this.car.pos,
       !this.car.isFlipping && !this.car.wrecked && this.car.airY<1 && this.car.vel.lengthSq()>16);
     if (signs) {
-      const coins = signs*12;
+      const coins = signs * SIGN_REWARD;
       this.profile.money += coins;
       this.persistProfile();
       this.effects.spawnFlash(this.car.pos.x,this.car.pos.z,0xffce56);
@@ -2970,10 +2975,10 @@ export class Game {
         this.car.pos.z
       );
       if (caught) {
-        this.orderFines += 350;
+        this.orderFines += POLICE_CAPTURE_FINE;
         this.audio.fine();
         this.effects.spawnFlash(this.car.pos.x, this.car.pos.z, 0x3355ff);
-        this.toast("Вас поймали! Штраф −₽350", true);
+        this.toast(`Вас поймали! Штраф −₽${formatCompactNumber(POLICE_CAPTURE_FINE)}`, true);
         this.police.stop();
       } else if (this.police.dist > 75) {
         this.chaseEscape += dt;
@@ -3051,7 +3056,7 @@ export class Game {
       this.scrapeCooldown = Math.max(0, this.scrapeCooldown - dt);
       // hard landing after a jump
       if (res.landing > 6) {
-        const bonus = Math.min(150, Math.round(res.landing * 9));
+        const bonus = Math.min(150, res.landing * 9);
         this.addBonus(bonus, "Прыжок!");
         this.profile.stats.jumps += 1;
         this.grantAchievements();
@@ -3108,7 +3113,7 @@ export class Game {
       this.updateDriftChain(controlledDrift || this.driftLinkLeft > 0 ? res.drift : 0, res.speed, dt);
     }
     if (controlledDrift) this.paidDriftSeconds += dt;
-    if (!controlledDrift || driftTip(this.paidDriftSeconds) - this.driftCredited >= 5) this.creditDrift();
+    if (!controlledDrift || driftTip(this.paidDriftSeconds) - this.driftCredited >= DRIFT_CREDIT_STEP) this.creditDrift();
 
     // engine audio
     const rpm = Math.min(1, Math.abs(res.speed) / spec.topSpeed);
@@ -3522,7 +3527,7 @@ export class Game {
       if (event === BRIDGE_RIM_EVENT && awardBridgeRim(p, sectorBonus > 0, this.car.cargo)) {
         lines.push(`Получен комплект AE86 · ${BRIDGE_RIM.name}`);
       }
-      if (this.orderFines > 0) lines.push(`<span class="neg">Штрафы за красный: −₽${formatCompactNumber(this.orderFines)}</span>`);
+      if (this.orderFines > 0) lines.push(`<span class="neg">Штрафы: −₽${formatCompactNumber(this.orderFines)}</span>`);
       if (event) lines.push(`Выплата за заказ: ₽${formatCompactNumber(total)}`);
       if (this.car.hp < 50) lines.push('<span class="neg">Машине нужен ремонт</span>');
       p.money += total;
@@ -3545,7 +3550,7 @@ export class Game {
       }
       this.audio.success();
     } else {
-      const consolation = 40;
+      const consolation = scaleMoney(40);
       p.money += consolation;
       rewards.push({label:"Утешительные",amount:consolation});
       if (this.orderFines > 0) {

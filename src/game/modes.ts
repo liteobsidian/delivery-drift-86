@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 import type { CityPoint, TrafficRoute } from "./map-layouts";
 import { cityLayoutFor } from "./map-layouts";
 import type { ActivityMode, CarSpec, MapId, Profile } from "./types";
@@ -105,24 +106,19 @@ export function timeAttackMedal(course: TimeAttackCourse, elapsed: number): Meda
   return null;
 }
 
-/** Medal rewards are paid once per completed run; non-medal runs still earn a small purse. */
+const MEDAL_PRIZES = {
+  "radio-silence": { gold: 1300, silver: 800, bronze: 450 },
+  "drift-trial": { gold: 900, silver: 450, bronze: 180 },
+  "time-attack": { gold: 1100, silver: 650, bronze: 300 },
+} satisfies Record<GameMode, Record<MedalTier, number>>;
+
+/** Medal rewards are paid once per completed run; non-medal runs can earn a small purse. */
 export function modeReward(mode: GameMode, medal: MedalTier | null, score: number, finished = true): number {
   if (!finished) return 0;
-  if (mode === "radio-silence") {
-    if (medal === "gold") return 1300;
-    if (medal === "silver") return 800;
-    return medal === "bronze" ? 450 : 0;
-  }
-  if (mode === "drift-trial") {
-    if (medal === "gold") return 900;
-    if (medal === "silver") return 450;
-    if (medal === "bronze") return 180;
-    return score > 0 ? Math.max(40, Math.min(200, Math.round(score * 0.25))) : 0;
-  }
-  if (medal === "gold") return 1100;
-  if (medal === "silver") return 650;
-  if (medal === "bronze") return 300;
-  return 100;
+  if (medal) return scaleMoney(MEDAL_PRIZES[mode][medal]);
+  if (mode === "time-attack") return scaleMoney(100);
+  if (mode === "drift-trial" && score > 0) return scaleMoney(Math.max(40, Math.min(200, score * 0.25)));
+  return 0;
 }
 
 /** Evaluate the car’s purchase condition independently of the player’s balance. */

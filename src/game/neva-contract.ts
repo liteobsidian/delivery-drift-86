@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 import type { CityPoint } from "./map-layouts";
 
 interface Gate extends CityPoint { dx: number; dz: number; halfWidth: number }
@@ -12,8 +13,8 @@ export const NEVA_CONTRACT = {
   finish: { x: -74, z: 145 },
   timeLimit: 45,
   distance: 256,
-  reward: 380,
-  sectorBonus: 160,
+  reward: scaleMoney(380),
+  sectorBonus: scaleMoney(160),
   trafficSeed: 46051,
   maxScore: 1000,
 } as const;
@@ -121,7 +122,7 @@ export function nevaResult(cargo: number, timeLeft: number, cleanSectors: number
   return {
     score,
     base: Math.round(NEVA_CONTRACT.reward * (0.25 + 0.75 * cargoRatio)),
-    timeBonus: Math.round(timeRatio * 130),
+    timeBonus: scaleMoney(timeRatio * 130),
     driftBonus: cleanSectors * NEVA_CONTRACT.sectorBonus,
     mastered: cargo >= 90 && cleanSectors === NEVA_SECTORS.length,
   };

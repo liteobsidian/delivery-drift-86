@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 import type { CarSpec, MapId, UpgradeLevels } from "./types";
 
 /** World layout constants. */
@@ -43,18 +44,16 @@ export const DT = 1 / 60;
 export const MAX_STEPS = 5;
 
 /** Economy / rules tuning. */
-export const RED_LIGHT_FINE = 150; // money
+export const RED_LIGHT_FINE = scaleMoney(150);
 export const RED_LIGHT_SCORE = 200; // score points lost
 export const LIGHT_CYCLE = 7; // seconds per phase
 export const LIGHT_YELLOW = 1.6;
 
-export const UPGRADE_COST = [600, 1400, 3000]; // cost per level (level index 0..2)
+export const UPGRADE_COST = [600, 1400, 3000].map(scaleMoney); // cost per level (level index 0..2)
 export const UPGRADE_MAX = 3;
 
 export const SUPRA_PRICE = 4_500_000;
 export const SUPRA_UNLOCK_DELIVERIES = 8;
-
-export const DRIFT_TIP_DIV = 40; // drift score -> money tip divisor
 
 export interface UpgradeDef {
   key: keyof UpgradeLevels;

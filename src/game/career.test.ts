@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 import { expect, it } from "vitest";
 import {
   EVENTS,
@@ -24,7 +25,7 @@ it("links chapter finals to districts and pays only star improvements", () => {
     expect(settleEvent(p, event, false, three).earned).toBe(0);
     expect(settleEvent(p, event, true, one).earned).toBe(1);
     const bonus = settleEvent(p, event, true, three).bonus;
-    expect(bonus).toBe(2 * (100 + 50 * event.chapter));
+    expect(bonus).toBe(2 * scaleMoney(100 + 50 * event.chapter));
     expect(settleEvent(p, event, true, one).bonus).toBe(0);
     if (nextMap) expect(mapOpen(nextMap, p)).toBe(event.leg === 2);
   }
@@ -47,5 +48,5 @@ it("preserves earlier unlocks once, while new free-play records cannot unlock di
   expect(p.legacyMaps).toEqual(["tokyo", "yokohama", "spb", "sochi"]);
   p.deliveries = 50;
   expect(mapOpen("kazan", mergeProfileData(p))).toBe(false);
-  expect(p.money).toBe(987);
+  expect(p.money).toBe(scaleMoney(987));
 });

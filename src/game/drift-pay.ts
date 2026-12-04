@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 const MIN_SLIDE_RATIO = Math.tan(Math.PI / 15);
 const DRIFT_LINK_SECONDS = 0.18;
 
@@ -35,5 +36,5 @@ export function driftLinkTime(
 }
 
 export function driftTip(seconds: number) {
-  return Math.round(seconds * 35);
+  return scaleMoney(seconds * 35);
 }

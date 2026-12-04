@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 import { cityLayoutFor } from "./map-layouts";
 import type { CleanSector } from "./neva-contract";
 import type { Profile } from "./types";
@@ -22,7 +23,7 @@ export function awardBridgeRim(profile: Profile, cleanSector: boolean, cargo: nu
 export const PETERBURG_DELIVERY = {
   id: "west-bridge", start: { x: -64, z: 58, heading: -Math.PI / 2 },
   detail: "Пересеки западный мост. На съезде можно взять премию за чистый занос, а на набережной береги груз от луж.",
-  reward: 640, sectorBonus: 160, timeLimit: 72, distance: 296, trafficSeed: 86301,
+  reward: scaleMoney(640), sectorBonus: scaleMoney(160), timeLimit: 72, distance: 296, trafficSeed: 86301,
   stops: [BRIDGE, FINISH], labels: ["Западный мост", "Финиш на набережной"],
   line: [{ x: -116, z: 58 }, BRIDGE, { x: -116, z: 136 }, { x: -116, z: 138 }, { x: -115, z: 142 },
     { x: -112, z: 144 }, { x: -108, z: 145 }, { x: -100, z: 145 }, FINISH],

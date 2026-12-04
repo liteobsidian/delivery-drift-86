@@ -53,6 +53,7 @@ export interface Stats {
 export interface Profile {
   career: Record<string, number>;
   legacyMaps: MapId[];
+  economyVersion: number;
   money: number;
   deliveries: number;
   carId: string;

@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 /**
  * Achievements — static definitions + progress evaluation.
  * Unlocked ids are stored in Profile.unlockedAch; stats in Profile.stats.
@@ -39,7 +40,7 @@ function milestone(
   };
 }
 
-const FIRST_EARNINGS_TARGET = 1_000;
+const FIRST_EARNINGS_TARGET = scaleMoney(1_000);
 
 export const ACHIEVEMENTS: AchievementDef[] = [
   {

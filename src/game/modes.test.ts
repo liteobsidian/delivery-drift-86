@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 import { describe, expect, it } from "vitest";
 import { CARS } from "./config";
 import { MAP_IDS } from "./types";
@@ -17,17 +18,17 @@ describe("mode rewards and progression", () => {
     const score = finalDriftScore(499.6);
     expect(score).toBe(500);
     expect(driftMedal(score)).toBe("silver");
-    expect(modeReward("drift-trial", driftMedal(score), score)).toBe(450);
+    expect(modeReward("drift-trial", driftMedal(score), score)).toBe(scaleMoney(450));
   });
 
   it("pays for drift score even below bronze and scales rewards by medal", () => {
     expect(modeReward("drift-trial", null, 0)).toBe(0);
     expect(modeReward("drift-trial", null, 20)).toBeGreaterThan(0);
     expect(modeReward("drift-trial", null, 800, false)).toBe(0);
-    expect(modeReward("drift-trial", null, 800)).toBe(200);
-    expect(modeReward("drift-trial", "bronze", 250)).toBe(180);
-    expect(modeReward("drift-trial", "silver", 500)).toBe(450);
-    expect(modeReward("drift-trial", "gold", 750)).toBe(900);
+    expect(modeReward("drift-trial", null, 800)).toBe(scaleMoney(200));
+    expect(modeReward("drift-trial", "bronze", 250)).toBe(scaleMoney(180));
+    expect(modeReward("drift-trial", "silver", 500)).toBe(scaleMoney(450));
+    expect(modeReward("drift-trial", "gold", 750)).toBe(scaleMoney(900));
   });
 
   it("raises and caps the drift multiplier as the chain continues", () => {
@@ -63,10 +64,10 @@ describe("mode rewards and progression", () => {
   });
 
   it("pays the Time Attack medal tier", () => {
-    expect(modeReward("time-attack", null, 0)).toBe(100);
-    expect(modeReward("time-attack", "bronze", 0)).toBe(300);
-    expect(modeReward("time-attack", "silver", 0)).toBe(650);
-    expect(modeReward("time-attack", "gold", 0)).toBe(1100);
+    expect(modeReward("time-attack", null, 0)).toBe(scaleMoney(100));
+    expect(modeReward("time-attack", "bronze", 0)).toBe(scaleMoney(300));
+    expect(modeReward("time-attack", "silver", 0)).toBe(scaleMoney(650));
+    expect(modeReward("time-attack", "gold", 0)).toBe(scaleMoney(1100));
   });
 
   it("keeps delivery unlocks and adds mode achievement unlocks", () => {
@@ -116,7 +117,7 @@ describe("mode rewards and progression", () => {
   it("merges new nested stats into legacy saves", () => {
     const defaults = defaultProfile();
     const migrated = mergeProfileData({ money: 1200, stats: { jumps: 4 } });
-    expect(migrated.money).toBe(1200);
+    expect(migrated.money).toBe(scaleMoney(1200));
     expect(migrated.stats.jumps).toBe(4);
     expect(migrated.stats.timeAttackMedal).toBe(defaults.stats.timeAttackMedal);
     expect(migrated.stats.redLights).toBe(defaults.stats.redLights);

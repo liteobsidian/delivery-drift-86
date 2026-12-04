@@ -20,6 +20,7 @@ import { createServer } from "node:http";
 import { readdir, readFile } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
 import { buildForVerification } from "./verification-build.mjs";
+import { scaleMoney } from "../src/game/economy.ts";
 import { formatCompactNumber } from "../src/game/number-format.ts";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -554,7 +555,7 @@ for (const [mode, label] of [["drift-trial", "DRIFT TRIAL"], ["time-attack", "TI
   if (!(await page.getByText(label, { exact: true }).count())) fail(`${label} did not show its result`);
   if (!(await page.locator(".result.ok").count())) fail(`${label} did not finish successfully`);
   const after = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2") ?? "{}"));
-  const expectedReward = mode === "drift-trial" ? 450 : 1100;
+  const expectedReward = scaleMoney(mode === "drift-trial" ? 450 : 1100);
   if (after.deliveries !== before.deliveries) fail(`${label} incorrectly counted as a delivery`);
   if (after.money < before.money + expectedReward) fail(`${label} did not pay its medal reward`);
   if (after.totalEarn < (before.totalEarn ?? 0) + expectedReward) fail(`${label} reward was not added to career earnings`);
@@ -1121,10 +1122,10 @@ const prematureBridgePay = await page.evaluate(() => {
   return debug.profile().money !== before;
 });
 if (prematureBridgePay) fail("The west bridge paid its bonus before the delivery finished");
-await page.locator(".hud-drift").filter({hasText:"Чистый сектор · +₽160 к доставке"}).waitFor();
+await page.locator(".hud-drift").filter({hasText:`Чистый сектор · +₽${formatCompactNumber(scaleMoney(160))} к доставке`}).waitFor();
 await page.evaluate(() => window.__gameDebug.teleport(44, 145));
 await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
-await page.locator(".finish-reward").filter({hasText:"Чистый съезд с моста"}).getByText("₽160", {exact:true}).waitFor();
+await page.locator(".finish-reward").filter({hasText:"Чистый съезд с моста"}).getByText(`₽${formatCompactNumber(scaleMoney(160))}`, {exact:true}).waitFor();
 await page.locator(".result-lines").getByText("Получен комплект AE86 · Ледорез", {exact:true}).waitFor();
 if (!(await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")).neva.bridgeRim))) {
   fail("A clean West Bridge delivery did not save its AE86 rim reward");
@@ -1146,7 +1147,7 @@ for (const chapter of laterChapters) {
       if (await depot.getAttribute("aria-pressed") !== "true") fail("Kazan's route choice could not be selected by keyboard");
       await page.locator('[data-a="launch"]').click();
       await waitForRaceStart(page);
-      await page.locator(".hud-drift").filter({hasText:"Премия ₽190"}).waitFor();
+      await page.locator(".hud-drift").filter({hasText:`Премия ₽${formatCompactNumber(scaleMoney(190))}`}).waitFor();
       await page.evaluate(() => window.__gameDebug.teleport(73,57));
       await page.waitForFunction(() => window.__gameDebug.modeState().elapsed > 0.3);
       const depotGate = await page.evaluate(() => window.__gameDebug.orderDest());
@@ -1155,7 +1156,7 @@ for (const chapter of laterChapters) {
       await page.locator(".hud-order").filter({hasText:"2/2 · Финиш в слободе"}).waitFor();
       await page.evaluate(() => window.__gameDebug.teleport(73,57));
       await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
-      await page.locator(".finish-reward").filter({hasText:"Премия за срочный заказ"}).getByText("₽190", {exact:true}).waitFor();
+      await page.locator(".finish-reward").filter({hasText:"Премия за срочный заказ"}).getByText(`₽${formatCompactNumber(scaleMoney(190))}`, {exact:true}).waitFor();
       await page.locator('[data-a="career-next"]').click();
       await page.locator('[data-a="stage-10"]').click();
       await market.click();
@@ -1321,7 +1322,7 @@ await mobile.evaluate(() => { window.denyProfileWrite = false; });
 await notice.getByRole("button").tap();
 if (await notice.isVisible()) fail("Save warning remained after a successful retry");
 const saved = await mobile.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
-if (saved.money <= 21000 || saved.deliveries !== 8 || saved.weeklyCompletions["2026-11-16"]?.length !== 1 ||
+if (saved.money <= scaleMoney(21000) || saved.deliveries !== 8 || saved.weeklyCompletions["2026-11-16"]?.length !== 1 ||
     saved.weeklyCompletions["2026-11-23"]?.length || saved.mapId !== "tokyo") fail("Retry failed to retain the career and old weekly result");
 
 await mobile.locator('[data-a="menu"]').tap();
@@ -1486,7 +1487,7 @@ await nevaPage.evaluate(() => {
   debug.teleport(dest.x, dest.z);
 });
 await nevaPage.locator(".result.ok").waitFor();
-if (!(await nevaPage.getByText(/за занос \+₽320/).isVisible())) fail("Both clean sectors did not pay their bonus");
+if (!(await nevaPage.getByText(`за занос +₽${formatCompactNumber(2 * scaleMoney(160))}`, {exact:false}).isVisible())) fail("Both clean sectors did not pay their bonus");
 const resultSave = await nevaPage.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
 if (resultSave.deliveries !== 1 || !resultSave.neva.mastered || !resultSave.unlockedAch.includes("neva-master") ||
     resultSave.carId !== "ae86" || resultSave.ownedCars.includes("vaz2107turbo")) fail("The contract did not save its reward and preserve the original garage");
