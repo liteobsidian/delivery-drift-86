@@ -20,6 +20,7 @@ import { createServer } from "node:http";
 import { readdir, readFile } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
 import { buildForVerification } from "./verification-build.mjs";
+import { formatCompactNumber } from "../src/game/number-format.ts";
 import { extname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -1343,7 +1344,9 @@ await secondTab.getByRole("button", { name: "Ждать освобождения
 await mobile.close();
 await secondTab.locator(".home-career").waitFor();
 const displayedMoney = await secondTab.locator(".home-career > span").first().textContent();
-if (Number(displayedMoney.replace(/[^\d]/g, "")) !== saved.money) fail("The next tab did not load the latest progress");
+const restoredMoney = await secondTab.evaluate(() => window.__gameDebug.profile().money);
+if (restoredMoney !== saved.money) fail("The next tab did not load the latest progress");
+if (displayedMoney !== `₽${formatCompactNumber(saved.money)}`) fail("The next tab did not show the compact balance");
 if (await secondTab.locator('[data-a="event-dismiss"]').isVisible()) await secondTab.locator('[data-a="event-dismiss"]').tap();
 await secondTab.locator('[data-a="profile"]').tap();
 const row = secondTab.locator(".record-row").filter({ hasText: "Drift Trial" });
