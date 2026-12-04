@@ -164,7 +164,11 @@ await page.waitForFunction(() => window.__gameDebug.showroom().state === "ready"
 const beforeCover = carsRequested().length;
 await page.locator('[data-a="cars"]').click();
 const coverButton = page.locator('[data-a="inspect-next-car"]');
-if (await coverButton.count() !== 1 || await page.locator(".garage-tab-obscured").count() !== 8) {
+const rosterSize = Number((await page.locator(".car-counter").innerText()).split("/").at(-1));
+const openCars = page.locator(".garage-roster button[data-a^='inspect:']");
+if (await coverButton.count() !== 1 || await openCars.count() !== 1 ||
+    await openCars.first().getAttribute("data-a") !== "inspect:ae86" ||
+    await page.locator(".garage-tab-obscured").count() !== rosterSize - 2) {
   fail("The starter garage did not expose exactly one covered car");
 }
 await coverButton.press("Enter");
