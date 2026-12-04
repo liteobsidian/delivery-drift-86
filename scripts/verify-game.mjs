@@ -1411,7 +1411,7 @@ await radioPage.locator(".result.ok").waitFor();
 await radioPage.screenshot({ path: join(SHOTS, "mode-radio-silence-result.png") });
 const radioSave = await radioPage.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
 if (radioSave.stats.escapes !== 3 || radioSave.deliveries !== 0 || !radioSave.unlockedAch.includes("escapee") ||
-  radioSave.totalEarn !== 1300 || !(radioSave.records["tokyo:radio-silence:ae86"] >= 1250)) {
+  radioSave.totalEarn !== scaleMoney(1300) || !(radioSave.records["tokyo:radio-silence:ae86"] >= 1250)) {
   fail("Radio Silence did not persist three escapes, the gold payout and the record");
 }
 await radioPage.locator('[data-a="replay"]').click();
