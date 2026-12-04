@@ -1,3 +1,4 @@
+import { scaleMoney } from "./economy";
 import { expect, it } from "vitest";
 import { careerDeliveries, careerDeliveryChoices, careerDriftRoutes, careerTimeAttackCourse, TOKYO_DELIVERY, TOKYO_DRIFT } from "./career-routes";
 import { cityLayoutFor, isOnLayoutRoad } from "./map-layouts";
@@ -87,7 +88,7 @@ it("keeps both Kazan routes connected and sends the depot route through its new 
 });
 
 it("only pays the depot premium for both the time and cargo targets", () => {
-  expect(depotPremium(22, 99)).toBe(190);
+  expect(depotPremium(22, 99)).toBe(scaleMoney(190));
   expect(depotPremium(22.01, 100)).toBe(0);
   expect(depotPremium(18, 98.99)).toBe(0);
 });
