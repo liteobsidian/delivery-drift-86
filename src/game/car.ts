@@ -253,8 +253,7 @@ export class Car {
       // mid-roll: no control, slide to a stop
       this.flipT += dt;
       const p = Math.min(1, this.flipT / 0.9);
-      this.body.rotation.z =
-        this.flipDir * p * Math.PI * 2 * (this.spec.massFeel > 1.1 ? 1 : 1);
+      this.body.rotation.z = this.flipDir * p * Math.PI * 2;
       this.body.position.y = Math.sin(p * Math.PI) * 0.8;
       this.vel.multiplyScalar(1 - 2.2 * dt);
       this.pos.addScaledVector(this.vel, dt);
@@ -280,7 +279,7 @@ export class Car {
 
     // --- steering (less at high speed, inverted in reverse) ---
     const speedFactor = THREE.MathUtils.clamp(speed / 8, -1, 1);
-    const highSpeedDamp = 1 / (1 + Math.abs(speed) * 0.028);
+    const highSpeedDamp = 1 / (1 + Math.abs(speed) * 0.028 * this.spec.massFeel);
     const steerInput = -input.steer; // D (right) => heading decreases => +x travel
     this.heading += steerInput * this.spec.steerRate * speedFactor * highSpeedDamp * dt;
 
@@ -334,7 +333,7 @@ export class Car {
     speed = this.vel.dot(fwd2);
     tmpLat.copy(this.vel).addScaledVector(fwd2, -speed);
     const latMag = tmpLat.length();
-    this.lateralGripScale = handbrakeGrip(this.lateralGripScale, input.handbrake, dt);
+    this.lateralGripScale = handbrakeGrip(this.lateralGripScale, input.handbrake, dt * this.spec.stability);
     const gripRate =
       this.spec.grip *
       surfaceGrip *

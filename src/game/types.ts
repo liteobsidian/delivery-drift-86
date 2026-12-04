@@ -91,7 +91,7 @@ export interface CarSpec {
   brake: number;
   massFeel: number; // inertia factor (higher = floatier)
   cargoProtect: number; // 0..1 base suspension protection
-  stability: number; // rollover resistance
+  stability: number; // multiplier for grip recovery after releasing the handbrake
   price: number;
   /** deliveries required before the car can be bought (0 = always) */
   unlockDeliveries?: number;
