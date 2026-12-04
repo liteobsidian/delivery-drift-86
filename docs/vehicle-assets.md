@@ -162,3 +162,23 @@ rtk node scripts/vehicles/render-options.mjs --roster 350z r32
 Заднеприводная версия. [Спецификация BMW](https://newsroom.bmwgroup.com/emea/the-new-bmw-m3-competition-saloon-and-bmw-m4-competition-coupe/). Исходная модель BMW M4 Competition M Package от SRT Performance распространялась под [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Исходный GLB](https://github.com/coopercodes/bmwGLB/blob/09d92c7cecafb5a4b56122ba2fb24245c122f56e/bmw_m4_competition_m_package.glb) · [Атрибуция](https://github.com/coopercodes/bmwGLB) · [Страница источника](https://sketchfab.com/3d-models/bmw-m4-competition-m-package-5c0a2dafb1ad408d9fc9eeef9aee531b).
 
 При первой сборке Vite скачивает оригинальный GLB в `src/assets/vehicles2/m4-g82.glb`, сверяет SHA-256 и создаёт игровую копию с Meshopt. Исходная геометрия, материалы и ливрея используются как в оригинале. Загрузчик выравнивает направление, масштабирует до 4,794 м и ставит модель на пол.
+
+## Рыночные цены гаража
+
+Срез российских объявлений на 4 декабря 2026 года. Для серийных моделей брали медиану подходящих объявлений Дрома и сверяли порядок цен по Авто.ру. Учитывали поколение, а при наличии подходящей выборки также кузов, двигатель и привод. По модели с несколькими предложениями диапазон описывает доступную выборку. Доступ к выдаче Авито был ограничен.
+
+| Автомобиль | Цена в игре | Выборка и ориентиры |
+| --- | ---: | --- |
+| Toyota AE86 | Бесплатно | Стартовый автомобиль. Подготовленный AE86 за 2 млн ₽ даёт рыночный ориентир. [Дром](https://auto.drom.ru/krasnoyarsk/toyota/sprinter_trueno/212989510.html) |
+| LADA 2107 Turbo | 360 000 ₽ | Две подготовленные турбо-машины за 220 и 500 тыс. ₽. [Дром](https://auto.drom.ru/moscow/lada/2107/794975524.html) · [PROGONKI](https://progonki.com/market/927) |
+| Nissan 350Z | 2 100 000 ₽ | 16 машин 3,5 л, диапазон 1,2–3,5 млн ₽, медиана 2,125 млн ₽. [Дром](https://auto.drom.ru/nissan/350z/used/) · [Авто.ру](https://auto.ru/cars/nissan/350z/used/) |
+| Mitsubishi Lancer Evolution IX | 3 500 000 ₽ | 7 седанов, 2,4–11 млн ₽, медиана 3,5 млн ₽. [Дром](https://auto.drom.ru/mitsubishi/lancer_evolution/generation9/sedan/) · [Авто.ру](https://auto.ru/cars/mitsubishi/lancer_evolution/3484174/3480643/used/) |
+| Nissan Silvia S15 | 3 500 000 ₽ | 11 купе 2,0 л, 2,071–5,5 млн ₽, медиана 3,5 млн ₽. [Дром](https://auto.drom.ru/nissan/silvia/generation7/used/) · [Авто.ру](https://auto.ru/cars/nissan/silvia/8300599/used/) |
+| Subaru WRX STI VA | 3 900 000 ₽ | 6 машин, 3,2–4,8 млн ₽, медиана 3,925 млн ₽. [Дром](https://auto.drom.ru/subaru/wrx_sti/used/) · [Авто.ру](https://auto.ru/cars/subaru/wrx_sti/used/body-sedan/) |
+| Mazda RX‑7 FD | 4 000 000 ₽ | 4 обычных FD, 2,7–8,5 млн ₽, медиана 4 млн ₽. Лимитированная Spirit R была отдельным предложением. [Дром](https://auto.drom.ru/mazda/rx-7/generation3/used/) · [Авто.ру](https://auto.ru/cars/mazda/rx_7/used/) |
+| Toyota Supra A80 | 4 500 000 ₽ | 13 машин поколения A80, около 3–11 млн ₽, медиана 4,5 млн ₽. [Дром](https://auto.drom.ru/toyota/supra/generation4/used/) · [Авто.ру](https://auto.ru/cars/toyota/supra/8304263/8304264/all/) |
+| Nissan Skyline GT‑R R32 | 5 500 000 ₽ | 4 BNR32, 2,85–10 млн ₽, медиана 5,5 млн ₽. Объявление о машине под восстановление исключено из расчёта. [Дром](https://auto.drom.ru/nissan/skyline_gt-r/generation8/used/) · [Авто.ру](https://auto.ru/cars/nissan/skyline/used/displacement-2600/) |
+| Toyota GR Supra A90 | 7 000 000 ₽ | 14 машин 3,0 л из первой страницы выдачи, 5–11,75 млн ₽, медиана 6,975 млн ₽. [Дром](https://auto.drom.ru/toyota/supra/generation5/used/) · [Авто.ру](https://auto.ru/cars/toyota/supra/21515196/21515252/21515343/used/) |
+| BMW M4 Competition G82 | 8 100 000 ₽ | 14 заднеприводных Competition мощностью 510 л.с., 5,1–11 млн ₽, медиана 8,1295 млн ₽. [Дром](https://auto.drom.ru/bmw/m4/generation2/used/?privod=2) · [Авто.ру](https://auto.ru/cars/bmw/m4/22517298/all/drive-rear_wheel/) |
+| Honda NSX NA1 | 13 500 000 ₽ | Две машины 1991 года на Дроме за 12 и 15 млн ₽, медиана 13,5 млн ₽. [Дром](https://auto.drom.ru/honda/nsx/generation1/used/) · [Авто.ру](https://auto.ru/cars/honda/nsx/8294456/used/) |
+| Nissan Skyline GT‑R R34 | 23 000 000 ₽ | Единичный игровой ориентир по BNR34 без ПТС. Второе актуальное объявление — лимитированный V‑Spec II Nür за 47 млн ₽. [Авто.ру, 1999](https://auto.ru/cars/used/sale/nissan/skyline/1160160568-8d507d09/) · [Авто.ру, Nür](https://auto.ru/cars/used/sale/nissan/skyline/1128111266-ada7123c/) |

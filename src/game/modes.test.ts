@@ -88,12 +88,19 @@ describe("mode rewards and progression", () => {
     const m4 = CARS.find(car => car.id === "m4-g82")!;
     expect(canUnlockCar(m4, mergeProfileData({ deliveries: 1000, ownedCars: ["ae86"] }))).toBe(false);
     expect(canUnlockCar(m4, mergeProfileData({ deliveries: 0, ownedCars: ["ae86", "r32"] }))).toBe(true);
-    expect(m4.price).toBeGreaterThan(Math.max(...CARS.filter(car => car !== m4).map(car => car.price)));
   });
 
-  it("keeps the Subaru in the ninth roster slot and preserves its progression in saves", () => {
-    const subaru = CARS[8];
-    expect(subaru).toMatchObject({ id: "subaru", glb: "subaru", price: 48000 });
+  it("orders the free starter and garage purchases by price, with the LADA as the cheapest purchase", () => {
+    expect(CARS[0]).toMatchObject({ id: "ae86", price: 0 });
+    expect(CARS[1]).toMatchObject({ id: "vaz2107turbo", price: 360_000 });
+    expect(CARS.at(-1)).toMatchObject({ id: "r34", price: 23_000_000 });
+    const prices = CARS.map(car => car.price);
+    expect(prices).toEqual([...prices].sort((a, b) => a - b));
+  });
+
+  it("preserves the Subaru identity and progression in saves after the roster is reordered", () => {
+    const subaru = CARS.find(({ id }) => id === "subaru")!;
+    expect(subaru.glb).toBe("subaru");
     const profile = mergeProfileData({ carId: "subaru", ownedCars: ["ae86", "subaru"], deliveries: 51 });
     expect(profile.carId).toBe("subaru");
     expect(profile.ownedCars).toContain("subaru");
