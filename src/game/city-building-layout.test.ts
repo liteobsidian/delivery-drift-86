@@ -5,7 +5,7 @@ import { createBuildingGeometry } from "./city-architecture";
 
 const expectedInfill = {
   tokyo: [635, "9863f6cd"],
-  yokohama: [364, "aba81db8"],
+  yokohama: [358, "9efb6794"],
   spb: [694, "3bfc9fd7"],
   kazan: [561, "9a4e8627"],
   sochi: [632, "13fdde24"],

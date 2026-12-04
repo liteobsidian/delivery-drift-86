@@ -1,4 +1,4 @@
-import { cityLayoutFor, type CityPoint } from "./map-layouts";
+import { cityLayoutFor, PORT_TERMINAL_CHICANE, type CityPoint } from "./map-layouts";
 
 export const PORT_DELIVERY_START = { x: 156, z: -26.84, heading: Math.atan2(-46, 1.84) };
 const PIER = { x: 103, z: 85 };
@@ -23,10 +23,10 @@ export const PORT_DELIVERIES = [
       { x: 0, z: 43 }, { x: 40, z: 47 }, QUAY_GATE, { x: 92, z: 52 }, { x: 103, z: 60 }, PIER],
   },
   {
-    id: "terminal", title: "Через терминал", detail: "Короткий проезд и резкий поворот перед погрузочной дорогой.",
+    id: "terminal", title: "Через терминал", detail: "Сбавь скорость под краном, пройди шикану между контейнерами и выходи к причалу 03.",
     reward: 650, timeLimit: 34, trafficSeed: 86202,
     stops: [TERMINAL_GATE, LOADING_GATE, PIER], labels: ["Терминал", "Погрузочный проезд", "Восточный причал"],
-    line: [{ x: 139.34, z: -26.17 }, TERMINAL_GATE, { x: 121, z: 27 }, { x: 105, z: 42 }, { x: 94, z: 42.88 },
+    line: [{ x: 139.34, z: -26.17 }, TERMINAL_GATE, ...PORT_TERMINAL_CHICANE, { x: 105, z: 42 }, { x: 94, z: 42.88 },
       { x: 90, z: 44 }, { x: 87.5, z: 46.5 }, { x: 88, z: 49.5 }, LOADING_GATE, { x: 103, z: 60 }, PIER],
   },
 ].map(route => ({ ...route, start: PORT_DELIVERY_START, distance: routeDistance(route.line) }));

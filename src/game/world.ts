@@ -20,6 +20,8 @@ import { StreetLights } from "./street-lights";
 import { paintRoadSurface, transverseMarking } from "./road-surface";
 import { buildRampArrows, buildRampSurface, rampProfileHeight, RAMP_ARROW_LEAD, RAMP_HEIGHT, type Ramp } from "./ramps";
 import { isOpenWater } from "./water-hazard";
+import { loadGlbModel } from "./glb";
+import terminalContainerUrl from "../assets/props/port-meshopt/shipping-container.glb?url";
 
 export type { Ramp } from "./ramps";
 
@@ -746,7 +748,7 @@ export class World {
       g.save();
       g.translate(u(site.x), v(site.z));
       g.rotate(site.rotation);
-      g.fillStyle = site.kind === "pier" ? "#59676b" : site.kind === "container-yard" ? "#3c4a50" : site.kind === "tank-farm" ? "#454d4c" : "#4a5559";
+      g.fillStyle = site.kind === "pier" ? "#59676b" : (site.kind === "container-yard" || site.kind === "container-row") ? "#3c4a50" : site.kind === "tank-farm" ? "#454d4c" : "#4a5559";
       g.fillRect(-w(site.width / 2), -w(site.depth / 2), w(site.width), w(site.depth));
       g.strokeStyle = site.kind === "container-yard" ? "rgba(237,181,81,.74)" : "rgba(157,180,178,.48)";
       g.lineWidth = w(0.65);
@@ -869,6 +871,7 @@ export class World {
     const group = new THREE.Group();
     group.name = "port-warehouses-and-containers";
     const stats = { warehouses: 0, containerStacks: 0, containerInstances: 0, piers: 0, cargoShips: 0, tankFarms: 0 };
+    const terminalRows: { place: THREE.Group; fallback: THREE.Group; width: number; depth: number }[] = [];
     const unitBox = new THREE.BoxGeometry(1, 1, 1);
     const cranePaint = new THREE.MeshStandardMaterial({ color: 0xd7ded7, roughness: 0.82, metalness: 0.16, map: this.makeWarehouseTexture() });
     const roofMat = new THREE.MeshStandardMaterial({ color: 0x48555a, roughness: 0.76, metalness: 0.28 });
@@ -946,6 +949,18 @@ export class World {
         }
         addBuildingBounds(site, 0, 0, width, depth);
         stats.warehouses++;
+        continue;
+      }
+
+      if (site.kind === "container-row") {
+        const place = addSite(site, "container-row");
+        const fallback = new THREE.Group();
+        place.add(fallback);
+        for (const y of [1.4, 4.2]) addBox(fallback, containerMat, 0, y, 0, site.width, 2.8, site.depth);
+        this.addBuildingCollider(site.x, site.z, site.width, site.depth, site.rotation);
+        terminalRows.push({ place, fallback, width: site.width, depth: site.depth });
+        stats.containerStacks++;
+        stats.containerInstances += 2;
         continue;
       }
 
@@ -1032,6 +1047,23 @@ export class World {
         for (const x of [-site.width / 2 + 0.5, site.width / 2 - 0.5]) {
           addBox(place, trimMat, x, ROAD_DECK_Y + 0.015, 0, 0.24, 0.03, site.depth * 0.92);
         }
+        if (site.id === "east-loading-pier") {
+          const apron = new THREE.Group();
+          apron.name = "east-loading-apron-markings";
+          place.add(apron);
+          const paint = new THREE.MeshBasicMaterial({ color: 0xd8bc80 });
+          const deckHeight = ROAD_DECK_Y + 0.023;
+          for (const side of [-1, 1]) {
+            addBox(apron, paint, side * 7.8, deckHeight, 3, 0.18, 0.018, 19);
+            const x = side * 10;
+            for (const z of [-5, 6, 12]) {
+              addBox(apron, trimMat, x, 0.38, z, 0.18, 0.76, 0.18);
+              addBox(apron, paint, x, 0.8, z, 0.28, 0.13, 0.27);
+              addBuildingBounds(site, x, z, 0.28, 0.27);
+            }
+          }
+          addBox(apron, paint, 0, deckHeight, 9.5, 15.6, 0.018, 0.25);
+        }
         stats.piers++;
         continue;
       }
@@ -1071,6 +1103,35 @@ export class World {
         }
         stats.cargoShips++;
       }
+    }
+    if (terminalRows.length) {
+      void loadGlbModel(terminalContainerUrl, { noseRotY: 0, targetLength: 1 }).then(({ root, size }) => {
+        if (!this.group.getObjectByName(group.name)) {
+          root.traverse((node) => {
+            if (!(node instanceof THREE.Mesh)) return;
+            node.geometry.dispose();
+            const material = node.material as THREE.MeshStandardMaterial;
+            material.map?.dispose();
+            material.dispose();
+          });
+          return;
+        }
+        root.traverse((node) => {
+          if (!(node instanceof THREE.Mesh)) return;
+          node.castShadow = true;
+          node.receiveShadow = true;
+        });
+        for (const { place, fallback, width, depth } of terminalRows) {
+          for (const y of [0, 2.8]) {
+            const container = root.clone(true);
+            container.name = "kenney-terminal-container";
+            container.scale.multiply(new THREE.Vector3(width / size.x, 2.8 / size.y, depth / size.z));
+            container.position.y = y;
+            place.add(container);
+          }
+          fallback.visible = false;
+        }
+      }).catch(() => { /* Keep the same solid footprints when the visual asset is unavailable. */ });
     }
     group.userData.portStats = stats;
     return group;
@@ -1124,10 +1185,40 @@ export class World {
         lamp.position.set(x, h + 1.15, 0);
         crane.add(lamp);
       }
+      if (site.id === "east-terminal-entry" || site.id === "east-gantry-crane") {
+        const sign = this.buildTerminalSign(site.id === "east-terminal-entry" ? "ТЕРМИНАЛ 03  ↑" : "ПРИЧАЛ 03");
+        // Keep the approach board beside the route marker in the chase camera.
+        const entry = site.id === "east-terminal-entry";
+        sign.position.set(entry ? w * 0.24 : 0, h - (entry ? 5 : 2.1), -d * 0.38 - 0.84);
+        crane.add(sign);
+      }
       craneCount++;
     }
     group.userData.gantryCranes = craneCount;
     return group;
+  }
+
+  private buildTerminalSign(label: string): THREE.Mesh {
+    const canvas = document.createElement("canvas");
+    canvas.width = 256;
+    canvas.height = 64;
+    const context = canvas.getContext("2d")!;
+    context.fillStyle = "#18232b";
+    context.fillRect(0, 0, 256, 64);
+    context.strokeStyle = "#e7af60";
+    context.lineWidth = 3;
+    context.strokeRect(4, 4, 248, 56);
+    context.font = "bold 28px sans-serif";
+    context.fillStyle = "#fff1d2";
+    context.textAlign = "center";
+    context.textBaseline = "middle";
+    context.fillText(label, 128, 33);
+    const map = new THREE.CanvasTexture(canvas);
+    map.colorSpace = THREE.SRGBColorSpace;
+    const sign = new THREE.Mesh(new THREE.PlaneGeometry(12, 3), new THREE.MeshBasicMaterial({ map }));
+    sign.name = "east-terminal-wayfinding";
+    sign.rotation.y = Math.PI;
+    return sign;
   }
 
   private makeContainerTexture(): THREE.CanvasTexture {

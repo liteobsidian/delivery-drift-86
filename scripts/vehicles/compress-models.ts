@@ -10,8 +10,13 @@ import { MeshoptEncoder } from "meshoptimizer";
 const root = fileURLToPath(new URL("../../", import.meta.url));
 
 export async function compressVehicleModels(projectRoot = root): Promise<void> {
-  const source = join(projectRoot, "src/assets/vehicles2");
-  const output = join(projectRoot, "src/assets/vehicles2-meshopt");
+  await compressModelDirectory(projectRoot, "vehicles2", "vehicles2-meshopt");
+  await compressModelDirectory(projectRoot, "props/port", "props/port-meshopt");
+}
+
+async function compressModelDirectory(projectRoot: string, sourcePath: string, outputPath: string): Promise<void> {
+  const source = join(projectRoot, "src/assets", sourcePath);
+  const output = join(projectRoot, "src/assets", outputPath);
   const files = (await readdir(source, { withFileTypes: true }))
     .filter(entry => entry.isFile() && entry.name.endsWith(".glb"))
     .map(entry => entry.name)

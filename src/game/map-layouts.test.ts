@@ -237,7 +237,7 @@ describe("hand-authored city layouts", () => {
       for (const road of layout.roads) {
         expect(road.points.length).toBeGreaterThanOrEqual(2);
         expect(road.width).toBeGreaterThanOrEqual(8);
-        expect(road.width).toBeLessThanOrEqual(16);
+        expect(road.width).toBeLessThanOrEqual(road.id === "east-loading-apron" ? 18 : 16);
       }
     }
   });

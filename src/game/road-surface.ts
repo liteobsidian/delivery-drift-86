@@ -105,6 +105,24 @@ export function paintRoadSurface(
     g.stroke();
   }
 
+  const terminal = layout.roads.find(({ id }) => id === "east-terminal-road");
+  if (terminal) {
+    // Short, transverse warning bars ahead of the first change of direction.
+    const [a, b] = terminal.points.slice(3, 5);
+    const length = Math.hypot(b.x - a.x, b.z - a.z);
+    const sideX = (b.z - a.z) / length * 3.3;
+    const sideZ = (a.x - b.x) / length * 3.3;
+    g.setLineDash([]);
+    g.strokeStyle = "#dcae62";
+    g.lineWidth = size(0.28);
+    for (const fraction of [0.26, 0.5, 0.7]) {
+      const x = a.x + (b.x - a.x) * fraction;
+      const z = a.z + (b.z - a.z) * fraction;
+      trace([{ x: x - sideX, z: z - sideZ }, { x: x + sideX, z: z + sideZ }]);
+      g.stroke();
+    }
+  }
+
   g.globalAlpha = 1;
   g.fillStyle = "rgba(216,219,214,.62)";
   const crosswalkOffset = ROAD_W / 2 + 0.35;

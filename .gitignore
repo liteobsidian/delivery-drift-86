@@ -16,6 +16,7 @@ dist-ssr
 verification-shots
 __pycache__/
 /src/assets/vehicles2-meshopt/
+/src/assets/props/port-meshopt/
 
 # Editor directories and files
 .vscode/*

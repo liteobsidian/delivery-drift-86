@@ -118,6 +118,25 @@ it("keeps the bridge wheel locked until a clean sector with the cargo target, th
   });
 });
 
+it("threads the terminal shortcut between container rows and gives both routes the full pier apron", () => {
+  const layout = cityLayoutFor("yokohama");
+  const road = layout.roads.find(({ id }) => id === "east-terminal-road")!;
+  const apron = layout.roads.find(({ id }) => id === "east-loading-apron")!;
+  const shortcut = PORT_DELIVERIES[1];
+  const bends = road.points.filter(({ z }) => z > 0 && z < 40);
+  expect(bends).toHaveLength(6);
+  expect(Math.min(...bends.map(({ x }) => x))).toBeLessThan(118);
+  expect(bends.slice(2, 5).some(({ x }) => x >= 120)).toBe(true);
+  for (const point of bends) expect(shortcut.line).toContainEqual(point);
+  expect(layout.portSites.filter(({ kind }) => kind === "container-row")).toHaveLength(3);
+  expect(layout.portSites.find(({ id }) => id === "east-terminal-entry")?.kind).toBe("gantry-crane");
+  expect(apron.width).toBeGreaterThanOrEqual(17);
+  for (const route of PORT_DELIVERIES) {
+    const finish = route.stops.at(-1)!;
+    for (const side of [-1, 1]) expect(isOnLayoutRoad(layout, finish.x + side * 8, finish.z + 5)).toBe(true);
+  }
+});
+
 it("builds two genuinely different port deliveries that reach the same pier", () => {
   const [wide, shortcut] = PORT_DELIVERIES;
   for (const route of PORT_DELIVERIES) {

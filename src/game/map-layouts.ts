@@ -22,7 +22,7 @@ export interface CityLandmark {
   depth: number;
   rotation: number;
 }
-export type PortSiteKind = "warehouse" | "container-yard" | "gantry-crane" | "pier" | "cargo-ship" | "tank-farm";
+export type PortSiteKind = "warehouse" | "container-yard" | "container-row" | "gantry-crane" | "pier" | "cargo-ship" | "tank-farm";
 export interface PortSite {
   id: string;
   kind: PortSiteKind;
@@ -69,6 +69,11 @@ const legacyDriftRoads: RoadPath[] = [
 ];
 
 /** Original hand-authored neighborhood street plans. Coordinates are world units. */
+export const PORT_TERMINAL_CHICANE = [
+  { x: 126, z: 6 }, { x: 121, z: 10 }, { x: 116, z: 17 },
+  { x: 116, z: 22 }, { x: 121, z: 28 }, { x: 116, z: 35 },
+];
+
 export const KAZAN_DEPOT_LINK = [
   { x: 38.44, z: 41 }, { x: 47, z: 43.7 }, { x: 54.5, z: 42.5 },
   { x: 62, z: 44.5 }, { x: 68, z: 49 }, { x: 73, z: 57 },
@@ -144,12 +149,13 @@ export const CITY_LAYOUTS: Record<MapId, CityLayout> = {
       road("east-loading-road", [
         { x: 80, z: 44 }, { x: 92, z: 52 }, { x: 103, z: 60 }, { x: 103, z: 98 },
       ], 10),
+      road("east-loading-apron", [{ x: 103, z: 76 }, { x: 103, z: 94 }], 18),
       road("west-yard-road", [
         { x: -102, z: 43.5 }, { x: -78, z: 24 }, { x: -72, z: -8 },
       ], 11),
       road("east-terminal-road", [
         { x: 162, z: -96 }, { x: 155, z: -65 }, { x: 145, z: -39 },
-        { x: 130, z: -5 }, { x: 121, z: 27 }, { x: 105, z: 42 },
+        { x: 130, z: -5 }, ...PORT_TERMINAL_CHICANE, { x: 105, z: 42 },
       ], 11),
       road("west-terminal-loop", [
         { x: -144, z: -42 }, { x: -126, z: -59 }, { x: -101, z: -68 }, { x: -84, z: -55 },
@@ -196,12 +202,16 @@ export const CITY_LAYOUTS: Record<MapId, CityLayout> = {
       { id: "west-gate-container-yard", kind: "container-yard", x: -191, z: 5, width: 24, depth: 16, rotation: 0 },
       { id: "south-container-yard", kind: "container-yard", x: 60, z: -90, width: 40, depth: 22, rotation: -0.04 },
       { id: "east-container-yard", kind: "container-yard", x: 187, z: 60, width: 28, depth: 18, rotation: 0 },
+      { id: "east-terminal-entry", kind: "gantry-crane", x: 117.43, z: 15, width: 28, depth: 5, rotation: 0.3 },
+      { id: "terminal-row-entry", kind: "container-row", x: 134, z: 15, width: 3.2, depth: 9.2, rotation: 0.5 },
+      { id: "terminal-row-apex", kind: "container-row", x: 105.3, z: 21, width: 3.2, depth: 14.4, rotation: 0 },
+      { id: "terminal-row-exit", kind: "container-row", x: 133, z: 25.5, width: 3.2, depth: 6, rotation: Math.PI / 2 },
       { id: "east-tank-farm", kind: "tank-farm", x: 190, z: -112, width: 22, depth: 18, rotation: 0 },
       { id: "west-gantry-crane", kind: "gantry-crane", x: 29, z: 85, width: 30, depth: 20, rotation: 0 },
-      { id: "east-gantry-crane", kind: "gantry-crane", x: 103, z: 85, width: 30, depth: 20, rotation: 0 },
+      { id: "east-gantry-crane", kind: "gantry-crane", x: 103, z: 85, width: 34, depth: 20, rotation: 0 },
       { id: "west-loading-pier", kind: "pier", x: 29, z: 85, width: 30, depth: 50, rotation: 0 },
       { id: "cargo-pier", kind: "pier", x: 73, z: 85, width: 18, depth: 58, rotation: 0 },
-      { id: "east-loading-pier", kind: "pier", x: 103, z: 83, width: 30, depth: 54, rotation: 0 },
+      { id: "east-loading-pier", kind: "pier", x: 103, z: 83, width: 32, depth: 54, rotation: 0 },
       { id: "moored-cargo-ship", kind: "cargo-ship", x: 90, z: 125, width: 60, depth: 17, rotation: 0 },
     ],
     landmarks: [

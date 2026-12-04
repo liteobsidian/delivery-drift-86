@@ -999,11 +999,20 @@ await page.locator('[data-a="launch"]').click();
 const portStart = await page.evaluate(() => window.__gameProbe());
 const wideTarget = await page.evaluate(() => window.__gameDebug.orderDest());
 if (wideTarget.x !== 0 || wideTarget.z !== 17) fail("The wide port route did not start at its avenue gate");
-await page.keyboard.press("Escape");
-await page.locator('[data-a="quit"]').click();
+await waitForRaceStart(page);
+for (const [index, stop] of [{ x: 0, z: 17 }, { x: 80, z: 44 }, { x: 103, z: 85 }].entries()) {
+  await page.evaluate(({ x, z }) => window.__gameDebug.teleport(x, z), stop);
+  if (index < 2) await page.waitForFunction(({ x, z }) => {
+    const next = window.__gameDebug.orderDest();
+    return next && (next.x !== x || next.z !== z);
+  }, stop);
+}
+await page.getByText("ЭТАП ПРОЙДЕН", { exact: true }).waitFor();
+await page.locator('[data-a="menu"]').click();
 await page.locator('[data-a="play"]').click();
 await page.locator('[data-a="career"]').click();
 await page.locator('[data-a="chapter-1"]').click();
+await page.locator('[data-a="stage-4"]').click();
 await shortPort.focus();
 await shortPort.press("Enter");
 if ((await shortPort.getAttribute("aria-pressed")) !== "true") fail("The shortcut could not be selected");
@@ -1016,6 +1025,15 @@ await page.evaluate(() => window.__gameDebug.teleport(103, 85));
 await page.waitForFunction(() => window.__gameDebug.modeState().elapsed > 0.2);
 const stopAfterSkip = await page.evaluate(() => window.__gameDebug.orderDest());
 if (stopAfterSkip.x !== 130 || stopAfterSkip.z !== -5) fail("Skipping the terminal finished the shortcut");
+await page.waitForFunction(() => {
+  const { scene, roadProbe, resolveBoundary } = window.__gameDebug;
+  const entry = scene.getObjectByName("gantry-crane-east-terminal-entry");
+  const row = scene.getObjectByName("container-row-terminal-row-apex");
+  const apron = scene.getObjectByName("east-loading-apron-markings");
+  const contact = resolveBoundary(105.3, 21);
+  return entry?.getObjectByName("east-terminal-wayfinding") && row?.getObjectByName("kenney-terminal-container") &&
+    apron && roadProbe(111, 90).onRoad && (contact.x !== 105.3 || contact.z !== 21);
+});
 const portStops = [{ x:130, z:-5 }, {x:91, z:52.5}, {x:103, z:85}];
 for (const [index, stop] of portStops.entries()) {
   await page.evaluate(({x,z}) => window.__gameDebug.teleport(x,z), stop);
