@@ -1178,11 +1178,12 @@ export class Game {
     const detail = this.screenEl.querySelector<HTMLElement>(".garage-detail")!;
     detail.dataset.covered = String(this.carRevealStates()[this.garageIndex] === "preview");
     if (detail.dataset.covered === "true") {
+      const prerequisite = CARS.find(({ id }) => id === car.unlockOwnedCar);
       const achievement = ACHIEVEMENTS.find(({ id }) => id === car.unlockAchievement);
       detail.innerHTML = `<div class="garage-locked-brief">
         <span class="garage-status">${PROGRESSION_LOCK} Следующая машина</span>
         <h3 id="garage-car-name">Под накидкой</h3>
-        <p>Доставки · ${p.deliveries} из ${car.unlockDeliveries ?? 0}</p>
+        <p>${prerequisite ? `Открывается после покупки ${prerequisite.name}` : `Доставки · ${p.deliveries} из ${car.unlockDeliveries ?? 0}`}</p>
         ${achievement ? `<p>Или достижение «${achievement.name}»</p>` : ""}</div>`;
       this.markInspectedCar("inspect-next-car");
       return;
@@ -1199,6 +1200,7 @@ export class Game {
       [NEVA_CAR.id]: ["https://sketchfab.com/3d-models/lada-2107-low-poly-5959908e4e304234b22f3436291cb588", "Кузов · Name’s_Been_Classified · CC BY 4.0"],
       "350z": ["https://github.com/liteobsidian/delivery-drift-86/blob/main/docs/vehicle-assets.md#openx-assets", "Модель · Blue3D и OpenX Assets"],
       r32: ["https://github.com/liteobsidian/delivery-drift-86/blob/main/docs/vehicle-assets.md#openx-assets", "Модель · Blue3D и OpenX Assets"],
+      "m4-g82": ["https://github.com/liteobsidian/delivery-drift-86/blob/main/docs/vehicle-assets.md#bmw-m4-competition-g82", "Модель · SRT Performance · CC BY 4.0"],
       "supra-a90": ["https://sketchfab.com/3d-models/toyota-supra-mk5-a90-30528ef37af844919074498f979b9515", "Кузов · pryanex · CC BY 4.0 · доработан"],
     };
     const credit = credits[car.id];

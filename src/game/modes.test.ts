@@ -84,6 +84,13 @@ describe("mode rewards and progression", () => {
     expect(canUnlockCar(evo, profile)).toBe(true);
   });
 
+  it("unlocks the BMW M4 only after the Skyline R32 has been purchased", () => {
+    const m4 = CARS.find(car => car.id === "m4-g82")!;
+    expect(canUnlockCar(m4, mergeProfileData({ deliveries: 1000, ownedCars: ["ae86"] }))).toBe(false);
+    expect(canUnlockCar(m4, mergeProfileData({ deliveries: 0, ownedCars: ["ae86", "r32"] }))).toBe(true);
+    expect(m4.price).toBeGreaterThan(Math.max(...CARS.filter(car => car !== m4).map(car => car.price)));
+  });
+
   it("keeps the Subaru in the ninth roster slot and preserves its progression in saves", () => {
     const subaru = CARS[8];
     expect(subaru).toMatchObject({ id: "subaru", glb: "subaru", price: 48000 });

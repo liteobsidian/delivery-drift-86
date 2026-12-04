@@ -39,3 +39,6 @@ __pycache__/
 # Local isolated feature worktrees
 .worktrees/
 .superpowers/
+
+# Pinned upstream vehicle downloaded by the build
+/src/assets/vehicles2/m4-g82.glb

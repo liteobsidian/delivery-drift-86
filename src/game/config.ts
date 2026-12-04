@@ -278,6 +278,26 @@ export const CARS: CarSpec[] = [
     body: "coupe",
     glb: "r32",
   },
+  {
+    id: "m4-g82",
+    name: "BMW M4 Competition",
+    drivetrain: "RWD",
+    topSpeed: 60,
+    accel: 31,
+    grip: 9.0,
+    steerRate: 2.45,
+    brake: 36,
+    massFeel: 1.28,
+    cargoProtect: 0.13,
+    stability: 1.35,
+    price: 100000,
+    unlockOwnedCar: "r32",
+    color: 0xffffff,
+    preserveFactoryMaterials: true,
+    accent: 0x14161c,
+    body: "coupe",
+    glb: "m4-g82",
+  },
 ];
 
 /** Courier ranks by lifetime deliveries. */

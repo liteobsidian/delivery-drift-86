@@ -77,12 +77,13 @@ export interface Profile {
   neva: { bestScore: number; mastered: boolean; seenHelp: boolean; bridgeRim: boolean };
 }
 
-export type HeroModelKey = "ae86" | "supra" | "silvia" | "rx7" | "r34" | "nsx" | "evo" | "vaz2107turbo" | "subaru" | "supra-a90" | "350z" | "r32";
+export type HeroModelKey = "ae86" | "supra" | "silvia" | "rx7" | "r34" | "nsx" | "evo" | "vaz2107turbo" | "subaru" | "supra-a90" | "350z" | "r32" | "m4-g82";
 
 export interface CarSpec {
   id: string;
   name: string;
   drivetrain?: "RWD" | "AWD";
+  preserveFactoryMaterials?: boolean;
   topSpeed: number; // units/s
   accel: number; // units/s^2 at 0 speed
   grip: number; // lateral velocity kill rate (1/s)
@@ -94,6 +95,7 @@ export interface CarSpec {
   price: number;
   /** deliveries required before the car can be bought (0 = always) */
   unlockDeliveries?: number;
+  unlockOwnedCar?: string;
   /** Achievement that can also unlock the car, as an alternative to deliveries. */
   unlockAchievement?: string;
   color: number;

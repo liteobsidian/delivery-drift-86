@@ -20,6 +20,7 @@ import silviaUrl from "../assets/vehicles2-meshopt/silvia-rig.glb?url";
 import rx7Url from "../assets/vehicles2-meshopt/rx7-rig.glb?url";
 import z350Url from "../assets/vehicles2-meshopt/350z-rig.glb?url";
 import r32Url from "../assets/vehicles2-meshopt/r32-rig.glb?url";
+import m4Url from "../assets/vehicles2-meshopt/m4-g82.glb?url";
 import r34Url from "../assets/vehicles2-meshopt/r34-rig.glb?url";
 import nsxUrl from "../assets/vehicles2-meshopt/nsx-rig.glb?url";
 import evoUrl from "../assets/vehicles2-meshopt/evo-rig.glb?url";
@@ -99,6 +100,7 @@ const HERO_GLBS: Record<HeroModelKey, { url: string; noseRotY: number; len: numb
   rx7: { url: rx7Url, noseRotY: 0, len: 4.4 },
   "350z": { url: z350Url, noseRotY: 0, len: 4.31 },
   r32: { url: r32Url, noseRotY: 0, len: 4.545 },
+  "m4-g82": { url: m4Url, noseRotY: Math.PI, len: 4.794 },
   r34: { url: r34Url, noseRotY: 0, len: 4.6 },
   nsx: { url: nsxUrl, noseRotY: 0, len: 4.4 },
   evo: { url: evoUrl, noseRotY: 0, len: 4.5 },

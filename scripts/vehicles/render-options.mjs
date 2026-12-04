@@ -8,7 +8,8 @@ const root = fileURLToPath(new URL("../../", import.meta.url));
 const output = new URL("../../src/assets/vehicle-previews/", import.meta.url);
 const rosterOutput = new URL("../../src/assets/ui/roster/", import.meta.url);
 const args = process.argv.slice(2);
-const roster = args.includes("--roster");
+const rosterOnly = args.includes("--roster-only");
+const roster = rosterOnly || args.includes("--roster");
 const server = await createServer({ root, server: { host: "127.0.0.1", port: 0, hmr: false } });
 let browser;
 try {
@@ -26,10 +27,10 @@ try {
     await writeFile(destination, Buffer.from(image, "base64"));
     console.log(name);
   });
-  await page.evaluate(async ({ selection, roster }) => {
+  await page.evaluate(async ({ selection, roster, rosterOnly }) => {
     const { renderOptions } = await import("/scripts/vehicles/preview-stage.ts");
-    for await (const card of renderOptions(selection, roster)) await window.writePreview(...card);
-  }, { selection: args.filter(arg => arg !== "--roster"), roster });
+    for await (const card of renderOptions(selection, { roster, rosterOnly })) await window.writePreview(...card);
+  }, { selection: args.filter(arg => arg !== "--roster" && arg !== "--roster-only"), roster, rosterOnly });
 } finally {
   await browser?.close();
   await server.close();

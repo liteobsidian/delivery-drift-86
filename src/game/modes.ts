@@ -125,8 +125,9 @@ export function modeReward(mode: GameMode, medal: MedalTier | null, score: numbe
   return 100;
 }
 
-/** Delivery progress remains a valid alternative to the mode-specific garage unlock. */
+/** Evaluate the car’s purchase condition independently of the player’s balance. */
 export function canUnlockCar(car: CarSpec, profile: Profile): boolean {
+  if (car.unlockOwnedCar) return profile.ownedCars.includes(car.unlockOwnedCar);
   return profile.deliveries >= (car.unlockDeliveries ?? 0)
     || (!!car.unlockAchievement && profile.unlockedAch.includes(car.unlockAchievement));
 }

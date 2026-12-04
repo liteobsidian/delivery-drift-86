@@ -171,6 +171,11 @@ if (await coverButton.count() !== 1 || await openCars.count() !== 1 ||
     await page.locator(".garage-tab-obscured").count() !== rosterSize - 2) {
   fail("The starter garage did not expose exactly one covered car");
 }
+const cardWidths = await page.locator(".garage-roster .garage-tab")
+  .evaluateAll(cards => cards.map(card => card.getBoundingClientRect().width));
+if (Math.max(...cardWidths) - Math.min(...cardWidths) > 1) {
+  fail("The starter garage cards do not share the same width");
+}
 await coverButton.press("Enter");
 await page.locator('[data-showroom-stage][data-car="covered"][data-model="covered"]').waitFor();
 if (await page.locator(".garage-specs, [data-a^='buy:'], [data-a='inspect:supra']").count()) {

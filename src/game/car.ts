@@ -797,7 +797,7 @@ export function buildHeroMesh(
           materialClones.set(m, c);
         }
         const sm = c as THREE.MeshStandardMaterial;
-        if (/body|paint/i.test(c.name) && sm.color) {
+        if (!spec.preserveFactoryMaterials && /body|paint/i.test(c.name) && sm.color) {
           sm.color.set(spec.color);
           if ("metalness" in sm) sm.metalness = 0.2;
           if ("roughness" in sm) sm.roughness = 0.42;

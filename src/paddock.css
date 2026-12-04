@@ -38,6 +38,7 @@
 .garage-ingress {display:flex;align-items:center;justify-content:space-between;gap:8px}
 .garage-ingress .garage-status {margin:0;font-size:12px;color:#d6c6f5}
 .car-counter,.pit-readout small {font:700 11px/1.2 ui-monospace,monospace;letter-spacing:.09em;color:#a5dfff}
+.car-counter {flex:none;white-space:nowrap}
 .garage-inspection .garage-specs {grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(4px,.8vw,10px)}
 .garage-speed {--stat-accent:#9ce7ff}
 .garage-accel {--stat-accent:#ffc3e8}
@@ -60,19 +61,20 @@
   gap:6px;padding:5px max(7px,env(safe-area-inset-right)) max(5px,env(safe-area-inset-bottom)) max(7px,env(safe-area-inset-left));
   background:#101122
 }
-.garage-roster {block-size:clamp(54px,10.5dvh,82px);gap:5px;scrollbar-width:none}
+.garage-roster {--garage-card-width:clamp(122px,16vw,156px);block-size:clamp(58px,13dvh,82px);gap:5px;scrollbar-width:none}
 .garage-roster .garage-tab {
   display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto;
-  flex:1 0 max-content;min-width:106px;align-items:stretch;gap:0;padding:0;overflow:hidden;
+  flex:0 0 var(--garage-card-width);min-width:0;align-items:stretch;gap:0;padding:0;overflow:hidden;
   border:1px solid #4b425e;border-radius:6px;background:#201e34;color:#e6dff4
 }
-.garage-tab img {display:block;width:100%;height:100%;min-height:0;object-fit:cover;object-position:center 64%}
+.garage-tab img {display:block;width:100%;height:100%;min-height:0;object-fit:cover;object-position:center}
 .garage-tab-name {
-  display:flex;align-items:center;justify-content:center;gap:6px;padding:4px 7px;
-  font-size:11px;font-weight:650;line-height:1.15;white-space:nowrap
+  position:relative;display:block;padding:4px 7px 4px 15px;text-align:center;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;font-weight:650;line-height:1.15
 }
 .garage-tab-name::before {
-  content:"";flex:0 0 7px;height:7px;border-radius:50%;background:var(--car-paint);box-shadow:0 0 0 1px #edf1ff50
+  content:"";position:absolute;inset-inline-start:5px;top:50%;translate:0 -50%;width:6px;height:6px;
+  border-radius:50%;background:var(--car-paint);box-shadow:0 0 0 1px #edf1ff50
 }
 .garage-roster .garage-tab[aria-pressed=true] {border-color:#d3aaff;background:#3b2852;color:white;box-shadow:none}
 .garage-roster .garage-tab:hover,.garage-picker .garage-arrow:hover {border-color:var(--signal-blue)}
@@ -113,7 +115,15 @@
   .career-mast nav button {padding:0 6px}
 }
 @media (max-height:350px) and (orientation:landscape) {
-  .garage-display .garage-detail,.garage-inspection {gap:4px}
+  .garage-roster {block-size:54px}
+  .garage-display .garage-detail {gap:4px;padding-block:4px}
+  .garage-inspection {gap:3px}
+  .garage-ingress {gap:4px}
+  .garage-ingress .garage-status {font-size:10px;line-height:1.15;text-align:right}
+  .garage-inspection h3 {font-size:clamp(16px,3.5vw,20px)}
+  .garage-inspection .garage-specs dd {font-size:clamp(17px,4vw,23px)}
+  .garage-inspection .garage-specs dt {font-size:9px}
+  .garage-inspection .garage-specs dd small {font-size:8px;white-space:nowrap}
   .garage-inspection .garage-specs {grid-template-columns:minmax(0,.96fr) minmax(0,.93fr) minmax(0,1.11fr)}
   .garage-inspection .garage-specs > div {grid-template-columns:minmax(0,1fr);padding:4px}
   .career-brief[data-route-choices] .career-objectives {gap:3px}
@@ -263,7 +273,6 @@
   justify-items: center;
   align-content: center;
   gap: 5px;
-  min-width: 106px;
   padding: 5px;
   background: #222032;
   color: #b6a9c7;
@@ -276,7 +285,6 @@
 }
 
 .garage-roster .garage-tab-obscured {
-  min-width: 60px;
   color: #847991;
   border-color: #51465d;
 }

@@ -1,5 +1,7 @@
 import * as THREE from "three";
-import { loadHeroModel } from "../../src/game/assets";
+import { loadHeroModel, type LoadedModel } from "../../src/game/assets";
+import { createShowroom } from "../../src/game/showroom";
+import type { CarSpec } from "../../src/game/types";
 import { GARAGE_PAINTS } from "../../src/game/reward-puzzle";
 import { CARS } from "../../src/game/config";
 import { FACTORY_LOOK, VEHICLE_CATALOG, type VehicleLook } from "../../src/game/vehicle-customization";
@@ -67,14 +69,14 @@ function draw(subject: THREE.Object3D, size: [number, number], direction: THREE.
   return output.toDataURL("image/webp", 0.84).split(",")[1];
 }
 
-async function apply(root: THREE.Object3D, look: VehicleLook, reward?: number) {
+async function waitForTextures(action: () => void) {
   const manager = THREE.DefaultLoadingManager;
   await new Promise<void>((resolve, reject) => {
     let pending = false;
     manager.onStart = () => { pending = true; };
     manager.onLoad = resolve;
     manager.onError = url => reject(new Error(`Failed preview texture ${url}`));
-    setVehicleAppearance(root, look, reward);
+    action();
     if (!pending) resolve();
   }).finally(() => {
     manager.onStart = undefined;
@@ -83,45 +85,75 @@ async function apply(root: THREE.Object3D, look: VehicleLook, reward?: number) {
   });
 }
 
-export async function* renderOptions(selected: string[], roster = false) {
-  for (const car of CARS) {
-    if (selected.length && !selected.includes(car.id)) continue;
-    const catalog = VEHICLE_CATALOG[car.glb];
-    if (!catalog) continue;
-    const { root } = await loadHeroModel(car.glb);
-    if (!prepareVehicleAppearance(root, car)) throw new Error(`Can't prepare ${car.id} appearance`);
-    if (roster) {
-      await apply(root, FACTORY_LOOK);
-      yield [`roster/${car.id}.webp`, draw(root, [240, 119], new THREE.Vector3(-0.74, 0.34, -0.62))];
-    }
-    const wraps = [
-      ...catalog.wraps.map(({ id }) => ({ id, wrap: id })),
-      ...GARAGE_PAINTS.filter(({ color }) => catalog.rewardWraps?.[color]).map(({id,color}) => ({
-        id: `reward-${id}`, wrap: "none", reward: color,
-      })),
-    ];
-    if (wraps.length) wraps.unshift({ id: "none", wrap: "none" });
-    for (const { id, wrap, reward } of wraps) {
-      await apply(root, { ...FACTORY_LOOK, wrap }, reward);
-      yield [`${car.glb}-wrap-${id}.webp`, draw(root, [280, 126], new THREE.Vector3(-0.74, 0.34, -0.62))];
-    }
-    if (catalog.rims.length) {
-      const hub = root.getObjectByName("hub_center_FL");
-      if (!hub) throw new Error(`Missing wheel hub on ${car.id}`);
-      const side = Math.sign(hub.getWorldPosition(new THREE.Vector3()).x);
-      for (const { id } of [{ id: "factory" }, ...catalog.rims]) {
-        await apply(root, { ...FACTORY_LOOK, rims: id });
-        const wheel = hub.clone();
-        wheel.position.set(0, 0, 0);
-        wheel.quaternion.identity();
-        yield [`${car.glb}-rims-${id}.webp`, draw(wheel, [112, 90], new THREE.Vector3(side, 0.09, -0.20))];
+const apply = (root: THREE.Object3D, look: VehicleLook, reward?: number) =>
+  waitForTextures(() => setVehicleAppearance(root, look, reward));
+
+async function drawGarageCard(showroom: ReturnType<typeof createShowroom>, car: CarSpec, model: LoadedModel) {
+  const width = 320, height = 140;
+  await waitForTextures(() => {
+    showroom.setCar(car, { engine: 0, tires: 0, suspension: 0, turbo: 0 }, model);
+    showroom.update(0, false, false);
+  });
+  showroom.frame(width / height, false, true);
+  showroom.camera.zoom = 1.55;
+  showroom.camera.setViewOffset(width, height, 0, 13, width, height);
+  showroom.camera.updateProjectionMatrix();
+  showroom.update(0, false, false);
+  renderer.setSize(width, height, false);
+  renderer.toneMappingExposure = 1.48;
+  renderer.render(showroom.scene, showroom.camera);
+  renderer.toneMappingExposure = 1.3;
+  const image = renderer.domElement.toDataURL("image/webp", 0.84).split(",")[1];
+  showroom.clearCar();
+  return image;
+}
+
+export async function* renderOptions(selected: string[], { roster = false, rosterOnly = false } = {}) {
+  let showroom: ReturnType<typeof createShowroom> | undefined;
+  try {
+    for (const car of CARS) {
+      if (selected.length && !selected.includes(car.id)) continue;
+      const model = await loadHeroModel(car.glb);
+      const { root } = model;
+      if (roster) {
+        if (!showroom) await waitForTextures(() => { showroom = createShowroom(); });
+        yield [`roster/${car.id}.webp`, await drawGarageCard(showroom!, car, model)];
       }
+      const catalog = VEHICLE_CATALOG[car.glb];
+      if (!rosterOnly && catalog) {
+        if (!prepareVehicleAppearance(root, car)) throw new Error(`Can't prepare ${car.id} appearance`);
+        const wraps = [
+          ...catalog.wraps.map(({ id }) => ({ id, wrap: id })),
+          ...GARAGE_PAINTS.filter(({ color }) => catalog.rewardWraps?.[color]).map(({id,color}) => ({
+            id: `reward-${id}`, wrap: "none", reward: color,
+          })),
+        ];
+        if (wraps.length) wraps.unshift({ id: "none", wrap: "none" });
+        for (const { id, wrap, reward } of wraps) {
+          await apply(root, { ...FACTORY_LOOK, wrap }, reward);
+          yield [`${car.glb}-wrap-${id}.webp`, draw(root, [280, 126], new THREE.Vector3(-0.74, 0.34, -0.62))];
+        }
+        if (catalog.rims.length) {
+          const hub = root.getObjectByName("hub_center_FL");
+          if (!hub) throw new Error(`Missing wheel hub on ${car.id}`);
+          const side = Math.sign(hub.getWorldPosition(new THREE.Vector3()).x);
+          for (const { id } of [{ id: "factory" }, ...catalog.rims]) {
+            await apply(root, { ...FACTORY_LOOK, rims: id });
+            const wheel = hub.clone();
+            wheel.position.set(0, 0, 0);
+            wheel.quaternion.identity();
+            yield [`${car.glb}-rims-${id}.webp`, draw(wheel, [112, 90], new THREE.Vector3(side, 0.09, -0.20))];
+          }
+        }
+      }
+      root.traverse(object => {
+        if (!(object instanceof THREE.Mesh)) return;
+        object.geometry.dispose();
+        const materials = Array.isArray(object.material) ? object.material : [object.material];
+        for (const material of materials) material.dispose();
+      });
     }
-    root.traverse(object => {
-      if (!(object instanceof THREE.Mesh)) return;
-      object.geometry.dispose();
-      const materials = Array.isArray(object.material) ? object.material : [object.material];
-      for (const material of materials) material.dispose();
-    });
+  } finally {
+    showroom?.dispose();
   }
 }

@@ -155,3 +155,10 @@ rtk node scripts/vehicles/render-options.mjs --roster 350z r32
 ## Городской трафик
 
 Седан, компакт, внедорожник и такси взяты из [Quaternius Cars Pack](https://quaternius.com/packs/cars.html) под [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Использованы GLB из [конвертации codepawl](https://huggingface.co/datasets/codepawl/quaternius-glb/tree/main/engine) под именами NormalCar1, NormalCar2, SUV и Taxi. Скрипт [подготовки трафика](../scripts/vehicles/prepare-quaternius-traffic.py) объединяет геометрию каждой машины в один меш с цветами вершин. В игре сохранены заводские цвета, модели выровнены по оси движения и приведены к габаритам городского трафика.
+
+
+## BMW M4 Competition G82
+
+Заднеприводная версия. [Спецификация BMW](https://newsroom.bmwgroup.com/emea/the-new-bmw-m3-competition-saloon-and-bmw-m4-competition-coupe/). Исходная модель BMW M4 Competition M Package от SRT Performance распространялась под [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). [Исходный GLB](https://github.com/coopercodes/bmwGLB/blob/09d92c7cecafb5a4b56122ba2fb24245c122f56e/bmw_m4_competition_m_package.glb) · [Атрибуция](https://github.com/coopercodes/bmwGLB) · [Страница источника](https://sketchfab.com/3d-models/bmw-m4-competition-m-package-5c0a2dafb1ad408d9fc9eeef9aee531b).
+
+При первой сборке Vite скачивает оригинальный GLB в `src/assets/vehicles2/m4-g82.glb`, сверяет SHA-256 и создаёт игровую копию с Meshopt. Исходная геометрия, материалы и ливрея используются как в оригинале. Загрузчик выравнивает направление, масштабирует до 4,794 м и ставит модель на пол.
