@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { Car } from "./car";
-import { CARS, DT } from "./config";
+import { CARS, DT, speedKmh, STARTER_CAR, timeTo100 } from "./config";
 import type { InputState } from "./input";
 
 const flatRoad = {
@@ -17,7 +17,7 @@ const idle: InputState = {
 };
 
 it.each([12, 20, 28, -5, 0.05, -0.05])("stops from longitudinal speed %s without changing direction", (entrySpeed) => {
-  const car = new Car(CARS[0]);
+  const car = new Car(STARTER_CAR);
   try {
     car.resetPose(0, 0, 0);
     car.vel.copy(car.forwardVec).multiplyScalar(entrySpeed);
@@ -32,7 +32,7 @@ it.each([12, 20, 28, -5, 0.05, -0.05])("stops from longitudinal speed %s without
 });
 
 it("accelerates backward on a reverse command after braking to a stop", () => {
-  const car = new Car(CARS[0]);
+  const car = new Car(STARTER_CAR);
   try {
     car.resetPose(0, 0, 0);
     car.vel.copy(car.forwardVec).multiplyScalar(15);
@@ -40,6 +40,23 @@ it("accelerates backward on a reverse command after braking to a stop", () => {
     expect(car.speed).toBe(0);
     car.step(DT, { ...idle, reverse: 1, brake: 1 }, flatRoad);
     expect(car.speed).toBeLessThan(0);
+  } finally {
+    car.dispose();
+  }
+});
+
+it.each(CARS)("reaches the calibrated 0–100 time and top speed in the $name", (spec) => {
+  const car = new Car(spec);
+  try {
+    const throttle = { ...idle, throttle: 1 };
+    const hundred = spec.topSpeed * 100 / speedKmh(spec.topSpeed);
+    let sprint = 0;
+    for (let tick = 1; tick <= 2400; tick++) {
+      car.step(DT, throttle, flatRoad);
+      if (sprint === 0 && car.speed >= hundred) sprint = tick * DT;
+    }
+    expect(sprint).toBeCloseTo(timeTo100(spec), 1);
+    expect(speedKmh(car.speed)).toBe(speedKmh(spec.topSpeed));
   } finally {
     car.dispose();
   }

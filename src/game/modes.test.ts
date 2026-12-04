@@ -90,10 +90,14 @@ describe("mode rewards and progression", () => {
     expect(canUnlockCar(m4, mergeProfileData({ deliveries: 0, ownedCars: ["ae86", "r32"] }))).toBe(true);
   });
 
-  it("orders the free starter and garage purchases by price, with the LADA as the cheapest purchase", () => {
-    expect(CARS[0]).toMatchObject({ id: "ae86", price: 0 });
-    expect(CARS[1]).toMatchObject({ id: "vaz2107turbo", price: 360_000 });
-    expect(CARS.at(-1)).toMatchObject({ id: "r34", price: 23_000_000 });
+  it("orders the garage by price without changing the starter", () => {
+    expect(CARS.slice(0, 4).map(({ id, price }) => [id, price])).toEqual([
+      ["vaz2107turbo", 200_000],
+      ["ae86", 900_000],
+      ["350z", 2_100_000],
+      ["r34", 2_500_000],
+    ]);
+    expect(defaultProfile()).toMatchObject({ carId: "ae86", ownedCars: ["ae86"] });
     const prices = CARS.map(car => car.price);
     expect(prices).toEqual([...prices].sort((a, b) => a - b));
   });

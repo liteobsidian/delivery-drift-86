@@ -612,7 +612,7 @@ await page.locator('[data-a="cars"]').click();
 for (const [carId, name] of [["silvia", "Nissan Silvia S15"], ["evo", "Mitsubishi Lancer Evo IX"]]) {
   await page.locator(`[data-a="inspect:${carId}"]`).click();
   const car = page.locator(".garage-detail").filter({ hasText: name });
-  if (await car.locator(`[data-a="buy:${carId}"]`).count() !== 1 || (await car.locator(".garage-status").textContent()) !== "Доступна") {
+  if (await car.locator(`[data-a="buy:${carId}"]`).count() !== 1 || !/^Доступна(?: · .+)?$/.test(await car.locator(".garage-status").textContent() ?? "")) {
     fail(`${name} did not unlock from its mode medal`);
   }
 }

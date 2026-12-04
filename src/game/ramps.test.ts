@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Car } from "./car";
-import { CARS } from "./config";
+import { STARTER_CAR } from "./config";
 import { World, type Ramp } from "./world";
 
 const ramp: Ramp = { x: 30, z: -10, dx: 0.6, dz: 0.8, width: 4, length: 7 };
@@ -49,7 +49,7 @@ it("climbs, jumps, and lands without a back-wall impact from either direction", 
   });
   const idle = { steer: 0, throttle: 0, brake: 0, reverse: 0, handbrake: false, nitro: false };
   for (const direction of [-1, 1]) {
-    const car = new Car(CARS[0]);
+    const car = new Car(STARTER_CAR);
     const dx = ramp.dx * direction;
     const dz = ramp.dz * direction;
     car.resetPose(ramp.x - dx * 5, ramp.z - dz * 5, Math.atan2(dx, dz));

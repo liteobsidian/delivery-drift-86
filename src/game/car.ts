@@ -287,9 +287,15 @@ export class Car {
     // --- engine / brake ---
     const boosting = input.nitro && input.throttle > 0 && speed >= -0.1;
     const topSpeed = this.spec.topSpeed * (this.gripPenalty ? 0.85 : 1) * (boosting ? 1.32 : 1);
-    if (input.throttle > 0 && speed < topSpeed) {
-      const fade = Math.max(0.22, 1 - speed / topSpeed);
-      this.vel.addScaledVector(fwd, this.spec.accel * (boosting ? 1.28 : 1) * fade * input.throttle * dt);
+    const drag = 0.28 + Math.abs(speed) * 0.006;
+    const dragFactor = Math.max(0, 1 - drag * dt);
+    if (input.throttle > 0 && speed <= topSpeed) {
+      const forwardSpeed = Math.max(0, speed);
+      const fade = 1 - forwardSpeed / topSpeed;
+      const push = this.spec.accel * (boosting ? 1.28 : 1) * fade * dt;
+      // The calibrated acceleration is net of drag. Coasting still uses the full drag.
+      const speedGain = Math.min(push, topSpeed - speed);
+      this.vel.addScaledVector(fwd, (speedGain + forwardSpeed * drag * dt) * input.throttle / dragFactor);
     }
     // DO NOT BREAK REVERSE: never apply service-brake force while reverse is
     // engaged; the opposing forces cancel and make the car crawl backwards.
@@ -307,8 +313,7 @@ export class Car {
     }
 
     // --- drag ---
-    const drag = 0.28 + Math.abs(speed) * 0.006;
-    this.vel.multiplyScalar(Math.max(0, 1 - drag * dt));
+    this.vel.multiplyScalar(dragFactor);
     if (this.wrecked) {
       this.vel.multiplyScalar(Math.max(0, 1 - 1.3 * dt));
     }

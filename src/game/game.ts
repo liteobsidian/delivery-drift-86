@@ -10,6 +10,7 @@ import kazanPreview from "../assets/map-previews/kazan.webp";
 import sochiPreview from "../assets/map-previews/sochi.webp";
 import {
   CARS,
+  STARTER_CAR,
   tunedSpec,
   UPGRADE_COST,
   UPGRADE_DEFS,
@@ -22,6 +23,7 @@ import {
   ORDER_TITLES,
   WORLD_MAPS,
   speedKmh,
+  timeTo100,
 } from "./config";
 import { ACTIVITY_MODES, type ActivityMode, type CarSpec, type GameScreen, type HeroModelKey, type MapId, type Order, type UpgradeLevels } from "./types";
 import { PROFILE_KEY, ProfileStore, type SaveStatus } from "./storage";
@@ -1205,13 +1207,13 @@ export class Game {
     };
     const credit = credits[car.id];
     const drivetrain = car.drivetrain === "RWD" ? "Задний привод" : car.drivetrain === "AWD" ? "Полный привод" : "";
-    const status = owned ? "В гараже" : "Доступна";
+    const status = owned ? `В гараже · ₽${formatCompactNumber(car.price)}` : "Доступна";
     detail.innerHTML = `
       <div class="garage-inspection"><div class="garage-ingress"><span class="car-counter">${String(this.garageIndex + 1).padStart(2, "0")} / ${String(CARS.length).padStart(2, "0")}</span><p class="garage-status">${drivetrain ? `${status} · ${drivetrain}` : status}</p></div>
       <h3 id="garage-car-name">${car.name}</h3>
       <dl class="garage-specs">
         <div class="garage-speed"><dt>Скорость</dt><dd>${speedKmh(tuned.topSpeed)} <small>км/ч</small></dd></div>
-        <div class="garage-accel"><dt>Разгон</dt><dd>${tuned.accel.toFixed(1).replace(".", ",")}</dd></div>
+        <div class="garage-accel"><dt>0–100</dt><dd>${timeTo100(tuned).toFixed(1).replace(".", ",")} <small>с</small></dd></div>
         <div class="garage-grip"><dt>Сцепление</dt><dd>${tuned.grip.toFixed(1).replace(".", ",")}</dd></div>
       </dl>
       ${note ? `<p class="garage-unlock">${note}</p>` : ""}
@@ -1293,7 +1295,7 @@ export class Game {
       engine: [speedKmh(current.topSpeed), speedKmh(next.topSpeed), "км/ч", "Макс. скорость"],
       tires: [current.grip.toFixed(1), next.grip.toFixed(1), "", "Сцепление"],
       suspension: [Math.round(current.cargoProtect * 100), Math.round(next.cargoProtect * 100), "%", "Защита груза"],
-      turbo: [current.accel.toFixed(1), next.accel.toFixed(1), "", "Разгон"],
+      turbo: [timeTo100(current).toFixed(1).replace(".", ","), timeTo100(next).toFixed(1).replace(".", ","), "с", "0–100 км/ч"],
       body: [Math.round(this.car.hp), 100, "%", "Состояние кузова"],
     };
     const [from, to, unit, metric] = values[key];
@@ -2012,7 +2014,7 @@ export class Game {
   // ================= profile / economy =================
 
   private currentCarSpec(): CarSpec {
-    return CARS.find((c) => c.id === this.profile.carId) ?? CARS[0];
+    return CARS.find((c) => c.id === this.profile.carId) ?? STARTER_CAR;
   }
 
   private withGaragePaint(car: CarSpec): CarSpec {
@@ -2170,7 +2172,7 @@ export class Game {
     if (!this.practiceCar) {
       this.practiceAttempts = [];
       this.practiceAttemptNumber = 0;
-      const stock = this.testDrive?.car ?? CARS.find(({ id }) => id === "ae86")!;
+      const stock = this.testDrive?.car ?? STARTER_CAR;
       this.practiceCar = new Car(stock);
       this.configureCar(this.practiceCar);
       const hero = this.heroFor(stock);
