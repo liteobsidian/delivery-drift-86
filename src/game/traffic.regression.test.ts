@@ -22,6 +22,24 @@ function makeTraffic(): Traffic {
 }
 
 describe("NPC traffic regressions", () => {
+  it("preserves authored taxi paint and lamps when filling the traffic pool", () => {
+    const traffic = makeTraffic();
+    const taxi = new THREE.Group();
+    taxi.name = "Taxi";
+    const paint = new THREE.MeshStandardMaterial({ color: 0xf2bc36 });
+    const tailLight = new THREE.MeshStandardMaterial({ color: 0xe84135 });
+    taxi.add(new THREE.Mesh(new THREE.BoxGeometry(), [paint, tailLight]));
+    const before = traffic.debugPositions();
+
+    traffic.setCarModels([taxi]);
+
+    const first = traffic.group.children[0].getObjectByName("Taxi")!.children[0] as THREE.Mesh;
+    expect((first.material as THREE.MeshStandardMaterial[]).map(material => material.color.getHex()))
+      .toEqual([0xf2bc36, 0xe84135]);
+    expect(traffic.debugPositions()).toEqual(before);
+    traffic.dispose();
+  });
+
   it("keeps traffic moving in opposite directions on opposite lanes", () => {
     const forward = trafficLanePosition({ x: 0, z: 0 }, { x: 1, z: 0 }, 3.5);
     const reverse = trafficLanePosition({ x: 0, z: 0 }, { x: -1, z: 0 }, 3.5);

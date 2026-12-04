@@ -77,11 +77,12 @@ export interface Profile {
   neva: { bestScore: number; mastered: boolean; seenHelp: boolean; bridgeRim: boolean };
 }
 
-export type HeroModelKey = "ae86" | "supra" | "silvia" | "rx7" | "r34" | "nsx" | "evo" | "vaz2107turbo" | "subaru" | "supra-a90";
+export type HeroModelKey = "ae86" | "supra" | "silvia" | "rx7" | "r34" | "nsx" | "evo" | "vaz2107turbo" | "subaru" | "supra-a90" | "350z" | "r32";
 
 export interface CarSpec {
   id: string;
   name: string;
+  drivetrain?: "RWD" | "AWD";
   topSpeed: number; // units/s
   accel: number; // units/s^2 at 0 speed
   grip: number; // lateral velocity kill rate (1/s)

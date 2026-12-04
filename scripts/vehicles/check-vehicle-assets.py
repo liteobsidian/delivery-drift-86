@@ -102,4 +102,12 @@ check_wheels(subaru_va, ("factory", "mesh"))
 supra_a90 = gltf("supra-a90-rig.glb")
 check_body(supra_a90, "supra_a90_bodypaint")
 check_wheels(supra_a90, ("factory", "mesh"))
-print("Vehicle asset contracts OK: R34, LADA 2107, AE86, Supra A80 and A90, Silvia, RX-7, NSX, Evo, Subaru")
+for name in ("350z", "r32"):
+    rig = gltf(f"{name}-rig.glb")
+    assert any(material["name"] == f"{name}_bodypaint" for material in rig["materials"])
+    check_wheels(rig, ("factory",))
+for name in ("sedan", "compact", "suv", "taxi"):
+    model = gltf(f"traffic-quaternius-{name}.glb")
+    primitive, = [primitive for mesh in model["meshes"] for primitive in mesh["primitives"]]
+    assert "COLOR_0" in primitive["attributes"], name
+print("Vehicle asset contracts OK: R34, LADA 2107, AE86, Supra A80 and A90, Silvia, RX-7, NSX, Evo, Subaru, 350Z, R32")

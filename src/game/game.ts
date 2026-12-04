@@ -1197,11 +1197,15 @@ export class Game {
     const note = !owned && shortfall > 0 ? `Не хватает ₽${rubles.format(shortfall)}` : "";
     const credits: Record<string, [string, string]> = {
       [NEVA_CAR.id]: ["https://sketchfab.com/3d-models/lada-2107-low-poly-5959908e4e304234b22f3436291cb588", "Кузов · Name’s_Been_Classified · CC BY 4.0"],
+      "350z": ["https://github.com/liteobsidian/delivery-drift-86/blob/main/docs/vehicle-assets.md#openx-assets", "Модель · Blue3D и OpenX Assets"],
+      r32: ["https://github.com/liteobsidian/delivery-drift-86/blob/main/docs/vehicle-assets.md#openx-assets", "Модель · Blue3D и OpenX Assets"],
       "supra-a90": ["https://sketchfab.com/3d-models/toyota-supra-mk5-a90-30528ef37af844919074498f979b9515", "Кузов · pryanex · CC BY 4.0 · доработан"],
     };
     const credit = credits[car.id];
+    const drivetrain = car.drivetrain === "RWD" ? "Задний привод" : car.drivetrain === "AWD" ? "Полный привод" : "";
+    const status = owned ? "В гараже" : "Доступна";
     detail.innerHTML = `
-      <div class="garage-inspection"><div class="garage-ingress"><span class="car-counter">${String(this.garageIndex + 1).padStart(2, "0")} / ${String(CARS.length).padStart(2, "0")}</span><p class="garage-status">${owned ? "В гараже" : "Доступна"}</p></div>
+      <div class="garage-inspection"><div class="garage-ingress"><span class="car-counter">${String(this.garageIndex + 1).padStart(2, "0")} / ${String(CARS.length).padStart(2, "0")}</span><p class="garage-status">${drivetrain ? `${status} · ${drivetrain}` : status}</p></div>
       <h3 id="garage-car-name">${car.name}</h3>
       <dl class="garage-specs">
         <div class="garage-speed"><dt>Скорость</dt><dd>${speedKmh(tuned.topSpeed)} <small>км/ч</small></dd></div>

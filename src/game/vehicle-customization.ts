@@ -36,6 +36,18 @@ const ATLAS_PAINTS = [
 ];
 
 export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
+  "350z": {
+    material: "350z_bodypaint",
+    paints: ATLAS_PAINTS,
+    wraps: [],
+    rims: AFTERMARKET_RIMS,
+  },
+  r32: {
+    material: "r32_bodypaint",
+    paints: ATLAS_PAINTS,
+    wraps: [],
+    rims: AFTERMARKET_RIMS,
+  },
   subaru: {
     material: "subaru_bodypaint",
     paints: ATLAS_PAINTS,

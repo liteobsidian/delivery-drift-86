@@ -147,6 +147,7 @@ export class Traffic {
   private spawnTimer = SPAWN_INTERVAL;
   private rngState = 12345;
   private fixedFleet = false;
+  private modelSources: THREE.Group[] = [];
 
   constructor(private world: World, playerPosition = new THREE.Vector3()) {
     this.lastPlayerX = playerPosition.x;
@@ -250,57 +251,13 @@ export class Traffic {
   /** swap placeholder boxes for loaded 3D car models (nose must face -z) */
   setCarModels(models: THREE.Group[]): void {
     if (models.length === 0) return;
-    const paint = [0xd84b3f, 0x3f78c5, 0x5b9d65, 0xd5b348, 0x7a64b5, 0xadb8c4];
-    // The imported traffic GLBs use metallicFactor=1 and JPEG body maps.
-    // In the dark city that makes their shells read like translucent holes;
-    // use car-paint values and a restrained self-glow instead.
-    const lifted = new Set<THREE.Material>();
-    const lift = (o: THREE.Object3D) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.material) return;
-      for (const m of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
-        if (lifted.has(m)) continue;
-        lifted.add(m);
-        m.transparent = false;
-        m.opacity = 1;
-        m.depthWrite = true;
-        const std = m as THREE.MeshStandardMaterial;
-        if (std.emissive && std.color) {
-          std.emissive.copy(std.color).multiplyScalar(0.04);
-          std.emissiveIntensity = 1;
-        }
-        if ("metalness" in std) std.metalness = 0.12;
-        if ("roughness" in std) std.roughness = 0.62;
-      }
-    };
-    models.forEach((m) => m.traverse(lift));
-    this.cars.forEach((c, i) => {
-      const clone = models[i % models.length].clone(true);
-      // The generated paint maps are mostly white/gray. Tint each instance so
-      // traffic reads as a fleet of distinct cars, not washed-out glass shells.
-      clone.traverse((o) => {
-        const mesh = o as THREE.Mesh;
-        if (!mesh.isMesh || !mesh.material) return;
-        const tint = (m: THREE.Material) => {
-          const copy = m.clone();
-          const std = copy as THREE.MeshStandardMaterial;
-          if (std.color) {
-            std.color.multiply(new THREE.Color(paint[i % paint.length]));
-            std.emissive.copy(std.color).multiplyScalar(0.04);
-            std.metalness = 0.12;
-            std.roughness = 0.62;
-          }
-          copy.transparent = false;
-          copy.opacity = 1;
-          copy.depthWrite = true;
-          copy.blending = THREE.NormalBlending;
-          return copy;
-        };
-        mesh.material = Array.isArray(mesh.material) ? mesh.material.map(tint) : tint(mesh.material);
-      });
-      c.mesh.clear();
-      c.mesh.add(clone);
+    const sources = this.modelSources.length ? this.modelSources : [this.group];
+    disposeTrafficMeshes(sources.filter(source => !models.includes(source)));
+    this.cars.forEach((car, index) => {
+      car.mesh.clear();
+      car.mesh.add(models[index % models.length].clone(true));
     });
+    this.modelSources = models;
   }
 
   /** advance traffic; returns closing speed if any car hit the player this step */
@@ -471,13 +428,24 @@ export class Traffic {
   }
 
   dispose(): void {
-    this.group.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (mesh.geometry) mesh.geometry.dispose();
-      const mat = mesh.material as THREE.Material | undefined;
-      mat?.dispose();
-    });
+    disposeTrafficMeshes(this.modelSources.length ? this.modelSources : [this.group]);
+    this.modelSources = [];
+    for (const car of this.cars) car.mesh.clear();
+    this.group.clear();
   }
+}
+
+function disposeTrafficMeshes(roots: THREE.Object3D[]): void {
+  const geometries = new Set<THREE.BufferGeometry>();
+  const materials = new Set<THREE.Material>();
+  for (const root of roots) root.traverse(object => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    geometries.add(mesh.geometry);
+    for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) materials.add(material);
+  });
+  for (const geometry of geometries) geometry.dispose();
+  for (const material of materials) material.dispose();
 }
 
 function buildTrafficCarMesh(color: number): THREE.Group {

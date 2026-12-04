@@ -138,3 +138,20 @@ blender -b -t 3 --factory-startup --python-exit-code 1 \
 Карточки гаража рендерятся из готовых моделей и игровых материалов. Выполни `rtk node scripts/vehicles/render-options.mjs evo supra` после правки указанных автомобилей. Без списка команда обновляет карточки всего гаража.
 
 Сетка BBS RS, шестиспицевые RAYS Volk Racing TE37 и пятиспицевые Work Meister S1 собраны как отдельные игровые формы. Выбор сохраняется под стабильным ID, детали подгоняются к заводским ступице, ширине и тормозам. [BBS](https://www.bbs.com/en/product-details/SUPER-RS) · [RAYS](https://www.rayswheels.co.jp/en/products/brand/detail/115) · [WORK](https://work-wheels.co.jp/en/brand/20/)
+
+## OpenX Assets
+
+- **Nissan 350Z (2003)**. Задний привод. [Технические данные Nissan](https://usa.nissannews.com/en-US/releases/2003-350z-press-kit) · [Модель Blue3D](https://sketchfab.com/3d-models/nissan-350z-0b6b898a28364c389b0ac82e9b476f1a).
+- **Nissan Skyline GT‑R R32 (1989)**. Полный привод ATTESA E-TS. [Технические данные Nissan](https://www.nissan-global.com/EN/HERITAGE_COLLECTION/skyline_gt-r_1989.html) · [Модель Blue3D](https://sketchfab.com/3d-models/nissan-skyline-r32-gtr-e2a16f567a7e4d0ab99c0bd6460ba396).
+
+Игровые GLB собраны из [OpenX Assets 20261015](https://github.com/vevalabs/openx-assets/releases/tag/20261015). Авторы исходников — Blue3D и участники OpenX Assets. Для файлов действуют [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) и [MPL 2.0](https://www.mozilla.org/MPL/2.0/). В Delivery Drift 86 изменены ориентация, остекление и узлы колёс, у 350Z подогнаны колёсные арки. Рецепт адаптации доступен в [скрипте сборки](../scripts/vehicles/prepare-openx-nissans.py), исходные GLB — в [архиве OpenX](https://github.com/vevalabs/openx-assets/releases/download/20261015/openx-assets-glb.zip), редактируемые .blend — в [каталоге исходников OpenX](https://github.com/vevalabs/openx-assets/tree/20261015/src/vehicles).
+
+```bash
+blender -b --factory-startup --python-exit-code 1 \
+  --python scripts/vehicles/prepare-openx-nissans.py -- /путь/к/распакованной/папке/vehicles
+rtk node scripts/vehicles/render-options.mjs --roster 350z r32
+```
+
+## Городской трафик
+
+Седан, компакт, внедорожник и такси взяты из [Quaternius Cars Pack](https://quaternius.com/packs/cars.html) под [CC0 1.0](https://creativecommons.org/publicdomain/zero/1.0/). Использованы GLB из [конвертации codepawl](https://huggingface.co/datasets/codepawl/quaternius-glb/tree/main/engine) под именами NormalCar1, NormalCar2, SUV и Taxi. Скрипт [подготовки трафика](../scripts/vehicles/prepare-quaternius-traffic.py) объединяет геометрию каждой машины в один меш с цветами вершин. В игре сохранены заводские цвета, модели выровнены по оси движения и приведены к габаритам городского трафика.

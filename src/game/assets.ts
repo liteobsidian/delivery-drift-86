@@ -18,14 +18,17 @@ import supraUrl from "../assets/vehicles2-meshopt/supra-rig.glb?url";
 import supraA90Url from "../assets/vehicles2-meshopt/supra-a90-rig.glb?url";
 import silviaUrl from "../assets/vehicles2-meshopt/silvia-rig.glb?url";
 import rx7Url from "../assets/vehicles2-meshopt/rx7-rig.glb?url";
+import z350Url from "../assets/vehicles2-meshopt/350z-rig.glb?url";
+import r32Url from "../assets/vehicles2-meshopt/r32-rig.glb?url";
 import r34Url from "../assets/vehicles2-meshopt/r34-rig.glb?url";
 import nsxUrl from "../assets/vehicles2-meshopt/nsx-rig.glb?url";
 import evoUrl from "../assets/vehicles2-meshopt/evo-rig.glb?url";
 import subaruUrl from "../assets/vehicles2-meshopt/subaru-va-rig.glb?url";
 import ladaUrl from "../assets/vehicles2-meshopt/vaz2107-rig.glb?url";
-import tHatchUrl from "../assets/vehicles2-meshopt/t_hatch.glb?url";
-import tSedanUrl from "../assets/vehicles2-meshopt/t_sedan.glb?url";
-import tCoupeUrl from "../assets/vehicles2-meshopt/t_coupe.glb?url";
+import trafficSedanUrl from "../assets/vehicles2-meshopt/traffic-quaternius-sedan.glb?url";
+import trafficCompactUrl from "../assets/vehicles2-meshopt/traffic-quaternius-compact.glb?url";
+import trafficSuvUrl from "../assets/vehicles2-meshopt/traffic-quaternius-suv.glb?url";
+import trafficTaxiUrl from "../assets/vehicles2-meshopt/traffic-quaternius-taxi.glb?url";
 import policeGlbUrl from "../assets/vehicles2-meshopt/police.glb?url";
 
 export interface LoadedModel {
@@ -94,6 +97,8 @@ const HERO_GLBS: Record<HeroModelKey, { url: string; noseRotY: number; len: numb
   "supra-a90": { url: supraA90Url, noseRotY: 0, len: 4.382 },
   silvia: { url: silviaUrl, noseRotY: 0, len: 4.45 },
   rx7: { url: rx7Url, noseRotY: 0, len: 4.4 },
+  "350z": { url: z350Url, noseRotY: 0, len: 4.31 },
+  r32: { url: r32Url, noseRotY: 0, len: 4.545 },
   r34: { url: r34Url, noseRotY: 0, len: 4.6 },
   nsx: { url: nsxUrl, noseRotY: 0, len: 4.4 },
   evo: { url: evoUrl, noseRotY: 0, len: 4.5 },
@@ -102,9 +107,10 @@ const HERO_GLBS: Record<HeroModelKey, { url: string; noseRotY: number; len: numb
 };
 
 const TRAFFIC_GLBS: { url: string; noseRotY: number; len: number }[] = [
-  { url: tHatchUrl, noseRotY: Math.PI, len: 4.15 },
-  { url: tSedanUrl, noseRotY: Math.PI, len: 4.6 },
-  { url: tCoupeUrl, noseRotY: Math.PI, len: 4.45 },
+  { url: trafficSedanUrl, noseRotY: Math.PI, len: 4.45 },
+  { url: trafficCompactUrl, noseRotY: Math.PI, len: 4.15 },
+  { url: trafficSuvUrl, noseRotY: Math.PI, len: 4.6 },
+  { url: trafficTaxiUrl, noseRotY: Math.PI, len: 4.6 },
 ];
 
 
