@@ -179,12 +179,17 @@ if (Math.max(...cardWidths) - Math.min(...cardWidths) > 1) {
 }
 await coverButton.press("Enter");
 await page.locator('[data-showroom-stage][data-car="covered"][data-model="covered"]').waitFor();
+const coverArt = page.locator(".garage-cover-art");
+if (!(await coverArt.isVisible()) || !(await coverArt.evaluate(image => image.decode().then(() => image.naturalWidth > 0)))) {
+  fail("The covered car artwork did not render");
+}
 if (await page.locator(".garage-specs, [data-a^='buy:'], [data-a='inspect:supra']").count()) {
   fail("The covered car exposed its specs, purchase or identity");
 }
 if (carsRequested().length !== beforeCover) fail("The covered car fetched an unrevealed GLB");
 await page.locator('[data-a="car-next"]').click();
 await page.locator('[data-showroom-stage][data-car="ae86"][data-model="ready"]').waitFor();
+if (await coverArt.isVisible()) fail("Covered car artwork obscured an unlocked car");
 await page.locator('[data-a="back"]').click();
 await page.locator('[data-a="play"]').click();
 await page.locator('[data-a="back"]').click();

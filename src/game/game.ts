@@ -8,6 +8,7 @@ import yokohamaPreview from "../assets/map-previews/yokohama.webp";
 import spbPreview from "../assets/map-previews/spb.webp";
 import kazanPreview from "../assets/map-previews/kazan.webp";
 import sochiPreview from "../assets/map-previews/sochi.webp";
+import coveredCarPreview from "../assets/ui/covered-car.webp";
 import {
   CARS,
   STARTER_CAR,
@@ -642,7 +643,7 @@ export class Game {
     });
     if (this.screen !== "cars" && this.screen !== "garage") return;
     stage.addEventListener("pointerdown", (event) => {
-      if (!event.isPrimary || event.button !== 0 || (event.target as Element).closest("button")) return;
+      if (stage.dataset.model === "covered" || !event.isPrimary || event.button !== 0 || (event.target as Element).closest("button")) return;
       this.showroomDrag = { pointer: event.pointerId, x: event.clientX };
       stage.setPointerCapture(event.pointerId);
     });
@@ -654,7 +655,7 @@ export class Game {
     });
     stage.addEventListener("lostpointercapture", () => { this.showroomDrag = null; });
     stage.addEventListener("keydown", (event) => {
-      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      if (stage.dataset.model === "covered" || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
       event.preventDefault();
       this.showroom.rotate(event.key === "ArrowLeft" ? -0.32 : 0.32);
     });
@@ -672,18 +673,20 @@ export class Game {
 
   private refreshShowroom(): void {
     if (!SHOWROOM_SCREENS.has(this.screen)) return;
-    const car = this.showroomSpec();
     if (this.screen === "cars" && this.carRevealStates()[this.garageIndex] === "preview") {
-      this.showroom.setCovered(car);
+      this.showroom.clearCar();
+      this.showroomDrag = null;
       if (this.showroomStage) {
         this.showroomStage.dataset.car = "covered";
         this.showroomStage.dataset.model = "covered";
-        this.showroomStage.setAttribute("aria-label", "Осмотр машины под накидкой");
+        this.showroomStage.tabIndex = -1;
+        this.showroomStage.setAttribute("aria-label", "Машина под накидкой");
         this.showroomStage.querySelector<HTMLElement>(".showroom-message")!.hidden = true;
         this.showroomStage.querySelector<HTMLElement>(".showroom-retry")!.hidden = true;
       }
       return;
     }
+    const car = this.showroomSpec();
     this.requestHero(car.glb);
     const hero = this.heroFor(car);
     if (hero) this.showroom.setCar(car, this.screen === "neva-contract" ? STOCK_UPGRADES : this.profile.upgrades[car.id] ?? STOCK_UPGRADES, hero);
@@ -691,7 +694,10 @@ export class Game {
     if (this.showroomStage) {
       const failed = this.heroModels.get(car.glb) === "failed";
       this.showroomStage.dataset.car = car.id;
-      if (this.screen === "cars") this.showroomStage.setAttribute("aria-label", "Осмотр машины");
+      if (this.screen === "cars") {
+        this.showroomStage.tabIndex = 0;
+        this.showroomStage.setAttribute("aria-label", "Осмотр машины");
+      }
       this.showroomStage.dataset.model = hero ? "ready" : failed ? "failed" : "loading";
       const message = this.showroomStage.querySelector<HTMLElement>(".showroom-message")!;
       message.hidden = !!hero;
@@ -1130,6 +1136,7 @@ export class Game {
         </header>
         <div class="garage-display">
           <div class="showroom-stage garage-stage" data-showroom-stage tabindex="0" role="region" aria-label="Осмотр машины">
+            <img class="garage-cover-art" src="${coveredCarPreview}" alt="" draggable="false">
             ${this.showroomStatus()}
           </div>
           <article class="garage-detail" aria-labelledby="garage-car-name"></article>
@@ -2564,7 +2571,8 @@ export class Game {
     this.toastEl.setAttribute("role", "status");
     heading.appendChild(this.toastEl);
 
-    const pauseBtn = el("button", "hud-pause", "❚❚");
+    const pauseBtn = el("button", "hud-pause");
+    pauseBtn.setAttribute("type", "button");
     pauseBtn.setAttribute("aria-label", "Пауза");
     pauseBtn.title = "Пауза";
     pauseBtn.addEventListener("click", () => this.togglePause());

@@ -483,16 +483,41 @@ html, body, #root {
   position: absolute;
   top: max(10px, env(safe-area-inset-top));
   right: max(12px, env(safe-area-inset-right));
-  width: 34px;
-  height: 34px;
-  border-radius: 50%;
-  border: 1px solid #3d4560;
-  background: rgba(10, 14, 28, 0.66);
-  color: #9fb0e8;
-  font-size: 16px;
-  font-weight: 900;
+  box-sizing: border-box;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  display: grid;
+  grid-auto-flow: column;
+  place-content: center;
+  gap: 5px;
+  border: 1px solid;
+  color: #e6ebff;
   cursor: pointer;
   pointer-events: auto;
+}
+
+.hud-pause::before,
+.hud-pause::after {
+  content: "";
+  width: 4px;
+  height: 15px;
+  border-radius: 1px;
+  background: currentColor;
+}
+
+.hud-pause:focus-visible {
+  outline: 2px solid var(--signal-blue);
+  outline-offset: 2px;
+}
+
+.hud-pause:active {
+  border-color: var(--signal-blue);
+  color: var(--signal-blue);
+}
+
+@media (hover: hover) {
+  .hud-pause:hover { border-color: var(--signal-blue); }
 }
 
 /* Save errors stay visible through screen changes. */
@@ -1126,6 +1151,18 @@ html, body, #root {
 }
 .garage-stage { cursor: grab; touch-action: none; }
 .garage-stage:active { cursor: grabbing; }
+.garage-stage[data-model="covered"] { cursor: default; touch-action: auto; }
+.garage-cover-art {
+  display: none;
+  position: absolute;
+  inset: auto 9% 16%;
+  width: 82%;
+  height: 54%;
+  object-fit: contain;
+  object-position: center bottom;
+  pointer-events: none;
+}
+.garage-stage[data-model="covered"] .garage-cover-art { display: block; }
 .garage-stage:focus-visible,
 .garage-tab:focus-visible,
 .garage-arrow:focus-visible { outline: 2px solid #7ce9ff; outline-offset: 2px; }
