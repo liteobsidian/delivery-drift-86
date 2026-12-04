@@ -1,3 +1,4 @@
+import { formatCompactNumber } from "./number-format";
 import { cityLayoutFor, KAZAN_DEPOT_LINK, type CityPoint } from "./map-layouts";
 
 const OLD_TOWN = { x: -50, z: 62.125 };
@@ -17,7 +18,7 @@ const depotLine = [{ x: -92, z: -9 }, { x: -58, z: 0 }, { x: 0, z: 0 }, ...KAZAN
 export const DEPOT_PREMIUM = { amount: 190, time: 22, cargo: 99 };
 export const KAZAN_DEPOT_DELIVERY = {
   id: "depot", title: "Служебный проезд", start: KAZAN_DELIVERY.start,
-  detail: `Узкая связка у склада. Премия ₽${DEPOT_PREMIUM.amount} за ≤${DEPOT_PREMIUM.time} с и ≥${DEPOT_PREMIUM.cargo}% груза.`,
+  detail: `Узкая связка у склада. Премия ₽${formatCompactNumber(DEPOT_PREMIUM.amount)} за ≤${DEPOT_PREMIUM.time} с и ≥${DEPOT_PREMIUM.cargo}% груза.`,
   reward: 700, timeLimit: 48, trafficSeed: 86401,
   distance: depotLine.reduce((sum, point, index) => {
     const previous = depotLine[index - 1] ?? KAZAN_DELIVERY.start;

@@ -2,6 +2,7 @@
  * Achievements — static definitions + progress evaluation.
  * Unlocked ids are stored in Profile.unlockedAch; stats in Profile.stats.
  */
+import { formatCompactNumber } from "./number-format";
 import type { Profile } from "./types";
 
 export interface AchievementDef {
@@ -38,6 +39,8 @@ function milestone(
   };
 }
 
+const FIRST_EARNINGS_TARGET = 1_000;
+
 export const ACHIEVEMENTS: AchievementDef[] = [
   {
     id: "first-delivery",
@@ -57,9 +60,9 @@ export const ACHIEVEMENTS: AchievementDef[] = [
     id: "earner",
     icon: "💰",
     name: "Первая тысяча",
-    desc: "Заработай ₽1000 за карьеру",
-    progress: (p) => `₽${Math.min(p.totalEarn, 1000)}/₽1000`,
-    done: (p) => p.totalEarn >= 1000,
+    desc: `Заработай ₽${formatCompactNumber(FIRST_EARNINGS_TARGET)} за карьеру`,
+    progress: (p) => `₽${formatCompactNumber(Math.min(p.totalEarn, FIRST_EARNINGS_TARGET))}/₽${formatCompactNumber(FIRST_EARNINGS_TARGET)}`,
+    done: (p) => p.totalEarn >= FIRST_EARNINGS_TARGET,
   },
   milestone("drifter-bronze", "Дрифтер", "bronze", "🥉", (p) => p.driftBest, 250, "Набери 250 очков дрифта за один заезд"),
   milestone("drifter-silver", "Дрифтер", "silver", "🥈", (p) => p.driftBest, 500, "Набери 500 очков дрифта за один заезд"),

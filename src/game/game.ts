@@ -1,3 +1,4 @@
+import { formatCompactNumber } from "./number-format";
 import { vehicleStylePreview } from "./vehicle-style-preview";
 import { RaceNotices } from "./race-notices";
 import * as THREE from "three";
@@ -106,7 +107,6 @@ const MODE_NAMES: Record<ActivityMode, string> = {
 const RADIO_SIGNAL_COLOR = 0xb899ff;
 const RADIO_CACHE_COLOR = 0xffbb62;
 const SHOWROOM_SCREENS = new Set<GameScreen>(["title", "play", "career", "tracks", "neva-contract", "profile", "garage", "cars", "orders", "settings", "achievements"]);
-const rubles = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 0 });
 
 function el(tag: string, cls: string, html = ""): HTMLElement {
   const e = document.createElement(tag);
@@ -826,7 +826,7 @@ export class Game {
               <span>${label}</span></button>`).join("")}
           </div>
         </div>
-        <div class="home-career"><span>₽${rubles.format(p.money)}</span><span>Карьера · ${Object.keys(p.career).length}/${EVENTS.length}</span><span>${p.unlockedAch.length}/${ACHIEVEMENTS.length} достижений</span></div>
+        <div class="home-career"><span>₽${formatCompactNumber(p.money)}</span><span>Карьера · ${Object.keys(p.career).length}/${EVENTS.length}</span><span>${p.unlockedAch.length}/${ACHIEVEMENTS.length} достижений</span></div>
       </div>
       <div class="showroom-stage home-showroom" data-showroom-stage aria-hidden="${showWeeklyEvent}">
         ${this.showroomStatus()}
@@ -894,7 +894,7 @@ export class Game {
         <figure><canvas width="350" height="235" role="img" aria-label="Маршрут через Неву с двумя поворотами"></canvas>
           <figcaption>1 · Дворцовый поворот <span>2 · Съезд с моста</span></figcaption></figure>
         <div class="race-brief-info"><div class="race-brief-scroll">
-          <small>Премия за поворот</small><strong>+₽${NEVA_CONTRACT.sectorBonus}</strong>
+          <small>Премия за поворот</small><strong>+₽${formatCompactNumber(NEVA_CONTRACT.sectorBonus)}</strong>
           <p>Доставь груз через Неву на турбожиге. Пройди в заносе между золотыми линиями.</p>
           <p>Лимит ${NEVA_CONTRACT.timeLimit} с${this.nevaTarget === null ? "" : ` · Результат друга · ${this.nevaTarget} очк.`}${best ? ` · Твой рекорд ${best}` : ""}</p>
         </div><button type="button" class="race-launch" data-a="start-neva">Начать заезд <i aria-hidden="true">→</i></button></div>
@@ -1000,7 +1000,7 @@ export class Game {
     const routeHint = event.mode === "drift-trial" ? careerDriftRoutes[event.map].hint
       : event.mode === "time-attack" ? careerFinals[event.map].hint
         : event === BRIDGE_RIM_EVENT && !this.profile.neva.bridgeRim
-          ? `Чистый занос на съезде даёт ₽${PETERBURG_DELIVERY.sectorBonus}. С грузом от ${BRIDGE_RIM.minCargo}% откроешь диски «${BRIDGE_RIM.name}».`
+          ? `Чистый занос на съезде даёт ₽${formatCompactNumber(PETERBURG_DELIVERY.sectorBonus)}. С грузом от ${BRIDGE_RIM.minCargo}% откроешь диски «${BRIDGE_RIM.name}».`
         : event.map === "tokyo" ? TOKYO_DELIVERY.hint : this.careerDeliveryFor(event.map).detail;
     let routeChoices = "";
     if (event.mode === "delivery" && (map === "yokohama" || map === "kazan")) {
@@ -1015,7 +1015,7 @@ export class Game {
           this.screenEl.querySelector(".career-route-hint")!.textContent = route.detail;
         };
         return `<button type="button" data-a="${action}" aria-pressed="${route === this.selectedCareerDelivery[map]}">
-          <b>${route.title}</b><small>${Math.round(route.distance)} м · ${route.timeLimit} с · ₽${route.reward}</small></button>`;
+          <b>${route.title}</b><small>${Math.round(route.distance)} м · ${route.timeLimit} с · ₽${formatCompactNumber(route.reward)}</small></button>`;
       }).join("");
       routeChoices = `<div class="career-route-choice" role="group" aria-label="Маршрут доставки">${options}</div>`;
     }
@@ -1026,7 +1026,7 @@ export class Game {
         ${routeChoices}
         ${routeHint ? `<p class="career-route-hint">${routeHint}</p>` : ""}
         <ul>${[1,2,3].map(t => `<li><b aria-label="Звёзд: ${t}">${"★".repeat(t)}</b><span>${goal(event,t)}</span></li>`).join("")}</ul>
-        <div class="career-prize"><span>За новую звезду</span><strong>+ ₽${100+50*event.chapter}</strong></div></div>
+        <div class="career-prize"><span>За новую звезду</span><strong>+ ₽${formatCompactNumber(100 + 50 * event.chapter)}</strong></div></div>
       <button class="career-launch" type="button" data-a="launch"><b>${this.profile.career[event.id] ? "Улучшить результат" : "На старт"}</b><i class="career-arrow" aria-hidden="true"></i></button>
     </aside>`;
   }
@@ -1124,7 +1124,7 @@ export class Game {
         <header class="garage-header">
           <button class="btn small" type="button" data-a="back" aria-label="Назад">←</button>
           <h2 id="garage-title">Выбор машины</h2>
-          <span class="garage-balance" aria-label="Баланс">₽${rubles.format(this.profile.money)}</span>
+          <span class="garage-balance" aria-label="Баланс">₽${formatCompactNumber(this.profile.money)}</span>
         </header>
         <div class="garage-display">
           <div class="showroom-stage garage-stage" data-showroom-stage tabindex="0" role="region" aria-label="Осмотр машины">
@@ -1194,8 +1194,8 @@ export class Game {
     const shortfall = car.price - p.money;
     const action = current ? '<button class="btn" disabled>Выбрана</button>'
       : owned ? `<button class="btn primary" data-a="select:${car.id}">Выбрать</button>`
-      : `<button class="btn ${shortfall <= 0 ? "primary" : ""}" data-a="buy:${car.id}" ${shortfall > 0 ? "disabled" : ""}>Купить · ₽${rubles.format(car.price)}</button>`;
-    const note = !owned && shortfall > 0 ? `Не хватает ₽${rubles.format(shortfall)}` : "";
+      : `<button class="btn ${shortfall <= 0 ? "primary" : ""}" data-a="buy:${car.id}" ${shortfall > 0 ? "disabled" : ""}>Купить · ₽${formatCompactNumber(car.price)}</button>`;
+    const note = !owned && shortfall > 0 ? `Не хватает ₽${formatCompactNumber(shortfall)}` : "";
     const credits: Record<string, [string, string]> = {
       [NEVA_CAR.id]: ["https://sketchfab.com/3d-models/lada-2107-low-poly-5959908e4e304234b22f3436291cb588", "Кузов · Name’s_Been_Classified · CC BY 4.0"],
       "350z": ["https://github.com/liteobsidian/delivery-drift-86/blob/main/docs/vehicle-assets.md#openx-assets", "Модель · Blue3D и OpenX Assets"],
@@ -1246,7 +1246,7 @@ export class Game {
         <div class="showroom-stage pit-stage garage-stage" data-showroom-stage tabindex="0" role="region" aria-label="Осмотр машины">${this.showroomStatus()}</div>
         <header class="pit-head">
           <button data-a="back" aria-label="Назад в меню">‹</button>
-          <strong>ГАРАЖ</strong><span>₽ ${rubles.format(this.profile.money)}</span>
+          <strong>ГАРАЖ</strong><span>₽ ${formatCompactNumber(this.profile.money)}</span>
         </header>
         <div class="pit-car"><h2>${this.currentCarSpec().name}</h2><button data-a="cars">Сменить машину ›</button></div>
         <article class="pit-detail" aria-live="polite"></article>
@@ -1307,9 +1307,9 @@ export class Game {
       <h3>${def?.name ?? "Кузов"}</h3>
       <div class="pit-level" aria-hidden="true" style="--completed:${body ? Math.max(0, Math.min(100, this.car.hp)) : 100 * level / UPGRADE_MAX}%"></div>
       <div class="pit-stat"><span>${metric}</span><b>${from}${complete ? "" : ` <em>→ ${to}</em>`} ${unit}</b></div>
-      ${missing ? `<span class="pit-missing">Не хватает ₽ ${rubles.format(missing)}</span>` : ""}</div>
+      ${missing ? `<span class="pit-missing">Не хватает ₽ ${formatCompactNumber(missing)}</span>` : ""}</div>
       <button class="pit-install" data-a="${body ? "repair" : `up:${key}`}" ${complete || missing ? "disabled" : ""}>
-        ${complete ? (body ? "Кузов исправен" : "Макс. уровень") : `${body ? "Ремонт" : "Установить"} <b>₽ ${rubles.format(cost)}</b>`}</button>
+        ${complete ? (body ? "Кузов исправен" : "Макс. уровень") : `${body ? "Ремонт" : "Установить"} <b>₽ ${formatCompactNumber(cost)}</b>`}</button>
       ${progress.available ? `<button type="button" class="puzzle-entry garage-puzzle-link" data-a="reward-puzzle">${PUZZLE_ENTRY}</button>` : ""}`;
     this.bindScreen({
       repair: () => this.repairCar(),
@@ -1568,7 +1568,7 @@ export class Game {
       <button type="button" class="race-order" data-a="take:${i}">
         <span class="race-order-copy"><small>${CARGO_NAMES[order.id % CARGO_NAMES.length]}</small><b>${order.title}</b>
           <span>≈ ${Math.round(order.distance)} м · ${order.timeLimit} с · Хрупкость ×${order.fragility.toFixed(1)}</span></span>
-        <span class="race-pay"><small>Выплата</small><b>₽${order.reward}+</b></span><i aria-hidden="true">›</i>
+        <span class="race-pay"><small>Выплата</small><b>₽${formatCompactNumber(order.reward)}+</b></span><i aria-hidden="true">›</i>
       </button>`).join("");
     this.screenEl.style.display = "flex";
     this.screenEl.innerHTML = `<section class="race-deck" aria-labelledby="orders-title">
@@ -1703,7 +1703,7 @@ export class Game {
       const mapName = WORLD_MAPS.find(item => item.id === mapId)!.name;
       const value = p.records[key];
       const rounded = Math.round(value).toLocaleString("ru-RU");
-      const metric = mode === "time-attack" ? `${value.toFixed(1)} с` : mode === "delivery" ? `₽${rounded}` : `${rounded} очк.`;
+      const metric = mode === "time-attack" ? `${value.toFixed(1)} с` : mode === "delivery" ? `₽${formatCompactNumber(value)}` : `${rounded} очк.`;
       return [`<article class="record-row dh-record" style="--course:url('${MAP_PREVIEWS[mapId]}')"><small>${courseName ?? MODE_NAMES[mode]}</small><strong>${metric}</strong><h3>${mapName}</h3><p>${car.name}</p></article>`];
     });
     if (p.neva.bestScore) rows.unshift(
@@ -1797,7 +1797,7 @@ export class Game {
     const gauges = r.gauges?.map(({kind,value}) => `<div class="finish-gauge">
       <span>${kind === "cargo" ? "Груз" : "Кузов"}</span><strong>${kind === "cargo" ? cargoPercent(value) : Math.round(value)}<small>%</small></strong>
       <i aria-hidden="true" style="--level:${Math.max(0,Math.min(100,value))}%"></i></div>`).join("") ?? "";
-    const rewards = r.rewards?.map(({label,amount}) => `<div class="finish-reward"><span>${label}</span><b>₽${rubles.format(amount)}</b></div>`).join("") ?? "";
+    const rewards = r.rewards?.map(({label,amount}) => `<div class="finish-reward"><span>${label}</span><b>₽${formatCompactNumber(amount)}</b></div>`).join("") ?? "";
     const puzzleEntry = this.rewardPrompt && this.profile.rewardPuzzle.available
       ? `<button class="puzzle-entry finish-puzzle" type="button" data-a="reward-puzzle">${PUZZLE_ENTRY}</button>` : "";
     const shareBox = r.nevaScore === undefined ? "" : `<div class="neva-share" hidden><input aria-label="Ссылка на вызов" readonly><small role="status"></small></div>`;
@@ -2628,8 +2628,8 @@ export class Game {
         ]
       : mode === "delivery"
         ? [
-            ["Заказ", `Береги груз от ударов и луж. Проезд на красный стоит ₽${RED_LIGHT_FINE}.`],
-            ["Премия", `Секунда заноса приносит ₽${driftTip(1)}, сбитая вывеска — ₽12.`],
+            ["Заказ", `Береги груз от ударов и луж. Проезд на красный стоит ₽${formatCompactNumber(RED_LIGHT_FINE)}.`],
+            ["Премия", `Секунда заноса приносит ₽${formatCompactNumber(driftTip(1))}, сбитая вывеска — ₽12.`],
           ]
         : mode === "radio-silence"
           ? [
@@ -2663,7 +2663,7 @@ export class Game {
   private addBonus(amount: number, label: string): void {
     if (this.mode !== "delivery" || this.nevaRun) return;
     this.bonusMoney += amount;
-    this.toast(`${label} · +₽${amount}`);
+    this.toast(`${label} · +₽${formatCompactNumber(amount)}`);
   }
 
   private buildMinimapBase(): void {
@@ -2898,7 +2898,7 @@ export class Game {
       this.profile.money += coins;
       this.persistProfile();
       this.effects.spawnFlash(this.car.pos.x,this.car.pos.z,0xffce56);
-      this.toast(`Вывеска · +₽${coins}`);
+      this.toast(`Вывеска · +₽${formatCompactNumber(coins)}`);
     }
     const lamp = !this.car.isFlipping && this.car.vel.lengthSq() >= 25
       ? this.world.knockStreetLamp(prevX, prevZ, this.car.pos.x, this.car.pos.z, this.car.airY, dt)
@@ -3080,7 +3080,7 @@ export class Game {
       const i = this.nevaRun.update(prevX, prevZ, this.car.pos.x, this.car.pos.z, dt, res.speed, controlledDrift ? res.drift : 0, clean);
       if (i >= 0) {
         const points = this.nevaRun.pointsAt(i);
-        this.toast(points ? `${NEVA_SECTORS[i].name} · чистый занос +₽${NEVA_CONTRACT.sectorBonus}` : `${NEVA_SECTORS[i].name} · без премии`);
+        this.toast(points ? `${NEVA_SECTORS[i].name} · чистый занос +₽${formatCompactNumber(NEVA_CONTRACT.sectorBonus)}` : `${NEVA_SECTORS[i].name} · без премии`);
         if (points) this.audio.uiClick();
       }
     } else if (this.mode === "drift-trial") {
@@ -3150,7 +3150,7 @@ export class Game {
     const run = this.careerSectorRun;
     if (!run || run.update(...frame) < 0) return;
     this.careerSectorDone = true;
-    this.toast(run.cleanSectors ? `Чистый съезд · +₽${PETERBURG_DELIVERY.sectorBonus} к доставке`
+    this.toast(run.cleanSectors ? `Чистый съезд · +₽${formatCompactNumber(PETERBURG_DELIVERY.sectorBonus)} к доставке`
       : "Съезд без премии. Продолжай доставку.");
   }
 
@@ -3246,7 +3246,7 @@ export class Game {
     this.orderFines += RED_LIGHT_FINE;
     this.audio.fine();
     this.effects.spawnFlash(this.car.pos.x, this.car.pos.z, 0xff3344);
-    this.toast(`${msg} Штраф −₽${RED_LIGHT_FINE}`, true);
+    this.toast(`${msg} Штраф −₽${formatCompactNumber(RED_LIGHT_FINE)}`, true);
     this.shake = Math.min(1, this.shake + 0.25);
   }
 
@@ -3445,7 +3445,7 @@ export class Game {
       }
       if (!stagePassed) careerLines.push(`Цель этапа: ${goal(event,1)}`);
       else if (result.earned < 3) careerLines.push(`Следующая звезда · ${goal(event, result.earned + 1)}`);
-      if (result.bonus) careerLines.push(`Премия за новые звёзды: ₽${result.bonus}`);
+      if (result.bonus) careerLines.push(`Премия за новые звёзды: ₽${formatCompactNumber(result.bonus)}`);
       if (result.first && event.leg===2) careerLines.push(WORLD_MAPS[event.chapter+1] ? "Открыта карта · "+WORLD_MAPS[event.chapter+1].name : "Чемпионат пройден!");
     }
     if (this.mode !== "delivery") {
@@ -3504,7 +3504,7 @@ export class Game {
       const premium = viaDepot ? depotPremium(duration, this.car.cargo) : 0;
       total = Math.max(0, pay + timeBonus + this.bonusMoney + sectorBonus + premium - this.orderFines);
       rewards.push({label:"Оплата",amount:pay},{label:"Бонус за время",amount:timeBonus});
-      if (tip > 0) lines.push(`Уже в кошельке за занос: ₽${tip}`);
+      if (tip > 0) lines.push(`Уже в кошельке за занос: ₽${formatCompactNumber(tip)}`);
       if (this.bonusMoney > 0) rewards.push({label:"Трюки",amount:this.bonusMoney});
       if (sectorBonus) rewards.push({label:"Чистый съезд с моста",amount:sectorBonus});
       if (viaDepot) lines.push(`Служебный проезд · ${shortSeconds(Math.ceil(duration * 10) / 10)} с`);
@@ -3512,8 +3512,8 @@ export class Game {
       if (event === BRIDGE_RIM_EVENT && awardBridgeRim(p, sectorBonus > 0, this.car.cargo)) {
         lines.push(`Получен комплект AE86 · ${BRIDGE_RIM.name}`);
       }
-      if (this.orderFines > 0) lines.push(`<span class="neg">Штрафы за красный: −₽${this.orderFines}</span>`);
-      if (event) lines.push(`Выплата за заказ: ₽${total}`);
+      if (this.orderFines > 0) lines.push(`<span class="neg">Штрафы за красный: −₽${formatCompactNumber(this.orderFines)}</span>`);
+      if (event) lines.push(`Выплата за заказ: ₽${formatCompactNumber(total)}`);
       if (this.car.hp < 50) lines.push('<span class="neg">Машине нужен ремонт</span>');
       p.money += total;
       p.deliveries += 1;
@@ -3521,7 +3521,7 @@ export class Game {
       p.bestEarn = Math.max(p.bestEarn, total + tip);
       if (this.car.cargo >= 99.5) p.stats.perfectDeliveries += 1;
       const record = saveRecord(p.records, p.mapId, "delivery", p.carId, total + tip);
-      recordLabel = `₽${rubles.format(Math.round(record))}`;
+      recordLabel = `₽${formatCompactNumber(record)}`;
       if (o.weekly) {
         const completed = completeWeeklyRoute(p.weeklyCompletions, o.weekly);
         const completedOnMap = weeklyRouteIds(o.weekly.week, p.mapId).filter((id) => completed.includes(id)).length;
@@ -3540,7 +3540,7 @@ export class Game {
       rewards.push({label:"Утешительные",amount:consolation});
       if (this.orderFines > 0) {
         p.money = Math.max(0, p.money - this.orderFines);
-        lines.push(`<span class="neg">Штрафы: −₽${this.orderFines}</span>`);
+        lines.push(`<span class="neg">Штрафы: −₽${formatCompactNumber(this.orderFines)}</span>`);
       }
       this.audio.fail();
     }
@@ -3549,7 +3549,7 @@ export class Game {
     this.lastResult = { ok:stagePassed, lines:[...careerLines,...lines], record:recordLabel, rewards,
       gauges: ok || event ? [{kind:"cargo",value:this.car.cargo},{kind:"body",value:this.car.hp}] : [{kind:"body",value:this.car.hp}],
       metric:careerMetric ?? (ok
-      ? { label: "Выплата за заказ", value: `₽${rubles.format(total)}` }
+      ? { label: "Выплата за заказ", value: `₽${formatCompactNumber(total)}` }
       : { label: "Целостность груза", value: `${cargoPercent(this.car.cargo)}%` }), title:event ? (stagePassed ? "ЭТАП ПРОЙДЕН" : "ЭТАП НЕ ПРОЙДЕН") : undefined };
     this.order = null;
     this.police.stop();
@@ -3612,8 +3612,8 @@ export class Game {
       if (this.car.cargo >= 99.5) p.stats.perfectDeliveries++;
       lines.push(
         `Время ${duration.toFixed(1)} с · Чистые повороты ${run.cleanSectors}/${NEVA_SECTORS.length}`,
-        `Оплата ₽${value.base} · за время +₽${value.timeBonus} · за занос +₽${value.driftBonus}`,
-        `<b class="gold">Итого ₽${payout}</b>`,
+        `Оплата ₽${formatCompactNumber(value.base)} · за время +₽${formatCompactNumber(value.timeBonus)} · за занос +₽${formatCompactNumber(value.driftBonus)}`,
+        `<b class="gold">Итого ₽${formatCompactNumber(payout)}</b>`,
       );
       if (isRecord) lines.push("Новый рекорд контракта!");
       if (run.bestSector >= 0) lines.push(`Лучший поворот · ${NEVA_SECTORS[run.bestSector].name}, ${run.pointsAt(run.bestSector)} очк. заноса`);
@@ -3728,7 +3728,7 @@ export class Game {
     this.hOrder.textContent = this.practiceRun ? this.practiceTitle : this.nevaRun ? NEVA_CONTRACT.title : radio
       ? `${Math.min(radio.escapes + 1, RADIO_WAVES)}/${RADIO_WAVES} · ${radio.phase === "transmitter" ? "К передатчику" : "В зону тишины"}`
       : this.mode === "delivery"
-      ? `📦 ${CARGO_NAMES[o.id % CARGO_NAMES.length]} · ₽${o.reward}`
+      ? `📦 ${CARGO_NAMES[o.id % CARGO_NAMES.length]} · ₽${formatCompactNumber(o.reward)}`
       : this.mode === "drift-trial" ? "DRIFT TRIAL · комбо до ×5" : `TIME ATTACK · КП ${Math.min(this.timeAttackCheckpointIndex + 1, this.timeAttackCourse?.checkpoints.length ?? 5)}/${this.timeAttackCourse?.checkpoints.length ?? 5}`;
     if (this.activeEvent) this.hOrder.textContent = this.activeEvent.mode === "time-attack"
       ? `КП ${Math.min(this.timeAttackCheckpointIndex + 1, this.timeAttackCourse?.checkpoints.length ?? 5)}/${this.timeAttackCourse?.checkpoints.length ?? 5} · ${this.timeAttackCourse?.checkpointNames?.[this.timeAttackCheckpointIndex] ?? `Этап ${this.activeEvent.number}`}`
@@ -3752,28 +3752,28 @@ export class Game {
     const speed = Math.abs(this.car.speed);
     this.hMoney.textContent = radio ? `Кузов ${Math.round(this.car.hp)}%` : this.nevaRun && this.nevaTarget !== null
       ? `Цель ${this.nevaTarget} очк.`
-      : `₽${this.profile.money}${this.orderFines ? ` (−${this.orderFines})` : ""}`;
+      : `₽${formatCompactNumber(this.profile.money)}${this.orderFines ? ` (−${formatCompactNumber(this.orderFines)})` : ""}`;
     const sector = this.nevaRun?.activeSector() ?? -1;
     this.hDrift.textContent = this.nevaRun
       ? sector >= 0 ? `ЗОНА ЗАНОСА · ${NEVA_SECTORS[sector].name}` : `Чистые повороты ${this.nevaRun.cleanSectors}/${NEVA_SECTORS.length}`
       : radio ? `Побеги ${radio.escapes}/${RADIO_WAVES} · Пакеты ${radio.packets}${radio.carryingPacket ? "+1" : ""}/${RADIO_WAVES}`
       : this.mode === "delivery" && this.paidDriftSeconds > 0
-        ? `Занос ${this.paidDriftSeconds.toFixed(1)} с · +₽${this.driftCredited}`
+        ? `Занос ${this.paidDriftSeconds.toFixed(1)} с · +₽${formatCompactNumber(this.driftCredited)}`
         : "";
     if ((this.mode !== "delivery" || this.nevaRun) && this.driftCredited > 0) {
       const prefix = this.hDrift.textContent ? " · " : "";
-      this.hDrift.textContent += `${prefix}занос +₽${this.driftCredited}`;
+      this.hDrift.textContent += `${prefix}занос +₽${formatCompactNumber(this.driftCredited)}`;
     }
     if (this.careerSectorRun) {
       const sectorStatus = this.careerSectorDone
-        ? (this.careerSectorRun.cleanSectors ? `Чистый сектор · +₽${PETERBURG_DELIVERY.sectorBonus} к доставке` : "Сектор без премии")
-        : this.careerSectorRun.activeSector() >= 0 ? "Чистый сектор · держи занос" : `Чистый съезд · +₽${PETERBURG_DELIVERY.sectorBonus}`;
+        ? (this.careerSectorRun.cleanSectors ? `Чистый сектор · +₽${formatCompactNumber(PETERBURG_DELIVERY.sectorBonus)} к доставке` : "Сектор без премии")
+        : this.careerSectorRun.activeSector() >= 0 ? "Чистый сектор · держи занос" : `Чистый съезд · +₽${formatCompactNumber(PETERBURG_DELIVERY.sectorBonus)}`;
       this.hDrift.textContent = [sectorStatus, this.hDrift.textContent].filter(Boolean).join(" · ");
     }
     if (authoredRoute?.id === "depot") {
       const premiumLeft = DEPOT_PREMIUM.time - o.timeLimit + t;
       const reason = cargo < DEPOT_PREMIUM.cargo ? "груз" : premiumLeft < 0 ? "время" : "";
-      this.hDrift.textContent = reason ? `Премия упущена · ${reason}` : `Премия ₽${DEPOT_PREMIUM.amount} · ${Math.ceil(premiumLeft)} с`;
+      this.hDrift.textContent = reason ? `Премия упущена · ${reason}` : `Премия ₽${formatCompactNumber(DEPOT_PREMIUM.amount)} · ${Math.ceil(premiumLeft)} с`;
     }
     this.updateSochiDriftHud();
     this.hNitro.querySelector("i")!.setAttribute("style", `transform:scaleX(${this.nitroFuel / 100})`);
