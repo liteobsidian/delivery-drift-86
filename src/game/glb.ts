@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 
 /** Same shape as assets.ts LoadedModel (kept structurally identical on purpose). */
 export interface GlbModel {
@@ -20,7 +21,7 @@ export interface GlbLoadOptions {
   bodyPaint?: boolean;
 }
 
-const loader = new GLTFLoader();
+const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
 /**
  * Load a GLB car model and normalize it exactly like the packed-asset loader:

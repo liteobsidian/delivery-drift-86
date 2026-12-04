@@ -15,6 +15,7 @@ dist-ssr
 # Build / self-check process artifacts
 verification-shots
 __pycache__/
+/src/assets/vehicles2-meshopt/
 
 # Editor directories and files
 .vscode/*

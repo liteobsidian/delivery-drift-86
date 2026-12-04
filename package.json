@@ -9,7 +9,8 @@
     "check": "tsc -b",
     "test:maps": "vitest run src/game/map-layouts.test.ts",
     "preview": "vite preview",
-    "verify": "vitest run && node scripts/verify-game.mjs"
+    "verify": "vitest run && node scripts/verify-game.mjs",
+    "compress:models": "node scripts/vehicles/compress-models.ts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.17.3",
@@ -21,12 +22,16 @@
     "three": "^0.180.0"
   },
   "devDependencies": {
+    "@gltf-transform/core": "4.5.1",
+    "@gltf-transform/extensions": "4.5.1",
+    "@gltf-transform/functions": "4.5.1",
     "@playwright/test": "^1.56.1",
     "@types/node": "^24.10.1",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
     "@types/three": "^0.180.0",
     "@vitejs/plugin-react": "^5.1.0",
+    "meshoptimizer": "1.2.0",
     "playwright": "^1.56.1",
     "typescript": "^5.9.3",
     "vite": "^7.2.2",

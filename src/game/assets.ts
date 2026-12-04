@@ -13,20 +13,20 @@ import { loadGlbModel } from "./glb";
 import type { HeroModelKey } from "./types";
 
 // One GLB per car. Individual cars are requested by the game when needed.
-import ae86Url from "../assets/vehicles2/ae86-rig.glb?url";
-import supraUrl from "../assets/vehicles2/supra-rig.glb?url";
-import supraA90Url from "../assets/vehicles2/supra-a90-rig.glb?url";
-import silviaUrl from "../assets/vehicles2/silvia-rig.glb?url";
-import rx7Url from "../assets/vehicles2/rx7-rig.glb?url";
-import r34Url from "../assets/vehicles2/r34-rig.glb?url";
-import nsxUrl from "../assets/vehicles2/nsx-rig.glb?url";
-import evoUrl from "../assets/vehicles2/evo-rig.glb?url";
-import subaruUrl from "../assets/vehicles2/subaru-va-rig.glb?url";
-import ladaUrl from "../assets/vehicles2/vaz2107-rig.glb?url";
-import tHatchUrl from "../assets/vehicles2/t_hatch.glb?url";
-import tSedanUrl from "../assets/vehicles2/t_sedan.glb?url";
-import tCoupeUrl from "../assets/vehicles2/t_coupe.glb?url";
-import policeGlbUrl from "../assets/vehicles2/police.glb?url";
+import ae86Url from "../assets/vehicles2-meshopt/ae86-rig.glb?url";
+import supraUrl from "../assets/vehicles2-meshopt/supra-rig.glb?url";
+import supraA90Url from "../assets/vehicles2-meshopt/supra-a90-rig.glb?url";
+import silviaUrl from "../assets/vehicles2-meshopt/silvia-rig.glb?url";
+import rx7Url from "../assets/vehicles2-meshopt/rx7-rig.glb?url";
+import r34Url from "../assets/vehicles2-meshopt/r34-rig.glb?url";
+import nsxUrl from "../assets/vehicles2-meshopt/nsx-rig.glb?url";
+import evoUrl from "../assets/vehicles2-meshopt/evo-rig.glb?url";
+import subaruUrl from "../assets/vehicles2-meshopt/subaru-va-rig.glb?url";
+import ladaUrl from "../assets/vehicles2-meshopt/vaz2107-rig.glb?url";
+import tHatchUrl from "../assets/vehicles2-meshopt/t_hatch.glb?url";
+import tSedanUrl from "../assets/vehicles2-meshopt/t_sedan.glb?url";
+import tCoupeUrl from "../assets/vehicles2-meshopt/t_coupe.glb?url";
+import policeGlbUrl from "../assets/vehicles2-meshopt/police.glb?url";
 
 export interface LoadedModel {
   /** wrapper group: metre scale, sits on y=0, nose faces local -z */

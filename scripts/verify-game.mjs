@@ -17,7 +17,7 @@
  */
 import { chromium } from "playwright";
 import { createServer } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
 import { buildForVerification } from "./verification-build.mjs";
 import { extname, join, resolve, sep } from "node:path";
@@ -28,6 +28,15 @@ import { fileURLToPath } from "node:url";
 // existsSync() below would miss, reporting "no build output" for a build that is right there.
 const ROOT = fileURLToPath(new URL("../", import.meta.url));
 const DIST = buildForVerification();
+const modelFiles = (await readdir(join(DIST, "assets"))).filter(name => name.endsWith(".glb"));
+if (!modelFiles.length) throw new Error("The verification build has no GLB models");
+for (const name of modelFiles) {
+  const glb = await readFile(join(DIST, "assets", name));
+  const json = JSON.parse(glb.toString("utf8", 20, 20 + glb.readUInt32LE(12)));
+  if (!json.extensionsRequired?.includes("EXT_meshopt_compression")) {
+    throw new Error(`The verification build served a GLB without Meshopt compression: ${name}`);
+  }
+}
 const SHOTS = join(ROOT, "verification-shots");
 mkdirSync(SHOTS, { recursive: true });
 
