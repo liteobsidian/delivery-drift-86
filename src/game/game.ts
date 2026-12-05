@@ -500,10 +500,10 @@ export class Game {
           };
         },
         scene: this.scene,
-        teleport: (x: number, z: number, heading?: number) => {
+        teleport: (x: number, z: number, heading?: number, speed = 0) => {
           this.car.pos.set(x, 0, z);
-          this.car.vel.set(0, 0, 0);
           if (heading !== undefined) this.car.heading = heading;
+          this.car.forward(this.car.vel).multiplyScalar(speed);
         },
         cargo: () => this.car.cargo,
         carVisualHeight: () => this.car.group.position.y,
@@ -514,7 +514,6 @@ export class Game {
         // feature test hooks (verification only)
         damageTest: () => {
           this.car.damageCar(75);
-          this.car.loseWheel();
         },
         policeTest: () => {
           this.police.start(this.car.pos.x + 8, this.car.pos.z + 14);
@@ -587,7 +586,7 @@ export class Game {
       m.position.set(x, 0.34, z);
       this.scene.add(m);
       this.debris.push(m);
-      this.toast("Отвалилась колесо! Машина ведёт в сторону", true);
+      this.toast("Отвалилось колесо! Машина ведёт в сторону", true);
       this.audio.thud(0.7);
     };
     car.onPartLost = (x, z, kind) => {
@@ -2945,6 +2944,7 @@ export class Game {
       this.car.vel,
       Math.abs(res.speed),
       this.trafficSpawnVisible,
+      this.car.trafficFootprint,
     );
     if (tHit > 0 && !this.car.isFlipping) {
       this.driftCrashThisStep = true;
@@ -3049,9 +3049,6 @@ export class Game {
           this.nitroFuel = Math.min(100, this.nitroFuel + 12);
           this.profile.stats.scraps += 1;
         }
-        if (this.car.hp < 30 && res.impact > 8 && !this.car.wheelLost) {
-          this.car.loseWheel();
-        }
       }
       this.scrapeCooldown = Math.max(0, this.scrapeCooldown - dt);
       // hard landing after a jump
@@ -3062,12 +3059,11 @@ export class Game {
         this.grantAchievements();
         this.audio.uiClick();
         if (res.landing > 11) {
-          const ldmg = (res.landing - 11) * 1.2 * frag * (1 - protect);
-          if (this.mode === "delivery") this.car.damage(ldmg);
-          else this.car.damageCar(Math.min(15, (res.landing - 11) * 0.6));
+          const carryingCargo = this.mode === "delivery";
+          if (carryingCargo) this.car.damage((res.landing - 11) * 1.2 * frag * (1 - protect));
           this.shake = Math.min(1, this.shake + 0.5);
           this.audio.thud(0.7);
-          this.toast(this.mode === "delivery" ? "Жёсткая посадка! Груз пострадал" : "Жёсткая посадка!", true);
+          this.toast(carryingCargo ? "Жёсткая посадка! Груз пострадал" : "Жёсткая посадка!", true);
         }
       }
       if (res.rolled) {

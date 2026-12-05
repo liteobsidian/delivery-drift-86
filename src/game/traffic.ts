@@ -10,8 +10,65 @@ export interface RouteData {
   length: number;
 }
 
+interface Footprint {
+  halfWidth: number;
+  halfLength: number;
+}
+
+export interface TrafficPlayerFootprint extends Footprint {
+  offsetX: number;
+  offsetZ: number;
+  heading: number;
+  baseY: number;
+}
+
+interface TrafficBounds extends Footprint {
+  offsetX: number;
+  offsetZ: number;
+  height: number;
+}
+
+function trafficBounds(model: THREE.Object3D): TrafficBounds {
+  const box = new THREE.Box3().setFromObject(model);
+  return {
+    halfWidth: (box.max.x - box.min.x) / 2,
+    halfLength: (box.max.z - box.min.z) / 2,
+    offsetX: (box.max.x + box.min.x) / 2,
+    offsetZ: (box.max.z + box.min.z) / 2,
+    height: box.max.y,
+  };
+}
+
+function contact(
+  x: number, z: number,
+  player: Footprint, playerDx: number, playerDz: number,
+  npc: Footprint, npcDx: number, npcDz: number,
+) {
+  // Project both oriented rectangles onto their four side normals.
+  let depth = Infinity;
+  let nx = 0;
+  let nz = 0;
+  for (const [ax, az] of [[-npcDz, npcDx], [npcDx, npcDz], [-playerDz, playerDx], [playerDx, playerDz]]) {
+    const playerExtent = Math.abs(ax * playerDx + az * playerDz) * player.halfLength
+      + Math.abs(az * playerDx - ax * playerDz) * player.halfWidth;
+    const npcExtent = Math.abs(ax * npcDx + az * npcDz) * npc.halfLength
+      + Math.abs(az * npcDx - ax * npcDz) * npc.halfWidth;
+    const offset = x * ax + z * az;
+    const overlap = playerExtent + npcExtent - Math.abs(offset);
+    if (overlap <= 0) return null;
+    if (overlap < depth) {
+      depth = overlap;
+      const sign = offset < 0 ? -1 : 1;
+      nx = ax * sign;
+      nz = az * sign;
+    }
+  }
+  return { depth, nx, nz };
+}
+
 interface TrafficCar {
   mesh: THREE.Group;
+  bounds: TrafficBounds;
   x: number;
   z: number;
   prevX: number;
@@ -41,6 +98,9 @@ const SPAWN_CLEARANCE = 100;
 const CORNER_BLEND_DISTANCE = 10;
 const MAX_ACCELERATION = 4.5;
 const MAX_BRAKING = 10;
+const DEFAULT_PLAYER: TrafficPlayerFootprint = {
+  halfWidth: 1.07, halfLength: 2.08, offsetX: 0, offsetZ: 0, heading: 0, baseY: 0,
+};
 
 /** Offset an NPC into the same relative lane side as its heading; reversing flips world-space lanes. */
 export function trafficLanePosition(center: CityPoint, tangent: CityPoint, lane: number): CityPoint {
@@ -157,7 +217,7 @@ export class Traffic {
       const mesh = buildTrafficCarMesh(colors[i % colors.length]);
       mesh.visible = false;
       this.group.add(mesh);
-      this.cars.push({ mesh, x: 0, z: 0, prevX: 0, prevZ: 0, dx: 1, dz: 0, prevDx: 1, prevDz: 0, axis: 0, dir: 1, routeIndex: 0, progress: 0, speed: 0, actualSpeed: 0, active: false, nearCooldown: 0, hitCooldown: 0 });
+      this.cars.push({ mesh, bounds: trafficBounds(mesh), x: 0, z: 0, prevX: 0, prevZ: 0, dx: 1, dz: 0, prevDx: 1, prevDz: 0, axis: 0, dir: 1, routeIndex: 0, progress: 0, speed: 0, actualSpeed: 0, active: false, nearCooldown: 0, hitCooldown: 0 });
     }
     this.rebuildRoutes();
     for (let i = 0; i < INITIAL_CARS; i++) this.spawn();
@@ -253,9 +313,12 @@ export class Traffic {
     if (models.length === 0) return;
     const sources = this.modelSources.length ? this.modelSources : [this.group];
     disposeTrafficMeshes(sources.filter(source => !models.includes(source)));
+    const bounds = models.map(trafficBounds);
     this.cars.forEach((car, index) => {
+      const modelIndex = index % models.length;
       car.mesh.clear();
-      car.mesh.add(models[index % models.length].clone(true));
+      car.mesh.add(models[modelIndex].clone(true));
+      car.bounds = bounds[modelIndex];
     });
     this.modelSources = models;
   }
@@ -264,6 +327,7 @@ export class Traffic {
   update(
     dt: number, playerPos: THREE.Vector3, playerVel: THREE.Vector3, playerSpeed: number,
     isVisible?: (x: number, z: number) => boolean,
+    player: TrafficPlayerFootprint = DEFAULT_PLAYER,
   ): number {
     this.lastPlayerX = playerPos.x;
     this.lastPlayerZ = playerPos.z;
@@ -275,6 +339,11 @@ export class Traffic {
       }
     }
     const laneLeaders = this.buildLaneLeaders();
+    const playerDx = Math.sin(player.heading);
+    const playerDz = Math.cos(player.heading);
+    const playerRadius = Math.hypot(player.halfWidth, player.halfLength);
+    const playerOffsetX = -playerDz * player.offsetX - playerDx * player.offsetZ;
+    const playerOffsetZ = playerDx * player.offsetX - playerDz * player.offsetZ;
     let hit = 0;
     for (const c of this.cars) {
       if (!c.active) continue;
@@ -316,39 +385,36 @@ export class Traffic {
           wantSpeed = Math.min(wantSpeed, Math.sqrt(2 * MAX_BRAKING * brakingSpace));
         }
       }
-      if (c.nearCooldown === 0 && playerSpeed > 12 && d2 > 2.7 * 2.7 && d2 < 4.9 * 4.9) {
-        c.nearCooldown = 3.5;
-        this.onNearMiss?.();
-      }
-
       const route = this.routes[c.routeIndex];
       const speedDelta = wantSpeed - c.actualSpeed;
       const maxSpeedDelta = (speedDelta < 0 ? MAX_BRAKING : MAX_ACCELERATION) * dt;
       c.actualSpeed += Math.max(-maxSpeedDelta, Math.min(maxSpeedDelta, speedDelta));
       c.progress = (c.progress + c.actualSpeed * dt * c.dir + route.length) % route.length;
       this.pose(c);
-      const cvx = c.dx * c.actualSpeed;
-      const cvz = c.dz * c.actualSpeed;
-      const cdx = playerPos.x - c.x;
-      const cdz = playerPos.z - c.z;
-      const cd = Math.hypot(cdx, cdz);
-      const contactRadius = 3.4;
-      if (cd < contactRadius) {
-        const closing = Math.hypot(playerVel.x - cvx, playerVel.z - cvz);
-        const nx = cd > 0.001 ? cdx / cd : -c.dz;
-        const nz = cd > 0.001 ? cdz / cd : c.dx;
-        const push = contactRadius - cd + 0.04;
-        playerPos.x += nx * push;
-        playerPos.z += nz * push;
-        const relativeNormal = (playerVel.x - cvx) * nx + (playerVel.z - cvz) * nz;
-        if (relativeNormal < 0) {
-          playerVel.x -= relativeNormal * nx * 1.15;
-          playerVel.z -= relativeNormal * nz * 1.15;
+      if (player.baseY >= c.bounds.height) continue;
+      const cdx = playerPos.x + playerOffsetX - (c.x - c.dz * c.bounds.offsetX - c.dx * c.bounds.offsetZ);
+      const cdz = playerPos.z + playerOffsetZ - (c.z + c.dx * c.bounds.offsetX - c.dz * c.bounds.offsetZ);
+      const radius = playerRadius + Math.hypot(c.bounds.halfWidth, c.bounds.halfLength);
+      const overlap = cdx * cdx + cdz * cdz < radius * radius
+        ? contact(cdx, cdz, player, playerDx, playerDz, c.bounds, c.dx, c.dz) : null;
+      if (!overlap) {
+        if (c.nearCooldown === 0 && playerSpeed > 12 && d2 > 2.7 * 2.7 && d2 < 4.9 * 4.9) {
+          c.nearCooldown = 3.5;
+          this.onNearMiss?.();
         }
-        if (c.hitCooldown === 0 && closing > 3) {
-          c.hitCooldown = 0.9;
-          hit = Math.max(hit, closing);
-        }
+        continue;
+      }
+      const { depth, nx, nz } = overlap;
+      playerPos.x += nx * (depth + 0.02);
+      playerPos.z += nz * (depth + 0.02);
+      const closing = (c.dx * c.actualSpeed - playerVel.x) * nx + (c.dz * c.actualSpeed - playerVel.z) * nz;
+      if (closing > 0) {
+        playerVel.x += closing * nx * 1.15;
+        playerVel.z += closing * nz * 1.15;
+      }
+      if (c.hitCooldown === 0 && closing > 3) {
+        c.hitCooldown = 0.9;
+        hit = Math.max(hit, closing);
       }
     }
     this.lastPlayerX = playerPos.x;

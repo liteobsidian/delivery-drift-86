@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { CarSpec } from "./types";
 import type { InputState } from "./input";
+import type { TrafficPlayerFootprint } from "./traffic";
 import type { World } from "./world";
 import type { LoadedModel } from "./assets";
 import { handbrakeGrip } from "./handling";
@@ -26,11 +27,17 @@ type CarTerrain = Pick<World, "collideBuildings" | "isOnRoad" | "isCobble" | "pu
 const tmpF = new THREE.Vector3();
 const tmpLat = new THREE.Vector3();
 
+const CAR_DIMENSIONS: Record<string, { L: number; W: number }> = {
+  hatch: { L: 4.15, W: 1.72 },
+  coupe: { L: 4.5, W: 1.85 },
+  low: { L: 4.4, W: 1.88 },
+  sedan: { L: 4.7, W: 1.86 },
+};
+
 export interface CarParts {
-  bodyMesh: THREE.Mesh;
   glassMats: THREE.MeshStandardMaterial[];
   bumpers: THREE.Mesh[];
-  allWheelMeshes: THREE.Object3D[];
+  rearWheel: THREE.Object3D | undefined;
   spoiler: THREE.Group;
 }
 
@@ -60,6 +67,7 @@ export class Car {
   private wheels: THREE.Mesh[] = [];
   private wheelPivots: THREE.Object3D[] = [];
   private heroModel: LoadedModel | null = null;
+  private readonly heroBoundsCenter = new THREE.Vector3();
   private wheelSpin = 0;
   private smokeTimer = 0;
   private animT = 0;
@@ -80,6 +88,10 @@ export class Car {
     const previousHero = this.heroModel;
     this.spec = spec;
     this.heroModel = model;
+    if (model !== previousHero) {
+      if (model) new THREE.Box3().setFromObject(model.root).getCenter(this.heroBoundsCenter);
+      else this.heroBoundsCenter.set(0, 0, 0);
+    }
     this.rebuildMesh(previousHero);
   }
 
@@ -115,6 +127,8 @@ export class Car {
         });
     applyUpgradeLooks(this.body, this.upgrades);
     this.group.add(this.body);
+    this.applyDamageLook();
+    if (this.wheelLost) this.hideRearWheel();
   }
 
   /** current visual upgrade levels (livery/spoiler/underglow/wheels) */
@@ -123,6 +137,7 @@ export class Car {
   setUpgrades(up: UpgradeLevels): void {
     this.upgrades = up;
     applyUpgradeLooks(this.body, up);
+    if (this.spoilerLost && this.parts) this.parts.spoiler.visible = false;
   }
 
   repair(): number {
@@ -156,68 +171,85 @@ export class Car {
   damageCar(amount: number): void {
     if (this.hp <= 0) return;
     this.hp = Math.max(0, this.hp - amount);
-    const stage = 1 - this.hp / 100;
+    this.applyDamageLook();
+    if (this.hp < 55) this.loseSpoiler();
+    if (this.hp < 30) {
+      this.loseFrontBumper();
+      this.loseWheel();
+    }
+  }
+
+  private applyDamageLook(): void {
     const p = this.parts;
     if (!p) return;
-    // crumpled bumpers + compressed nose
-    for (const b of p.bumpers) b.scale.z = 1 - 0.5 * stage;
-    p.bodyMesh.scale.z = 1 - 0.07 * stage;
-    p.bodyMesh.rotation.x = 0.05 * stage;
-    // cracked / milky glass
-    for (const m of p.glassMats) {
-      if (stage > 0.35) {
-        m.color.setHex(0x9db4c4);
-        m.roughness = 0.55;
-        m.transparent = true;
-        m.opacity = 0.92;
-      }
-      if (stage > 0.6) {
-        m.color.setHex(0xc4d2dc);
-        m.opacity = 0.85;
-      }
+    const stage = 1 - this.hp / 100;
+    // The compressed chassis already carries its own scale and axis transforms.
+    // Keep it aligned with the wheel rig and simulate body wear on separate parts.
+    if (p.bumpers[0]) {
+      p.bumpers[0].scale.z = 1 - 0.5 * stage;
+      if (this.bumperLost) p.bumpers[0].visible = false;
     }
-    // parts tear off as damage grows
-    if (stage > 0.45) this.loseSpoiler();
-    if (stage > 0.7) this.loseFrontBumper();
+    if (this.spoilerLost) p.spoiler.visible = false;
+    for (const material of p.glassMats) {
+      if (stage <= 0.35) continue;
+      material.color.setHex(stage > 0.6 ? 0xc4d2dc : 0x9db4c4);
+      material.roughness = 0.55;
+      material.transparent = true;
+      material.opacity = stage > 0.6 ? 0.85 : 0.92;
+    }
   }
 
   /** Spoiler rips off the trunk. */
   loseSpoiler(): void {
-    if (this.spoilerLost || !this.parts || this.parts.spoiler.children.length === 0) return;
+    const spoiler = this.parts?.spoiler;
+    if (this.spoilerLost || !spoiler?.children.length) return;
     this.spoilerLost = true;
-    const s = this.parts.spoiler;
-    s.removeFromParent();
-    const wp = new THREE.Vector3();
-    s.getWorldPosition(wp);
+    const wp = spoiler.getWorldPosition(new THREE.Vector3());
+    spoiler.visible = false;
     this.onPartLost?.(wp.x, wp.z, "spoiler");
   }
 
   /** Front bumper tears off. */
   loseFrontBumper(): void {
-    if (this.bumperLost || !this.parts) return;
+    const bumper = this.parts?.bumpers[0];
+    if (this.bumperLost || !bumper) return;
     this.bumperLost = true;
-    const b = this.parts.bumpers[0];
-    if (b) {
-      b.removeFromParent();
-      const wp = new THREE.Vector3();
-      b.getWorldPosition(wp);
-      this.onPartLost?.(wp.x, wp.z, "bumper");
-    }
+    const wp = bumper.getWorldPosition(new THREE.Vector3());
+    bumper.visible = false;
+    this.onPartLost?.(wp.x, wp.z, "bumper");
   }
 
   /** Rear wheel rips off; car keeps driving with a penalty. */
   loseWheel(): void {
-    if (this.wheelLost || !this.parts) return;
+    if (this.wheelLost) return;
+    const position = this.hideRearWheel();
+    if (!position) return;
     this.wheelLost = true;
     this.gripPenalty = true;
-    // wheels order: [FL, FR, RL, RR] — drop the rear-left
-    const wheel = this.parts.allWheelMeshes[2];
+    this.onWheelLost?.(position.x, position.z);
+  }
+
+  private hideRearWheel(): THREE.Vector3 | undefined {
+    const wheel = this.parts?.rearWheel;
     if (wheel) {
-      wheel.removeFromParent();
-      const wp = new THREE.Vector3();
-      wheel.getWorldPosition(wp);
-      this.onWheelLost?.(wp.x, wp.z);
+      const position = wheel.getWorldPosition(new THREE.Vector3());
+      wheel.visible = false;
+      return position;
     }
+    return hideMergedRearWheel(this.body);
+  }
+
+  get trafficFootprint(): TrafficPlayerFootprint {
+    const size = this.heroModel?.size;
+    const { L, W } = CAR_DIMENSIONS[this.spec.body ?? "hatch"] ?? CAR_DIMENSIONS.hatch;
+    return {
+      halfWidth: size ? size.x / 2 : W / 2 + 0.21,
+      halfLength: size ? size.z / 2 : L / 2,
+      offsetX: this.heroBoundsCenter.x,
+      offsetZ: this.heroBoundsCenter.z,
+      heading: this.heading,
+      baseY: this.airY,
+    };
   }
 
   get speed(): number {
@@ -483,7 +515,7 @@ export function buildCarMesh(
   const root = new THREE.Group();
   const glassMats: THREE.MeshStandardMaterial[] = [];
   const bumpers: THREE.Mesh[] = [];
-  const allWheelMeshes: THREE.Object3D[] = [];
+  let rearWheel: THREE.Object3D | undefined;
   const bodyMat = new THREE.MeshStandardMaterial({
     color: spec.color,
     roughness: 0.42,
@@ -502,13 +534,7 @@ export function buildCarMesh(
   glassMats.push(glassMat);
 
   const body = spec.body ?? "hatch";
-  const DIMS: Record<string, { L: number; W: number }> = {
-    hatch: { L: 4.15, W: 1.72 },
-    coupe: { L: 4.5, W: 1.85 },
-    low: { L: 4.4, W: 1.88 },
-    sedan: { L: 4.7, W: 1.86 },
-  };
-  const { L, W } = DIMS[body] ?? DIMS.hatch;
+  const { L, W } = CAR_DIMENSIONS[body] ?? CAR_DIMENSIONS.hatch;
 
   // side profile (x = forward length, y = height), extruded across width
   const s = new THREE.Shape();
@@ -756,11 +782,11 @@ export function buildCarMesh(
     pivot.add(spinGroup);
     root.add(pivot);
     wheels.push(spinGroup as unknown as THREE.Mesh);
-    allWheelMeshes.push(spinGroup);
+    if (!front && x < 0) rearWheel = pivot;
     if (front) pivots.push(pivot);
   }
 
-  onParts?.({ bodyMesh, glassMats, bumpers, allWheelMeshes, spoiler });
+  onParts?.({ glassMats, bumpers, rearWheel, spoiler });
   return root;
 }
 
@@ -839,12 +865,12 @@ export function buildHeroMesh(
   const rear = idx.slice(2, 4).sort((a, b) => pos[a].x - pos[b].x);
   const order = [...front, ...rear];
 
-  const allWheelMeshes: THREE.Object3D[] = [];
+  let rearWheel: THREE.Object3D | undefined;
   order.forEach((i, k) => {
     const hub = hubNodes[i];
-    allWheelMeshes.push(hub);
     wheels.push(hub as unknown as THREE.Mesh);
     const parent = hub.parent;
+    if (k === 2) rearWheel = parent?.name.startsWith("wheel_carrier_") ? parent : hub;
     if (k >= 2 || !parent) return;
     if (parent.name.startsWith("wheel_carrier_")) {
       // Fixed brake parts steer with the carrier, while the assembly spins inside it.
@@ -899,13 +925,56 @@ export function buildHeroMesh(
     prepareHeroLivery(root, inner, spec.glb, bodyMesh, paintSurfaces, spec.liveryColor);
   }
   onParts?.({
-    bodyMesh: bodyMesh as THREE.Mesh,
     glassMats,
     bumpers: [],
-    allWheelMeshes,
+    rearWheel,
     spoiler,
   });
   return root;
+}
+
+/** The stock BMW groups the four tires, rims and calipers into three meshes. */
+function hideMergedRearWheel(root: THREE.Group): THREE.Vector3 | undefined {
+  const assembly = root.getObjectByName("WHeelsandrims_2");
+  if (!assembly) return;
+
+  root.updateWorldMatrix(true, true);
+  const inverse = root.matrixWorld.clone().invert();
+  const bounds = new THREE.Box3();
+  const meshes: { mesh: THREE.Mesh; toCar: THREE.Matrix4 }[] = [];
+  assembly.traverse(object => {
+    if (!(object instanceof THREE.Mesh)) return;
+    const toCar = new THREE.Matrix4().multiplyMatrices(inverse, object.matrixWorld);
+    object.geometry.computeBoundingBox();
+    bounds.union(object.geometry.boundingBox!.clone().applyMatrix4(toCar));
+    meshes.push({ mesh: object, toCar });
+  });
+  const center = bounds.getCenter(new THREE.Vector3());
+  const removed = new THREE.Box3();
+  const point = new THREE.Vector3();
+  const centroid = new THREE.Vector3();
+  for (const { mesh, toCar } of meshes) {
+    const geometry = mesh.geometry;
+    const positions = geometry.getAttribute("position");
+    const index = geometry.getIndex();
+    const kept: number[] = [];
+    const vertex = (i: number) => index ? index.getX(i) : i;
+    for (let i = 0; i < (index?.count ?? positions.count); i += 3) {
+      centroid.set(0, 0, 0);
+      for (let j = 0; j < 3; j++) centroid.add(point.fromBufferAttribute(positions, vertex(i + j)));
+      centroid.multiplyScalar(1 / 3).applyMatrix4(toCar);
+      const rearLeft = centroid.x < center.x && centroid.z > center.z;
+      for (let j = 0; j < 3; j++) {
+        const id = vertex(i + j);
+        if (rearLeft) removed.expandByPoint(point.fromBufferAttribute(positions, id).applyMatrix4(toCar));
+        else kept.push(id);
+      }
+    }
+    if (kept.length === (index?.count ?? positions.count)) continue;
+    mesh.geometry = geometry.clone().setIndex(kept);
+    mesh.userData.ownCarGeometry = true;
+  }
+  if (!removed.isEmpty()) return root.localToWorld(removed.getCenter(point));
 }
 
 let carGlowTexture: THREE.CanvasTexture | undefined;

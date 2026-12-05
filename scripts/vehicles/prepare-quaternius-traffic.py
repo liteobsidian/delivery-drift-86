@@ -4,6 +4,8 @@ blender -b --factory-startup --python-exit-code 1 \
     --python scripts/vehicles/prepare-quaternius-traffic.py -- /path/to/engine-glbs
 """
 
+import json
+import struct
 import sys
 from pathlib import Path
 
@@ -15,6 +17,26 @@ TRAFFIC = {"NormalCar1": "sedan", "NormalCar2": "compact", "SUV": "suv", "Taxi":
 
 
 def prepare(source, name):
+    glb = source.read_bytes()
+    json_length, = struct.unpack_from("<I", glb, 12)
+    model = json.loads(glb[20:20 + json_length])
+    # Blender links imported vertex colours to the Base Color socket on the
+    # compact and SUV. The linked socket's default is white, so read the
+    # original material factor directly from the GLB instead.
+    source_colors = {
+        material["name"]: material["pbrMetallicRoughness"].get("baseColorFactor", [1, 1, 1, 1])
+        for material in model["materials"]
+    }
+    def material_color(material):
+        if material.name in source_colors:
+            return source_colors[material.name]
+        # Blender duplicates a glTF material when only some of its
+        # primitives have COLOR_0.
+        base = material.name.rsplit(".", 1)[0]
+        color, = {tuple(value) for key, value in source_colors.items()
+                  if key == base or key.rsplit(".", 1)[0] == base}
+        return color
+
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(source))
 
@@ -39,10 +61,14 @@ def prepare(source, name):
         mesh.transform(transforms[obj])
         obj.parent = None
         obj.matrix_world = Matrix.Identity(4)
+        # These sources use white vertex colours. Replace the imported layer
+        # so the exporter cannot select it instead of the baked palette.
+        for attribute in list(mesh.color_attributes):
+            mesh.color_attributes.remove(attribute)
         colors = mesh.color_attributes.new(name=paint.layer_name, type="BYTE_COLOR", domain="CORNER")
         for polygon in mesh.polygons:
             source_material = mesh.materials[polygon.material_index]
-            color = source_material.node_tree.nodes.get("Principled BSDF").inputs["Base Color"].default_value
+            color = material_color(source_material)
             for index in polygon.loop_indices:
                 colors.data[index].color = color
         mesh.materials.clear()
@@ -52,6 +78,7 @@ def prepare(source, name):
     bpy.ops.object.join()
     car = bpy.context.object
     car.name = f"Quaternius_{name}"
+    car.data.color_attributes.active_color = car.data.color_attributes[paint.layer_name]
     car["credits"] = "Quaternius Cars Pack, CC0 1.0: https://quaternius.com/packs/cars.html"
     bpy.data.batch_remove(groups)
     bpy.ops.export_scene.gltf(

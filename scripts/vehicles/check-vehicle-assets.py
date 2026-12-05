@@ -106,8 +106,24 @@ for name in ("350z", "r32"):
     rig = gltf(f"{name}-rig.glb")
     assert any(material["name"] == f"{name}_bodypaint" for material in rig["materials"])
     check_wheels(rig, ("factory",))
-for name in ("sedan", "compact", "suv", "taxi"):
-    model = gltf(f"traffic-quaternius-{name}.glb")
+def check_traffic_palette(name):
+    file = f"traffic-quaternius-{name}.glb"
+    model = gltf(file)
     primitive, = [primitive for mesh in model["meshes"] for primitive in mesh["primitives"]]
-    assert "COLOR_0" in primitive["attributes"], name
+    colors = model["accessors"][primitive["attributes"]["COLOR_0"]]
+    view = model["bufferViews"][colors["bufferView"]]
+    data = (ASSETS / "vehicles2" / file).read_bytes()
+    json_length, = struct.unpack_from("<I", data, 12)
+    start = 28 + json_length + view.get("byteOffset", 0) + colors.get("byteOffset", 0)
+    channel = {5121: "B", 5123: "H", 5126: "f"}[colors["componentType"]]
+    read = struct.Struct("<" + channel * (4 if colors["type"] == "VEC4" else 3))
+    stride = view.get("byteStride", read.size)
+    palette = {read.unpack_from(data, start + i * stride)[:3] for i in range(colors["count"])}
+    assert len(palette) >= 5, (name, palette)
+    assert any(r > g * 2 and r > b * 2 for r, g, b in palette), (name, "missing red tail lamps")
+    assert any(max(rgb) == 0 for rgb in palette), (name, "missing dark trim")
+
+
+for name in ("sedan", "compact", "suv", "taxi"):
+    check_traffic_palette(name)
 print("Vehicle asset contracts OK: R34, LADA 2107, AE86, Supra A80 and A90, Silvia, RX-7, NSX, Evo, Subaru, 350Z, R32")

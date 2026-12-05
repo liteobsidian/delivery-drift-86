@@ -230,20 +230,47 @@ describe("NPC traffic regressions", () => {
     traffic.dispose();
   });
 
-  it("depenetrates low speed and cooldown contacts without moving NPCs off route", () => {
+  it("lets a visually clear parallel pass and an overflight clear the traffic", () => {
+    const traffic = makeTraffic();
+    const npc = traffic.debugPositions()[0];
+    const shape = { halfWidth: 0.95, halfLength: 2.1, offsetX: 0, offsetZ: 0, heading: Math.atan2(npc.dx, npc.dz), baseY: 0 };
+    const velocity = new THREE.Vector3(npc.dx * 22, 0, npc.dz * 22);
+    const alongside = new THREE.Vector3(npc.x + npc.dz * 2.35, 0, npc.z - npc.dx * 2.35);
+    const clear = alongside.clone();
+
+    expect(traffic.update(0, alongside, velocity, 22, undefined, shape)).toBe(0);
+    expect(alongside).toEqual(clear);
+
+    // An off-center model's body can clear traffic even when its origin is closer.
+    const offsetPlayer = new THREE.Vector3(npc.x + npc.dz * 1.8, 0, npc.z - npc.dx * 1.8);
+    const clearOffset = offsetPlayer.clone();
+    expect(traffic.update(0, offsetPlayer, velocity, 22, undefined, { ...shape, offsetX: -0.35 })).toBe(0);
+    expect(offsetPlayer).toEqual(clearOffset);
+
+    const above = new THREE.Vector3(npc.x, 0, npc.z);
+    const overflight = above.clone();
+    expect(traffic.update(0, above, velocity, 22, undefined, { ...shape, baseY: 2 })).toBe(0);
+    expect(above).toEqual(overflight);
+    traffic.dispose();
+  });
+
+  it("responds to contact at the bumper and depenetrates during hit cooldown", () => {
     const traffic = makeTraffic();
     const car = traffic.debugPositions()[0];
     const routeState = { routeIndex: car.routeIndex, progress: car.progress };
-    const player = new THREE.Vector3(car.x, 0, car.z);
-    const playerVelocity = new THREE.Vector3();
-    const firstHit = traffic.update(0, player, playerVelocity, 0);
+    const back = 3.9;
+    const player = new THREE.Vector3(car.x - car.dx * back, 0, car.z - car.dz * back);
+    const playerVelocity = new THREE.Vector3(car.dx * 28, 0, car.dz * 28);
+    const shape = { halfWidth: 0.95, halfLength: 2.1, offsetX: 0, offsetZ: 0, heading: Math.atan2(car.dx, car.dz), baseY: 0 };
+    const firstHit = traffic.update(0, player, playerVelocity, 28, undefined, shape);
     expect(firstHit).toBeGreaterThan(3);
-    expect(Math.hypot(player.x - car.x, player.z - car.z)).toBeGreaterThanOrEqual(3.4);
+    expect(Math.hypot(player.x - car.x, player.z - car.z)).toBeGreaterThan(4);
 
-    player.set(car.x, 0, car.z);
-    const cooldownHit = traffic.update(0, player, playerVelocity, 0);
+    player.set(car.x - car.dx * back, 0, car.z - car.dz * back);
+    playerVelocity.set(car.dx * 28, 0, car.dz * 28);
+    const cooldownHit = traffic.update(0, player, playerVelocity, 28, undefined, shape);
     expect(cooldownHit).toBe(0);
-    expect(Math.hypot(player.x - car.x, player.z - car.z)).toBeGreaterThanOrEqual(3.4);
+    expect(Math.hypot(player.x - car.x, player.z - car.z)).toBeGreaterThan(4);
     const after = traffic.debugPositions().find((item) => item.id === car.id)!;
     expect(after.routeIndex).toBe(routeState.routeIndex);
     expect(after.progress).toBeCloseTo(routeState.progress);
