@@ -1,3 +1,4 @@
+import { RaceReplay } from "./race-replay";
 import { scaleMoney } from "./economy";
 import { formatCompactNumber } from "./number-format";
 import { vehicleStylePreview } from "./vehicle-style-preview";
@@ -250,6 +251,8 @@ export class Game {
   private chaseEscape = 0;
   private chaseTriggered = false;
   private elapsed = 0;
+  private readonly finishReplay = new RaceReplay();
+  private raceStartingAchievements = new Set<string>();
   private chaseTimedOut = 0;
   private orderId = 1;
   private wasInPuddle = false;
@@ -710,6 +713,18 @@ export class Game {
   }
 
   showScreen(s: GameScreen): void {
+    if (this.screen === "result" && s !== "result") this.finishReplay.stop();
+    if (this.screen === "playing" && s === "result") {
+      this.shake = 0;
+      if (!this.reducedMotion.matches) {
+        const world = this.world;
+        this.finishReplay.begin(this.car, this.elapsed, this.lastResult.ok, {
+          coastAt: (position, velocity) =>
+            !world.isOpenWater(position.x, position.z) && world.collideBuildings(position, 1.15, velocity) === 0,
+          cameraAt: (x, z) => world.isOnRoad(x, z),
+        });
+      }
+    }
     const finishedTestDrive = s === "cars" ? this.testDrive : undefined;
     if (s !== "playing" && s !== "paused" && s !== "settings" && s !== "result") {
       if (this.nevaRun) this.exitNevaContract();
@@ -1773,7 +1788,7 @@ export class Game {
 
   private lastResult: {
     ok: boolean; lines: string[]; mode?: GameMode; title?: string; nevaScore?: number;
-    metric: { label: string; value: string };
+    metric: { label: string; value: string; stars?: number };
     gauges?: { kind: "cargo" | "body"; value: number }[];
     practice?: { steps: ReturnType<typeof describePracticeAttempt>["steps"]; attempts: PracticeAttempt[] };
     record?: string;
@@ -1812,16 +1827,26 @@ export class Game {
     const rewards = r.rewards?.map(({label,amount}) => `<div class="finish-reward"><span>${label}</span><b>₽${formatCompactNumber(amount)}</b></div>`).join("") ?? "";
     const puzzleEntry = this.rewardPrompt && this.profile.rewardPuzzle.available
       ? `<button class="puzzle-entry finish-puzzle" type="button" data-a="reward-puzzle">${PUZZLE_ENTRY}</button>` : "";
+    const stars = r.metric.stars;
+    const metric = stars === undefined ? `<strong>${r.metric.value}</strong>`
+      : `<strong class="finish-stars" aria-label="${stars} из 3 звёзд">${[0, 1, 2].map(index =>
+          `<i aria-hidden="true" data-earned="${index < stars}" style="--star-index:${index}">${index < stars ? "★" : "☆"}</i>`).join("")}</strong>`;
+    const newAchievements = ACHIEVEMENTS.filter(item =>
+      this.profile.unlockedAch.includes(item.id) && !this.raceStartingAchievements.has(item.id));
+    const achievements = newAchievements.length ? `<section class="finish-unlocks">
+      <h4>Достижения заезда</h4>
+      <ul>${newAchievements.map(({ icon, name }) => `<li><span aria-hidden="true">${icon}</span>${name}</li>`).join("")}</ul>
+    </section>` : "";
     const shareBox = r.nevaScore === undefined ? "" : `<div class="neva-share" hidden><input aria-label="Ссылка на вызов" readonly><small role="status"></small></div>`;
     this.screenEl.style.display = "flex";
     this.screenEl.innerHTML = `
-      <section class="race-finish result ${r.ok ? "ok" : "bad"}" aria-labelledby="finish-heading" style="--finish-art:url('${MAP_PREVIEWS[this.world.mapId]}')">
+      <section class="race-finish result ${r.ok ? "ok" : "bad"}" aria-labelledby="finish-heading">
         <div class="finish-poster">
           <div class="finish-location"><i aria-hidden="true"></i>${district.name}</div>
           <div class="finish-hero">
             <span class="finish-status">${r.ok ? "Финиш" : "Попытка не удалась"}${event ? ` · Этап ${event.number}` : this.testDrive ? " · Пробный заезд" : ""}</span>
             <h2 id="finish-heading">${title}</h2>
-            <div class="finish-metric"><strong>${r.metric.value}</strong><span>${r.metric.label}</span></div>
+            <div class="finish-metric">${metric}<span>${r.metric.label}</span></div>
           </div>
         </div>
         <div class="finish-report">
@@ -1829,6 +1854,7 @@ export class Game {
           <div class="finish-scroll" tabindex="0" aria-label="Подробности заезда">
             ${gauges ? `<div class="finish-gauges">${gauges}</div>` : ""}
             ${rewards ? `<div class="finish-rewards">${rewards}</div>` : ""}
+            ${achievements}
             ${r.record ? `<div class="finish-record"><i aria-hidden="true">★</i><span>Личный рекорд</span><strong>${r.record}</strong></div>` : ""}
             ${practiceStages}<ul class="result-lines">${detailRows}</ul>${practiceHistory}
           </div>
@@ -2345,6 +2371,8 @@ export class Game {
   }
 
   private startOrder(o: Order, mode: ActivityMode = "delivery"): void {
+    this.finishReplay.reset();
+    this.raceStartingAchievements = new Set(this.profile.unlockedAch);
     this.rewardPrompt = false;
     this.mode = mode;
     this.hudEl.dataset.mode = mode;
@@ -2869,6 +2897,7 @@ export class Game {
       return;
     }
     this.elapsed += dt;
+    if (!this.reducedMotion.matches) this.finishReplay.capture(this.car, this.elapsed);
     const notice = this.notices.current;
     this.notices.update(dt);
     if (this.notices.current !== notice) this.updateToast();
@@ -3438,14 +3467,14 @@ export class Game {
     const event = this.activeEvent;
     const careerLines: string[] = [];
     let stagePassed = ok;
-    let careerMetric: { label: string; value: string } | undefined;
+    let careerMetric: typeof this.lastResult.metric | undefined;
     if (event) {
       const cleanDrift = Math.round(this.careerDriftSeconds * 1000) / 1000;
       const value = isTokyoCareerDrift(event) ? cleanDrift
         : event.mode === "delivery" ? this.car.cargo : event.mode === "drift-trial" ? driftScore : o.timeLimit-this.timeLeft;
       const result = settleEvent(p,event,ok,value);
       stagePassed = result.earned > 0;
-      careerMetric = { label: "Звёзды за этап", value: "★".repeat(result.earned) + "☆".repeat(3 - result.earned) };
+      careerMetric = { label: "Звёзды за этап", value: String(result.earned), stars: result.earned };
       careerLines.push(event.title);
       if (isTokyoCareerDrift(event)) careerLines.push(`Чистый занос · ${(Math.floor(cleanDrift * 10) / 10).toFixed(1).replace(".", ",")} с`);
       if (this.sochiDrift) {
@@ -3815,6 +3844,13 @@ export class Game {
       this.renderShowroom(dt);
       return;
     }
+    if (this.screen === "result") {
+      if (this.reducedMotion.matches) this.finishReplay.stop();
+      if (this.finishReplay.render(dt, this.camera)) {
+        this.drawRaceFrame(dt);
+        return;
+      }
+    }
     // camera follow
     const fwd = this.car.forward(this.camForward);
     const portrait = window.innerHeight > window.innerWidth;
@@ -3848,7 +3884,11 @@ export class Game {
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 5);
     this.camera.updateProjectionMatrix();
 
-    this.traffic.render(Math.min(1, this.acc / (1 / 60)));
+    this.drawRaceFrame(dt);
+  }
+
+  private drawRaceFrame(dt: number): void {
+    this.traffic.render(this.screen === "result" ? 1 : Math.min(1, this.acc / (1 / 60)));
     this.effects.update(dt, this.camera.quaternion);
     this.renderer.render(this.scene, this.camera);
   }

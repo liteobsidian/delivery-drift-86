@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { CarSpec } from "./types";
 import type { InputState } from "./input";
+import type { ReplayPose } from "./race-replay";
 import type { TrafficPlayerFootprint } from "./traffic";
 import type { World } from "./world";
 import type { LoadedModel } from "./assets";
@@ -237,6 +238,25 @@ export class Car {
       return position;
     }
     return hideMergedRearWheel(this.body);
+  }
+
+  readReplayPose(): ReplayPose {
+    const { x, y, z } = this.group.position;
+    return {
+      x, y, z, heading: this.group.rotation.y - Math.PI,
+      pitch: this.body.rotation.x, roll: this.body.rotation.z, suspension: this.body.position.y,
+      wheelSpin: this.wheelSpin, wheelSteer: this.wheelPivots[0]?.rotation.y ?? 0,
+    };
+  }
+
+  applyReplayPose(pose: ReplayPose): void {
+    this.group.position.set(pose.x, pose.y, pose.z);
+    this.group.rotation.y = pose.heading + Math.PI;
+    this.body.rotation.x = pose.pitch;
+    this.body.rotation.z = pose.roll;
+    this.body.position.y = pose.suspension;
+    for (const wheel of this.wheels) wheel.rotation.x = pose.wheelSpin;
+    for (const pivot of this.wheelPivots) pivot.rotation.y = pose.wheelSteer;
   }
 
   get trafficFootprint(): TrafficPlayerFootprint {
