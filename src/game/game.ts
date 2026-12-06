@@ -713,7 +713,10 @@ export class Game {
   }
 
   showScreen(s: GameScreen): void {
-    if (this.screen === "result" && s !== "result") this.finishReplay.stop();
+    if (this.screen === "result" && s !== "result") {
+      this.finishReplay.stop();
+      this.renderer.domElement.style.opacity = "";
+    }
     if (this.screen === "playing" && s === "result") {
       this.shake = 0;
       if (!this.reducedMotion.matches) {
@@ -3846,7 +3849,9 @@ export class Game {
     }
     if (this.screen === "result") {
       if (this.reducedMotion.matches) this.finishReplay.stop();
-      if (this.finishReplay.render(dt, this.camera)) {
+      const fade = this.finishReplay.render(dt, this.camera);
+      this.renderer.domElement.style.opacity = fade ? String(1 - fade) : "";
+      if (fade !== undefined) {
         this.drawRaceFrame(dt);
         return;
       }

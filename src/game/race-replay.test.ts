@@ -8,15 +8,17 @@ function carForReplay() {
     suspension: 0, wheelSpin: 0, wheelSteer: 0,
   };
   let shown = racePose;
+  const state = { airborne: false };
   const car: ReplayVehicle = {
-    vel: new Vector3(12, 0, 0), airY: 0,
+    vel: new Vector3(12, 0, 0), airV: 0,
+    get replayAirborne() { return state.airborne; },
     readReplayPose: () => ({ ...racePose }),
     applyReplayPose: pose => { shown = pose; },
   };
-  return { car, racePose, get shown() { return shown; } };
+  return { car, racePose, state, get shown() { return shown; } };
 }
 
-it("coasts, replays the last six seconds from two angles, and restores the finish pose", () => {
+it("coasts, pushes the camera in during a straight run, and restores the finish pose", () => {
   const replay = new RaceReplay();
   const vehicle = carForReplay();
   const camera = new PerspectiveCamera();
@@ -32,14 +34,15 @@ it("coasts, replays the last six seconds from two angles, and restores the finis
   replay.render(0.7, camera);
   expect(vehicle.shown.x).toBeCloseTo(37.2);
   expect(camera.position.x).toBeLessThan(vehicle.shown.x);
+  const initialFov = camera.fov;
 
   replay.render(3.2, camera);
   expect(vehicle.shown.x).toBeCloseTo(75.6);
-  expect(camera.position.x).toBeGreaterThan(vehicle.shown.x);
+  expect(camera.fov).toBeLessThan(initialFov);
 
   replay.stop();
   expect(vehicle.shown.x).toBe(108);
-  expect(replay.render(0.1, camera)).toBe(false);
+  expect(replay.render(0.1, camera)).toBeUndefined();
 });
 
 it("drops a teleported route segment and stops coasting before an obstruction", () => {
@@ -58,5 +61,53 @@ it("drops a teleported route segment and stops coasting before an obstruction", 
   expect(visible.x).toBeLessThan(41);
   replay.reset();
   expect(visible.x).toBe(40);
-  expect(replay.render(0.1, camera)).toBe(false);
+  expect(replay.render(0.1, camera)).toBeUndefined();
+});
+
+it("finds a jump and a drift earlier in the race and directs different moving shots", () => {
+  const replay = new RaceReplay();
+  const vehicle = carForReplay();
+  const camera = new PerspectiveCamera();
+  for (let frame = 0; frame <= 400; frame++) {
+    const time = frame / 20;
+    vehicle.racePose.x = time * 12;
+    vehicle.state.airborne = time >= 3 && time <= 4;
+    vehicle.racePose.y = vehicle.state.airborne ? Math.sin(Math.PI * (time - 3)) * 3 : 0;
+    vehicle.car.vel.z = time >= 9 && time <= 10.4 ? -7 : 0;
+    replay.capture(vehicle.car, time);
+  }
+  replay.begin(vehicle.car, 20, true, { coastAt: () => true, cameraAt: () => true });
+  const firstFade = replay.render(1.13, camera)!;
+  const low = camera.position.y;
+  expect(firstFade).toBeGreaterThan(0.4);
+  expect(vehicle.shown.x).toBeLessThan(36);
+
+  replay.render(1.8, camera);
+  expect(vehicle.shown.x).toBeGreaterThan(40);
+  expect(vehicle.shown.y).toBeGreaterThan(1);
+  expect(camera.position.y).toBeGreaterThan(low + 1);
+
+  replay.render(2.4, camera);
+  expect(vehicle.shown.x).toBeGreaterThan(108);
+  expect(vehicle.shown.x).toBeLessThan(126);
+  expect(Math.abs(vehicle.shown.z - camera.position.z)).toBeGreaterThan(5);
+  expect(vehicle.racePose.x).toBe(240);
+});
+
+it("keeps the end of a drift in its tracking shot when takeoff follows immediately", () => {
+  const replay = new RaceReplay();
+  const vehicle = carForReplay();
+  const camera = new PerspectiveCamera();
+  for (let frame = 0; frame <= 25; frame++) {
+    const time = frame / 20;
+    vehicle.racePose.x = time * 12;
+    vehicle.state.airborne = frame >= 21;
+    vehicle.racePose.y = vehicle.state.airborne ? time - 1 : 0;
+    vehicle.car.vel.z = frame >= 11 && frame <= 20 ? -7 : 0;
+    replay.capture(vehicle.car, time);
+  }
+  replay.begin(vehicle.car, 1.25, true, { coastAt: () => true, cameraAt: () => true });
+  replay.render(1.1 + 0.96 / 0.92, camera);
+  expect(vehicle.shown.x).toBeCloseTo(0.96 * 12);
+  expect(camera.position.y).toBeGreaterThan(2.6);
 });

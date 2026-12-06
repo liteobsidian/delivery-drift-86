@@ -240,6 +240,10 @@ export class Car {
     return hideMergedRearWheel(this.body);
   }
 
+  get replayAirborne(): boolean {
+    return this.inFlight;
+  }
+
   readReplayPose(): ReplayPose {
     const { x, y, z } = this.group.position;
     return {
