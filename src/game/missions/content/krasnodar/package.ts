@@ -19,7 +19,11 @@ function competition(id: "K03" | "K05" | "K06", scenario: CompetitionScenario): 
 
 function rematch(id: "RM-K-SP" | "RM-K-TD", card: SeasonCard): SeasonCard {
   const [title, description] = KRASNODAR_RU[id];
-  return { ...card, title, description, mission: { ...card.mission, missionId: id }, launch: "rematch", rewardKey: undefined };
+  const scenario = card.route.competition;
+  const route = scenario?.family === "tandem"
+    ? { ...card.route, competition: { ...scenario, clubTarget: undefined } }
+    : card.route;
+  return { ...card, title, description, route, mission: { ...card.mission, missionId: id }, launch: "rematch", rewardKey: undefined };
 }
 
 const [k01, k02, k04] = KRASNODAR_DELIVERIES;

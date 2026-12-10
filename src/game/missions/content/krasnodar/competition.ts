@@ -15,17 +15,17 @@ export const K03_COMPETITION: CompetitionScenario = {
   },
 };
 
-const drift = [0, 0, -0.25, -0.34, -0.35, -0.36, -0.34, -0.29, -0.06, 0.21, 0.33, 0.34, 0.18, 0, 0];
-const pace = [15, 15, 15, 14, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13, 13];
+const drift = [0, -0.14, -0.30, -0.38, -0.40, -0.41, -0.14, 0.40, 0.42, 0.40, 0.35, 0.20, 0];
+const pace = [18, 18, 17, 16, 16, 16, 16, 16, 16, 16, 17, 18, 18];
+const offset = [0, 0, 0, -1, -2, -2, -1, 0, 0, 0, 0, 0, 0];
 export const K05_COMPETITION: CompetitionScenario = {
-  ...K05_ROUTE, family: "tandem", routeVersion: 1, name: PILOTS.timur, roleTimeLimit: 60, calmerPace: 0.95,
+  ...K05_ROUTE, family: "tandem", routeVersion: 2, name: PILOTS.timur, roleTimeLimit: 60,
+  rollingStart: 11, clubTarget: 100, calmerPace: 0.95,
   arcs: K05_ROUTE.arcs.map((arc, index) => ({ ...arc, sign: index === 0 ? 1 : -1 })),
   transition: "k05-transition",
   rivalSpec: { ...CARS[0], color: 0x54dbc8 },
-  lead: { id: "k05-timur-v1-lead", role: "lead", speed: pace, drift,
-    offset: [0, 0, 0, -1, -2, -2, -2, 0, 0, 1, 1, 1, 0, 0, 0] },
-  chase: { id: "k05-timur-v1-chase", role: "chase", speed: pace.map(speed => speed + 1), drift,
-    offset: [0, 0, 0, -1, -2, -2, -2, 0, 0, 1, 1, 1, 0, 0, 0] },
+  lead: { id: "k05-timur-v2-lead", role: "lead", speed: pace, drift, offset },
+  chase: { id: "k05-timur-v2-chase", role: "chase", speed: pace.map(speed => speed + 1), drift, offset },
 };
 
 

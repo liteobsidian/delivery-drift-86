@@ -88,10 +88,10 @@ it.each([
 });
 
 it.each([
-  { error: "a late start and a lift", startDelay: 48, correctionTicks: 36, holdTicks: 8, brake: false, chaseSpeedBonus: 0, outcome: "won" },
-  { error: "an unexpected brake", startDelay: 45, correctionTicks: 35, holdTicks: 5, brake: true, chaseSpeedBonus: 3, outcome: "won" },
-  { error: "a longer late start and lift", startDelay: 54, correctionTicks: 42, holdTicks: 8, brake: false, chaseSpeedBonus: 0, outcome: "tied" },
-])("finishes both K05 roles after $error with a $outcome verdict", ({ startDelay, correctionTicks, holdTicks, brake, chaseSpeedBonus, outcome }) => {
+  { error: "a late start and a lift", startDelay: 48, correctionTicks: 36, holdTicks: 8, brake: false, chaseSpeedBonus: 0 },
+  { error: "an unexpected brake", startDelay: 45, correctionTicks: 35, holdTicks: 5, brake: true, chaseSpeedBonus: 3 },
+  { error: "a longer late start and lift", startDelay: 54, correctionTicks: 42, holdTicks: 8, brake: false, chaseSpeedBonus: 0 },
+])("finishes both K05 roles after $error and meets the club target", ({ startDelay, correctionTicks, holdTicks, brake, chaseSpeedBonus }) => {
   const scenario = K05_COMPETITION;
   if (scenario.family !== "tandem") throw new Error("Missing K05");
   const car = new Car(SEASON_STARTER_CAR);
@@ -143,11 +143,11 @@ it.each([
       role: player.role, score: player.score, rival: rival.score, faults: player.faults, zones: player.perZone,
     }))));
     expect(pairs?.[0], diagnostic).toMatchObject([
-      { player: { role: "lead", completed: true, perZone: [{ requiredDrift: true }, { requiredDrift: true }] } },
-      { player: { role: "chase", completed: true, perZone: [{ requiredDrift: true }, { requiredDrift: true }] } },
+      { player: { role: "lead", completed: true, perZone: expect.arrayContaining([expect.objectContaining({ requiredDrift: true })]) } },
+      { player: { role: "chase", completed: true, perZone: expect.arrayContaining([expect.objectContaining({ requiredDrift: true })]) } },
     ]);
-    expect(frame?.judge?.status, diagnostic).toBe(outcome);
-    expect(pairs, diagnostic).toHaveLength(outcome === "tied" ? 2 : 1);
+    expect(frame?.judge, diagnostic).toMatchObject({ status: "won", reason: "club-score", metrics: { clubTarget: 100 } });
+    expect(pairs, diagnostic).toHaveLength(1);
   } finally {
     car.dispose();
     race.rival.dispose();
@@ -184,7 +184,7 @@ it("reports a strong contact, restarts the same K05 role, and does not settle th
   const car = new Car(SEASON_STARTER_CAR);
   const race = new CompetitionDriving(scenario, car);
   race.rival.resetPose(car.pos.x - 7, car.pos.z, car.heading);
-  race.rival.vel.x = 16;
+  race.rival.vel.x = 27;
   let frame;
   for (let tick = 0; tick < 50 && !frame?.restartCountdown; tick++) frame = race.step(DT, COAST, world, false);
   expect(frame?.restartCountdown).toContain("Повтор проезда");

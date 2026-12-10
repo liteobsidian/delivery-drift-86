@@ -61,14 +61,14 @@ export function qa02Car(original: CarSpec): Car {
     reset(...args);
   };
   const step = car.step.bind(car);
-  car.step = (dt, wanted, world) => {
+  car.step = (dt, wanted, world, arcadeDrift) => {
     const command: DriveCommand = flight.input.drive(wanted, car.speed);
     flight.tick++;
     const sample: InputSample = [flight.tick, command.steer, command.throttle, command.brake, command.reverse,
       Number(command.handbrake), Number(command.nitro)];
     const prior = flight.commands.at(-1);
     if (!prior || sample.slice(1).some((value, i) => value !== prior[i + 1])) flight.commands.push(sample);
-    const movement = step(dt, command, world);
+    const movement = step(dt, command, world, arcadeDrift);
     flight.currentProbe = movement.motion?.from;
     flight.last = { carId: car.spec.glb, hp: car.hp, maxHp: 100, wrecked: car.wrecked };
     flight.world = world as World;

@@ -72,7 +72,7 @@ export function createCompetitionPilot(card: SeasonCard, chasing: boolean, stron
       speed: scenario.sprint.speed.map(speed => speed + (k06 ? 1.35 : 1)) });
   }
   const script = chasing ? scenario.chase : scenario.lead;
-  const drift = strongerGrip ? [0, -0.07, -0.25, -0.26, -0.29, -0.31, -0.31, -0.28, 0.18, 0.33, 0.35, 0.33, 0.27, 0.12, 0] : script.drift;
+  const drift = strongerGrip ? [0, -0.10, -0.25, -0.29, -0.31, -0.31, -0.28, 0.27, 0.34, 0.31, 0.27, 0.12, 0] : script.drift;
   const offset = strongerGrip ? script.offset.map(value => value * 0.42) : script.offset;
   return new ScriptedRival(line, { ...script, drift, offset, speed: script.speed.map(speed => speed + (chasing ? 3 : strongerGrip ? 1 : 0)) });
 }

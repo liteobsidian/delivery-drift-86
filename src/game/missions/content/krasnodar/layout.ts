@@ -46,9 +46,9 @@ const finalCorridor: RoadPath = {
     0.48, 0.40, 0.65, 1.0, 1.25, 0, 0, 0, 0, 0, 0,
     0, 0, 0, 0.60, 0.24, 0.09, 0, 0, 0, 0],
 };
-const tandem = path("k-tandem", 22, [
-  [12, 72], [48, 72], [69, 72], [89, 77], [103, 90], [108, 108], [103, 125], [89, 137],
-  [72, 140], [51, 135], [31, 129], [13, 133], [0, 147], [-11, 155], [-34, 157],
+const tandem = path("k-tandem", 20, [
+  [12, 72], [42, 72], [54, 72], [65, 74], [74, 79], [81, 87], [86, 97],
+  [90, 106], [96, 114], [104, 120], [114, 124], [125, 125], [139, 125],
 ]);
 const bypass = path("k-service-ring", 14, [
   [-133, 111], [-126, 128], [-113, 141], [-88, 147], [-64, 144], [-54, 130], [-54, 105],
@@ -90,7 +90,7 @@ export const KRASNODAR_LAYOUT: CityLayout = {
     { id: "k-timur-workshop", kind: "depot", ...point(4, -26), width: 12, depth: 9, rotation: 0 },
     { id: "k-client-bakery", kind: "depot", ...point(-77, 97), width: 12, depth: 9, rotation: 0 },
     { id: "k-park-stadium", kind: "stadium", ...point(47, 105), width: 38, depth: 22, rotation: 0 },
-    { id: "k-tandem-spectators", kind: "spectator-stand", ...point(133, 103), width: 15, depth: 5, rotation: -Math.PI / 2 },
+    { id: "k-tandem-spectators", kind: "spectator-stand", ...point(108, 143), width: 15, depth: 5, rotation: Math.PI },
     { id: "k-sprint-spectators", kind: "spectator-stand", ...point(113, -4), width: 15, depth: 5, rotation: Math.PI },
   ],
 };
@@ -154,15 +154,15 @@ export const K05_ROUTE = {
   rivalSpawn: { x: 12, z: 72, heading: Math.PI / 2 },
   firstGates: ["k05-grid"],
   gates: [
-    krasnodarGate("k05-grid", tandem, 0, 0.70, ["k05-arc-a-entry"], { probe: "nose" }),
-    krasnodarGate("k05-arc-a-entry", tandem, 2, 0.55, ["k05-arc-a-inner"]),
-    krasnodarGate("k05-arc-a-inner", tandem, 4, 0.55, ["k05-arc-a-exit"]),
-    krasnodarGate("k05-arc-a-exit", tandem, 6, 0.50, ["k05-transition"]),
-    krasnodarGate("k05-transition", tandem, 8, 0.43, ["k05-arc-b-entry"]),
-    krasnodarGate("k05-arc-b-entry", tandem, 9, 0.52, ["k05-arc-b-outer"]),
-    krasnodarGate("k05-arc-b-outer", tandem, 11, 0.60, ["k05-arc-b-exit"]),
-    krasnodarGate("k05-arc-b-exit", tandem, 12, 0.75, ["k05-finish"]),
-    krasnodarGate("k05-finish", tandem, 13, 0.77, [], { probe: "nose" }),
+    krasnodarGate("k05-grid", tandem, 1, 0.25, ["k05-arc-a-entry"], { probe: "nose" }),
+    krasnodarGate("k05-arc-a-entry", tandem, 1, 0.90, ["k05-arc-a-inner"]),
+    krasnodarGate("k05-arc-a-inner", tandem, 4, 0.50, ["k05-arc-a-exit"]),
+    krasnodarGate("k05-arc-a-exit", tandem, 6, 0.15, ["k05-transition"]),
+    krasnodarGate("k05-transition", tandem, 6, 0.50, ["k05-arc-b-entry"]),
+    krasnodarGate("k05-arc-b-entry", tandem, 6, 0.85, ["k05-arc-b-outer"]),
+    krasnodarGate("k05-arc-b-outer", tandem, 8, 0.60, ["k05-arc-b-exit"]),
+    krasnodarGate("k05-arc-b-exit", tandem, 10, 0.80, ["k05-finish"]),
+    krasnodarGate("k05-finish", tandem, 11, 0.67, [], { probe: "nose" }),
   ],
   line: tandem.points,
   arcs: [

@@ -331,7 +331,7 @@ export class Car {
     this.group.position.set(this.pos.x, this.airY, this.pos.z);
   }
 
-  step(dt: number, input: Readonly<DriveCommand>, world: CarTerrain): CarStepResult {
+  step(dt: number, input: Readonly<DriveCommand>, world: CarTerrain, arcadeDrift = false): CarStepResult {
     const res: CarStepResult = {
       speed: 0,
       drift: 0,
@@ -442,15 +442,24 @@ export class Car {
     speed = this.vel.dot(fwd2);
     tmpLat.copy(this.vel).addScaledVector(fwd2, -speed);
     const latMag = tmpLat.length();
+    const holdingSlide = arcadeDrift && onRoad && !this.inFlight && speed > 3 && this.vel.lengthSq() > 64
+      && input.handbrake && input.brake === 0 && input.reverse === 0;
     this.lateralGripScale = handbrakeGrip(this.lateralGripScale, input.handbrake, dt * this.spec.stability);
     const gripRate =
       this.spec.grip *
       surfaceGrip *
       (this.gripPenalty ? 0.72 : 1) *
       this.lateralGripScale *
-      (1 - 0.30 * saturation);
+      (1 - 0.30 * saturation) *
+      (holdingSlide ? 0.76 : 1);
     const kill = this.inFlight ? 0 : Math.min(1, gripRate * dt);
     this.vel.addScaledVector(tmpLat, -kill);
+    if (holdingSlide && input.throttle > 0 && speed > 0) {
+      // Retain most of the speed lost to sideways scrub while powering through a drift.
+      const speedSquaredLost = latMag * latMag * kill * (2 - kill);
+      const forwardWithMomentum = Math.sqrt(speed * speed + speedSquaredLost * 0.85 * input.throttle);
+      this.vel.addScaledVector(fwd2, forwardWithMomentum - speed);
+    }
     res.drift = latMag;
     res.speed = speed;
 

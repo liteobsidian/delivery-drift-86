@@ -45,3 +45,29 @@ it.each([-1, 1])("preserves countersteer at a large drift angle on side %s", sid
   expect(Math.abs(result.slip)).toBeLessThan(8);
   expect(result.speed).toBeGreaterThan(12);
 });
+
+it("retains momentum in a powered tandem drift and still slows when coasting", () => {
+  const entrySpeed = 20;
+  const sampleSlide = (throttle: number, tandemAssist: boolean) => {
+    const car = new Car(SEASON_STARTER_CAR);
+    try {
+      car.resetPose(0, 0, 45 * RADIANS_PER_DEGREE);
+      car.vel.set(0, 0, entrySpeed);
+      for (let tick = 0; tick < 24; tick++) {
+        car.step(DT, { ...COAST, throttle, handbrake: true }, flatRoad, tandemAssist);
+      }
+      const slip = (car.heading - Math.atan2(car.vel.x, car.vel.z)) / RADIANS_PER_DEGREE;
+      return { speed: car.vel.length(), slip };
+    } finally {
+      car.dispose();
+    }
+  };
+
+  const unassisted = sampleSlide(1, false);
+  const powered = sampleSlide(1, true);
+  const coasting = sampleSlide(0, true);
+  expect(powered.speed).toBeGreaterThan(entrySpeed * 0.9);
+  expect(powered.speed).toBeGreaterThan(unassisted.speed + 1.5);
+  expect(powered.slip).toBeGreaterThan(20);
+  expect(coasting.speed).toBeLessThan(entrySpeed * 0.85);
+});

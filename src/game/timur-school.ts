@@ -14,9 +14,9 @@ export const TIMUR_LESSONS = {
   hold: { title: "Удержание дуги", cue: "Поймай угол на входе и держи его в размеченной дуге. Перед финишной линией выпрямись.",
     course: course(2, 7), minSeconds: 1, timeLimit: 24 },
   transition: { title: "Перекладка", cue: "После первой дуги отпусти ручник и переведи руль в другую сторону для второй.",
-    course: course(2, 14), minSeconds: 1.2, timeLimit: 36 },
+    course: course(2, 12), minSeconds: 1.2, timeLimit: 36 },
   follow: { title: "Линия лидера", cue: "Начни следом за Саней. Повторяй его линию и оставляй между машинами 5–15 м.",
-    course: course(2, 13), minSeconds: 3, timeLimit: 36 },
+    course: course(2, 11), minSeconds: 3, timeLimit: 36 },
 } as const;
 export type TimurLessonId = keyof typeof TIMUR_LESSONS;
 

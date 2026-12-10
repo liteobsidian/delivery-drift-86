@@ -126,10 +126,12 @@ export function appendCompetitionReport(parent: HTMLElement, result: RaceResult)
   }
   const pairs = result.metrics.tandem as TandemPassReport[][] | undefined;
   if (pairs) {
+    const clubTarget = Number(result.metrics.clubTarget);
     for (const [index, pair] of pairs.entries()) {
       if (pair.length < 2) continue;
       const total = (pilot: "player" | "rival") => pair.reduce((sum, pass) => sum + pass[pilot].score, 0).toFixed(2);
-      row(list, `${index === 0 ? "Первая" : "Дополнительная"} пара · вы ${total("player")} · ${rival} ${total("rival")}`);
+      row(list, clubTarget ? `Зачёт клуба · ${total("player")} / ${clubTarget} очков`
+        : `${index === 0 ? "Первая" : "Дополнительная"} пара · вы ${total("player")} · ${rival} ${total("rival")}`);
     }
     const details = document.createElement("details");
     const summary = document.createElement("summary");
@@ -157,7 +159,8 @@ export function appendCompetitionReport(parent: HTMLElement, result: RaceResult)
       row(breakdown, `Повтор из-за удара · ${labels[contact.reason]}${contact.initiator
         ? ` · виновник ${contact.initiator === "player" ? "вы" : rival}` : ""}`);
     }
-    if (result.reason === "required-arcs") row(breakdown, "Зачти обе дуги ведущим и хотя бы одну в погоне.");
+    if (result.reason === "required-arcs") row(list, clubTarget ? "Зачти хотя бы одну дугу в каждом проезде."
+      : "Зачти обе дуги ведущим и хотя бы одну в погоне.");
     if (result.reason === "undetermined-contact") row(breakdown, "Повторный спорный удар прервал матч.");
     details.append(breakdown);
     parent.append(list, details);

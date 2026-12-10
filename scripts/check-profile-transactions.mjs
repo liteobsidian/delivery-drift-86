@@ -290,6 +290,36 @@ try {
   assert.notEqual(paidFragile.receipt.attemptId, paidOrdinary.receipt.attemptId);
   assert.deepEqual(paidFragile.snapshot.career.completedMissionIds, ["K01"]);
   assert.deepEqual((await offerSecond.evaluate(() => window.repo.latestReceipt())), paidFragile.receipt);
+  const revised = await offerFirst.evaluate(async () => {
+    const { snapshot } = await window.repo.load();
+    await window.repo.updateProfile(snapshot.revision, profile => {
+      profile.career.completedMissionIds = ["K01", "K02", "K03", "K04"];
+      return true;
+    });
+    const card = window.catalog.getStoryCard("K05");
+    const plan = window.catalog.compileRunPlan(card, window.vehicle);
+    const original = await window.repo.beginAttempt(plan);
+    const { openProfileDatabase, inTransaction, request } = await import("/src/game/profile/database.ts");
+    const db = await openProfileDatabase(indexedDB);
+    try {
+      await inTransaction(db, ["attempts"], "readwrite", async tx => {
+        const store = tx.objectStore("attempts");
+        const key = [original.snapshot.profileId, original.attemptId];
+        const row = await request(store.get(key));
+        await request(store.put({ ...row, plan: { ...row.plan, routeVersion: plan.routeVersion - 1 } }, key));
+      });
+    } finally { db.close(); }
+    const blocked = await window.repo.beginAttempt(plan);
+    const recovered = await window.repo.beginAttempt(plan, { replaceAttemptId: original.attemptId });
+    const envelope = await window.repo.exportSnapshot();
+    const old = envelope.attempts.find(row => row.attemptId === original.attemptId);
+    return { previous: old.state, active: (await window.repo.getActiveAttempt()).attemptId,
+      version: recovered.plan.routeVersion, recovered: recovered.attemptId, blocked: blocked.kind };
+  });
+  assert.equal(revised.previous, "abandoned");
+  assert.equal(revised.blocked, "activeAttempt");
+  assert.equal(revised.version, 2);
+  assert.equal(revised.active, revised.recovered);
   await offerContext.close();
   console.log("Profile transactions verified in two Chromium tabs");
 } finally {

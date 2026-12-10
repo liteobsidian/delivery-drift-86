@@ -226,7 +226,7 @@ function tandem(final: boolean, mode: "win" | "omit-arc" | "tie" | "left-line" =
     const rival = chasing ? scenario.chase : scenario.lead;
     if (mode === "tie") {
       // The chase judge is more forgiving for the player, so identical inputs would win.
-      return chasing ? { ...rival, drift: rival.drift?.map(angle => angle * 0.4) } : rival;
+      return chasing ? { ...rival, drift: rival.drift?.map(angle => angle * 0.395) } : rival;
     }
     const mediumFinal = final && car.spec.glb !== SEASON_STARTER_CAR.glb;
     return {

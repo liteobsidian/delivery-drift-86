@@ -1350,12 +1350,16 @@ export class Game {
         return;
       }
       if (this.disposed) return;
-      const plan = recovery?.plan ?? (retry && this.seasonRunPlan && !archive ? this.seasonRunPlan : compileRunPlan(card, {
-        carId: this.profile.carId, tune: {
-          ...this.currentUpgrades(),
-          mounts: this.profileStore.snapshot.garage.ownedById[this.currentCarSpec().glb]?.tuning.mounts ?? 0,
-        },
-      }, assistance));
+      const recoveredPlan = recovery?.plan;
+      const revisedRoute = recoveredPlan && recoveredPlan.routeVersion < card.mission.routeVersion;
+      const retryPlan = retry && !archive ? this.seasonRunPlan : undefined;
+      const plan = revisedRoute ? compileRunPlan(card, recoveredPlan.vehicle, recoveredPlan.assistance)
+        : recoveredPlan ?? retryPlan ?? compileRunPlan(card, {
+          carId: this.profile.carId, tune: {
+            ...this.currentUpgrades(),
+            mounts: this.profileStore.snapshot.garage.ownedById[this.currentCarSpec().glb]?.tuning.mounts ?? 0,
+          },
+        }, assistance);
       const replacement = recovery?.attemptId ?? (old && old.state.phase !== "result" ? old.state.attemptId : undefined);
       const started = await reserveSeasonAttempt(repository, plan, replacement);
       if (this.disposed) return;

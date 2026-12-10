@@ -388,7 +388,15 @@ export class ProfileRepository {
         const active = rows.find(row => row.state === "active");
         if (active && active.attemptId !== options.replaceAttemptId) return { kind: "activeAttempt", attemptId: active.attemptId, plan: active.plan };
         if (!active && options.replaceAttemptId) return { kind: "staleAttempt" };
-        if (active && canonical(storedPlan(active.plan)) !== canonical(persisted)) return { kind: "staleAttempt" };
+        if (active) {
+          const previous = active.plan;
+          const revisedRoute = previous.routeVersion < persisted.routeVersion
+            && previous.missionId === persisted.missionId && previous.launch === persisted.launch
+            && previous.offerId === persisted.offerId && previous.routeVariant === persisted.routeVariant
+            && previous.assistance === persisted.assistance
+            && canonical(previous.vehicle) === canonical(persisted.vehicle);
+          if (!revisedRoute && canonical(storedPlan(previous)) !== canonical(persisted)) return { kind: "staleAttempt" };
+        }
         const attempts = tx.objectStore("attempts");
         if (active) await request(attempts.put({ ...active, state: "abandoned" }, [profileId, active.attemptId]));
         const body = active?.body ?? (ownedLaunch && owned ? owned.body : intactBody());

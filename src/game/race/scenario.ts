@@ -25,6 +25,8 @@ export type CompetitionScenario = CompetitionBase & ({
 } | {
   family: "tandem";
   initialRole?: "lead" | "chase";
+  rollingStart?: number; // m/s when the countdown ends
+  clubTarget?: number; // qualifying total across both roles
   firstGates: readonly string[];
   roleTimeLimit: number;
   lead: RivalScript;

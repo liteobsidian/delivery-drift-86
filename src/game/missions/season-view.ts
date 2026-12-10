@@ -221,9 +221,14 @@ export function renderSeasonBrief(root: HTMLElement, card: SeasonCard, busy: boo
       root.querySelector("[data-season-rules]")!.textContent = `${rules.rival} · ${time}`;
       stat("Приз клуба", `${rules.prize.toLocaleString("ru-RU")} ₽`);
       stat("Соперник", rules.rival);
-      drivingNotes.push(competition?.family === "tandem"
-        ? "Два проезда со сменой ролей. В погоне держись за ведущим и пройди в заносе хотя бы одну дугу."
-        : "Проезжай створы по порядку. Итоговое время учитывает штрафы, результат подтверждается после обоих финишей.");
+      if (competition?.family === "tandem" && competition.clubTarget) {
+        stat("Зачёт клуба", `${competition.clubTarget} очков`);
+        drivingNotes.push("По одной дуге в заносе за проезд. В повороте держи газ и ручник.");
+      } else {
+        drivingNotes.push(competition?.family === "tandem"
+          ? "Два проезда со сменой ролей. В погоне держись за ведущим и пройди в заносе хотя бы одну дугу."
+          : "Проезжай створы по порядку. Итоговое время учитывает штрафы, результат подтверждается после обоих финишей.");
+      }
     }
     showBriefAssistance(root, options.assistance, options.aidSelected ?? false);
     if (options.reply) root.querySelector(".dispatch-brief-info")!.append(element("p", "dispatch-reply", options.reply));
@@ -328,7 +333,8 @@ export function renderSeasonResult(root: HTMLElement, result: RaceResult, receip
     destroyed: "Машина уничтожена", flooded: "Машина затонула", timeout: "Время вышло",
     "item-integrity": "Обязательное место повреждено", "cargo-integrity": "Груз не прошёл приёмку",
   };
-  root.querySelector("#season-result-title")!.textContent = statusLabels[result.status];
+  root.querySelector("#season-result-title")!.textContent = result.metrics.clubTarget && result.status === "won"
+    ? "Зачёт" : statusLabels[result.status];
   if (options?.careerCard) {
     const score = careerStars(options.careerCard, result);
     const rating = element("div", "career-result-stars");
