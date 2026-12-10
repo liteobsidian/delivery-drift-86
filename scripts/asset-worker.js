@@ -1,7 +1,8 @@
 // Populated at build time with URLs and SHA-256 digests, without downloading a pack.
 const files = new Map(Object.entries(__BUILD_ASSETS__).map(([name, digest]) =>
   [new URL(name, self.registration.scope).href, digest]));
-const cacheName = "delivery-drift-assets-v1";
+const slot = /^\/stg\/(v-[0-9a-f]{24})\/$/.exec(new URL(self.registration.scope).pathname)?.[1];
+const cacheName = slot ? `delivery-drift-assets-v1:${slot}` : "delivery-drift-assets-v1";
 
 self.addEventListener("install", event => event.waitUntil(self.skipWaiting()));
 self.addEventListener("activate", event => event.waitUntil((async () => {

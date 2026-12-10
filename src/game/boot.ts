@@ -1,6 +1,7 @@
 import { Game } from "./game";
+import { scopedGameName } from "../staging";
 
-const SESSION_LOCK = "delivery-drift-86-career";
+const SESSION_LOCK = scopedGameName("delivery-drift-86-career");
 const SLOW_LOAD_DELAY = 10_000;
 let disposeSession: (() => void) | undefined;
 

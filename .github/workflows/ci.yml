@@ -3,8 +3,18 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '.github/workflows/staging-*.yml'
+      - 'scripts/staging/**'
+      - 'scripts/verify-staging-isolation.mjs'
+      - 'docs/staging.md'
   pull_request:
     branches: [main]
+    paths-ignore:
+      - '.github/workflows/staging-*.yml'
+      - 'scripts/staging/**'
+      - 'scripts/verify-staging-isolation.mjs'
+      - 'docs/staging.md'
 
 permissions:
   contents: read

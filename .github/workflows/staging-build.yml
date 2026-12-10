@@ -58,6 +58,15 @@ jobs:
           Path("dist/staging-version.json").write_text(json.dumps(version) + "\n", encoding="utf-8")
           PYTHON
 
+      - name: Record exact staging file checksums
+        working-directory: dist
+        run: |
+          set -o pipefail
+          find . -type f ! -path './SHA256SUMS' -printf '%P\0' |
+            LC_ALL=C sort -z |
+            xargs -0 sha256sum -- > SHA256SUMS
+          sha256sum --strict --check --quiet SHA256SUMS
+
       - name: Install Chromium
         run: npx playwright install --with-deps --only-shell chromium
 
@@ -67,8 +76,12 @@ jobs:
       - name: Verify production flow where supported
         run: |
           if [[ -f scripts/verify-production.mjs ]]; then
-            node scripts/verify-production.mjs
+            node scripts/verify-production.mjs --dist dist --release season
           fi
+
+      - name: Confirm verified files are unchanged
+        working-directory: dist
+        run: sha256sum --strict --check --quiet SHA256SUMS
 
       - name: Upload verified staging build
         uses: actions/upload-artifact@v4
@@ -76,4 +89,5 @@ jobs:
           name: ${{ inputs.artifact || format('staging-dist-{0}-{1}', github.run_id, github.run_attempt) }}
           path: dist/
           if-no-files-found: error
+          include-hidden-files: true
           retention-days: 7

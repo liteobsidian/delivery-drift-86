@@ -1,0 +1,150 @@
+name: Staging Release
+
+on:
+  push:
+    branches: [main]
+  workflow_run:
+    workflows: [Staging Build]
+    types: [completed]
+    branches-ignore: [main]
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Existing branch name without refs/heads/
+        required: true
+        type: string
+  pull_request_target:
+    types: [closed]
+    branches: [main]
+  delete:
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    name: Select staging revision
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      branch: ${{ steps.plan.outputs.branch }}
+      sha: ${{ steps.plan.outputs.sha }}
+      source: ${{ steps.plan.outputs.source }}
+      artifact: ${{ steps.plan.outputs.artifact }}
+      updates: ${{ steps.plan.outputs.updates }}
+    steps:
+      - name: Checkout trusted staging scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: ${{ github.event_name == 'push' && '0' || '1' }}
+          persist-credentials: ${{ github.event_name == 'push' }}
+
+      - name: Validate GitHub event
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            exit 0
+          fi
+          python3 scripts/staging/release.py plan
+
+  manual-build:
+    name: Build requested branch
+    if: needs.plan.outputs.source == 'manual'
+    needs: plan
+    uses: ./.github/workflows/staging-build.yml
+    with:
+      sha: ${{ needs.plan.outputs.sha }}
+      branch: ${{ needs.plan.outputs.branch }}
+      artifact: ${{ needs.plan.outputs.artifact }}
+
+  update:
+    name: Update branch preview
+    needs: [plan, manual-build]
+    if: >-
+      ${{ !cancelled() && needs.plan.result == 'success' && needs.plan.outputs.updates != ''
+          && (needs.plan.outputs.source != 'manual' || needs.manual-build.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        update: ${{ fromJSON(needs.plan.outputs.updates || '[]') }}
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    concurrency:
+      group: drift-game-staging-${{ matrix.update.slot }}
+      queue: max
+    environment:
+      name: drift-game-staging
+    env:
+      STAGING_ACTION: ${{ matrix.update.action }}
+      STAGING_BRANCH: ${{ matrix.update.branch }}
+      STAGING_SHA: ${{ matrix.update.sha }}
+      STAGING_SLOT: ${{ matrix.update.slot }}
+    steps:
+      - name: Checkout trusted staging scripts
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Check current branch state
+        id: initial
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/staging/release.py check --action="$STAGING_ACTION" --branch="$STAGING_BRANCH" --sha="$STAGING_SHA"
+
+      - name: Download verified files from the exact run attempt
+        if: steps.initial.outputs.eligible == 'true' && env.STAGING_ACTION == 'publish'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STAGING_RUN_ID: ${{ matrix.update.run_id }}
+          STAGING_ARTIFACT: ${{ matrix.update.artifact }}
+        run: |
+          python3 scripts/staging/release.py download --run-id "$STAGING_RUN_ID" --artifact "$STAGING_ARTIFACT" --dist "$RUNNER_TEMP/staging-dist" --branch="$STAGING_BRANCH" --sha="$STAGING_SHA"
+
+      - name: Install SFTP client
+        if: steps.initial.outputs.eligible == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-paramiko
+
+      - name: Recheck branch immediately before updating its preview
+        if: steps.initial.outputs.eligible == 'true'
+        id: confirm
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/staging/release.py check --action="$STAGING_ACTION" --branch="$STAGING_BRANCH" --sha="$STAGING_SHA"
+
+      - name: Update preview over SFTP
+        if: steps.confirm.outputs.eligible == 'true'
+        env:
+          DRIFT_GAME_SFTP_KEY: ${{ secrets.DRIFT_GAME_SFTP_KEY }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${DRIFT_GAME_SFTP_KEY:-}" ]]; then
+            echo "::error::GitHub Actions secret DRIFT_GAME_SFTP_KEY is missing."
+            exit 1
+          fi
+          umask 077
+          key_file="$(mktemp "$RUNNER_TEMP/staging-sftp-key.XXXXXX")"
+          trap 'rm -f "$key_file"' EXIT
+          printf '%s\n' "$DRIFT_GAME_SFTP_KEY" > "$key_file"
+          unset DRIFT_GAME_SFTP_KEY
+          if [[ "$STAGING_ACTION" == publish ]]; then
+            /usr/bin/python3 scripts/staging/transfer.py publish --slot "$STAGING_SLOT" --key "$key_file" --dist "$RUNNER_TEMP/staging-dist"
+            url="https://drift-game.liteobsidian.ru/stg/$STAGING_SLOT/"
+            printf '[Staging preview](%s) · [Build version](%sstaging-version.json)\n' "$url" "$url" >> "$GITHUB_STEP_SUMMARY"
+          else
+            /usr/bin/python3 scripts/staging/transfer.py remove --slot "$STAGING_SLOT" --key "$key_file"
+          fi

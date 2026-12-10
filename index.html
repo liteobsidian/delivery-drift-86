@@ -2,6 +2,16 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
+    <meta name="delivery-drift-staging" content="1">
+    <script>
+      // Resolve the generated relative asset URLs before the browser loads them.
+      const slot = /^\/stg\/(v-[0-9a-f]{24})(?:\/|$)/.exec(location.pathname);
+      if (slot) {
+        const base = document.createElement("base");
+        base.href = `/stg/${slot[1]}/`;
+        document.head.append(base);
+      }
+    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%238df0c1'/></svg>" />
     <title>Delivery Drift 86</title>

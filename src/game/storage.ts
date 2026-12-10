@@ -1,3 +1,4 @@
+import { scopedGameName } from "../staging";
 import { ECONOMY_VERSION, scaleMoney } from "./economy";
 import { isBlueprintPartId, isBlueprintUnlocked, readBlueprintProgress } from "./blueprints";
 import { CARS, UPGRADE_DEFS, UPGRADE_MAX } from "./config";
@@ -12,12 +13,12 @@ import { ACTIVITY_MODES, MAP_IDS, type Profile } from "./types";
 import { readRewardProgress } from "./reward-puzzle";
 import { FACTORY_LOOK, readVehicleLooks } from "./vehicle-customization";
 
-export const PROFILE_KEY = "delivery-drift-86-save-v2";
-const LEGACY_PROFILE_KEY = "delivery-drift-86-save-v1";
-const BACKUP_KEY = `${PROFILE_KEY}-backup`;
-const LEGACY_RECORDS_KEY = "delivery-drift-86-records-v1";
-const LEGACY_WEEK_KEY = "delivery-drift-86-weekly-v1";
-const LEGACY_EVENT_KEY = "delivery-drift-86-weekly-event-v1";
+export const PROFILE_KEY = scopedGameName("delivery-drift-86-save-v2");
+const LEGACY_PROFILE_KEY = scopedGameName("delivery-drift-86-save-v1");
+const BACKUP_KEY = scopedGameName("delivery-drift-86-save-v2-backup");
+const LEGACY_RECORDS_KEY = scopedGameName("delivery-drift-86-records-v1");
+const LEGACY_WEEK_KEY = scopedGameName("delivery-drift-86-weekly-v1");
+const LEGACY_EVENT_KEY = scopedGameName("delivery-drift-86-weekly-event-v1");
 
 export type SaveStatus = "saved" | "unavailable" | "conflict";
 

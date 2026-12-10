@@ -11,10 +11,11 @@ import "./player-hub.css";
 import "./race-shell.css";
 import "./reward-puzzle.css";
 import App from './App.tsx'
+import { stagingBase } from './staging'
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <BrowserRouter>
+    <BrowserRouter basename={stagingBase}>
       <App />
     </BrowserRouter>
   </StrictMode>,
