@@ -173,7 +173,7 @@ export function generateCityBuildingSites(layout: CityLayout, roadIndex = new Ro
   const columns = Math.ceil((maxX - minX) / BUILDING_PITCH);
   const rows = Math.ceil((maxZ - minZ) / BUILDING_PITCH);
   const footprintScale = layout.id === "yokohama" ? 0.99 : 1;
-  const saltByMap = { tokyo: 0x32a17, yokohama: 0x7c931, spb: 0x32b19, kazan: 0x67ca3, sochi: 0x48d21 } as const;
+  const saltByMap = { tokyo: 0x32a17, yokohama: 0x7c931, spb: 0x32b19, kazan: 0x67ca3, sochi: 0x48d21, krasnodar: 0x6db33 } as const;
   const salt = saltByMap[layout.id];
   const portSites = layout.portSites;
 
@@ -194,6 +194,7 @@ export function generateCityBuildingSites(layout: CityLayout, roadIndex = new Ro
     const footprintCorners = corners(rect);
     if (footprintCorners.some((point) => point.x < minX || point.x > maxX || point.z < minZ || point.z > maxZ)) continue;
     if (!roadIndex.clearOfRoads(footprint, 1)) continue;
+    if (layout.railwayCrossing && Math.abs(z - layout.railwayCrossing.z) < 11) continue;
     if (layout.waterAreas.some((water) => overlapsWater(rect, water.points))) continue;
     if (portSites.some((site) => rectanglesOverlap(rect, site, 2))) continue;
     if (layout.landmarks.some((site) => rectanglesOverlap(rect, site, site.kind === "bridge" ? 9 : site.kind === "palm-row" ? 6 : 10))) continue;

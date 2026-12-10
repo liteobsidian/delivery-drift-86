@@ -1,3 +1,7 @@
+import { tiltWetPatch } from "./wet-road-visuals";
+import { SPB_WET_PATCHES } from "./missions/content/spb/weather";
+import { SPB_LAYOUT } from "./missions/content/spb/layout";
+import { MovableBridge } from "./movable-bridge";
 import * as THREE from "three";
 import {
   CELL,
@@ -7,7 +11,16 @@ import {
   LIGHT_CYCLE,
   LIGHT_YELLOW,
 } from "./config";
-import type { MapId } from "./types";
+import type { WorldMapId } from "./types";
+import { buildPortWayfinding } from "./missions/content/yokohama/scenery";
+import { TerminalWindow } from "./missions/content/yokohama/terminal";
+import { RailwayCrossing } from "./railway-crossing";
+import { roadSupportAt } from "./road-support";
+import { buildElevatedRoads } from "./elevated-road-visuals";
+import { SOCHI_LAYOUT } from "./missions/content/sochi/layout";
+import { buildSochiWayfinding, SOCHI_WET_PATCHES } from "./missions/content/sochi/terrain";
+import { K01_COBBLES, K01_ROUTE, K03_ROUTE, K05_ROUTE } from "./missions/content/krasnodar/layout";
+import { buildKrasnodarScenery } from "./missions/content/krasnodar/scenery";
 import { CITY_STYLE } from "./city-style";
 import { createBuildingGeometry, createCityFacade, TOKYO_TOWER_WIDTH } from "./city-architecture";
 import { buildCityLandmarks, palmOffsets, PALM_BASE_RADIUS } from "./city-landmarks";
@@ -60,6 +73,7 @@ export interface AABB {
   maxX: number;
   minZ: number;
   maxZ: number;
+  topY?: number;
   collisionRect?: { x: number; z: number; width: number; depth: number; rotation: number; cosRotation?: number; sinRotation?: number };
 }
 
@@ -67,6 +81,7 @@ export interface Puddle {
   x: number;
   z: number;
   r: number;
+  height?: number;
 }
 
 export interface Cobble {
@@ -104,10 +119,13 @@ const RAMP_MIN_LAUNCH_SPEED = 4;
 const RAMP_ARROW_CYCLES_PER_SECOND = 1.65;
 
 export class World {
-  readonly mapId: MapId;
+  readonly mapId: WorldMapId;
   readonly layout;
   readonly perimeter;
   readonly buildingSites: CityBuildingSite[];
+  readonly railway?: RailwayCrossing;
+  readonly terminal?: TerminalWindow;
+  readonly bridge?: MovableBridge;
   readonly group = new THREE.Group();
   readonly buildings: AABB[] = [];
   readonly puddles: Puddle[] = [];
@@ -141,10 +159,13 @@ export class World {
   private markerBeam!: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
   private markerScale = 1;
   private time = 0;
+  private krasnodarScenery?: ReturnType<typeof buildKrasnodarScenery>;
+  private skyDome?: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
 
-  constructor(mapId: MapId = "tokyo") {
+  constructor(mapId: WorldMapId = "tokyo", layout = cityLayoutFor(mapId)) {
     this.mapId = mapId;
-    this.layout = cityLayoutFor(mapId);
+    this.layout = layout;
+    if (mapId === "krasnodar") this.cobbles.push(K01_COBBLES);
     this.perimeter = perimeterBounds(this.layout);
     this.group.add(buildPerimeter(this.layout, this.perimeter));
     this.roadIndex = new RoadSpatialIndex(this.layout);
@@ -157,9 +178,34 @@ export class World {
     this.group.add(this.buildSky());
     const ground = this.buildGround();
     this.groundMaterial = ground.material;
-    this.group.add(ground);
+    this.group.add(ground, buildElevatedRoads(this.layout.roads.filter(road => road.id !== layout.movableBridge?.roadId), this.groundMaterial, GS));
     if (this.layout.waterAreas.length) this.group.add(this.buildWater());
     this.group.add(this.buildBuildings());
+    if (this.layout.terminalWindow) {
+      this.terminal = new TerminalWindow(this.layout.terminalWindow);
+      this.group.add(this.terminal.group, buildPortWayfinding());
+    }
+    if (this.layout.railwayCrossing) {
+      this.railway = new RailwayCrossing(this.layout.railwayCrossing);
+      this.group.add(this.railway.group);
+    }
+    if (layout.movableBridge) {
+      this.bridge = new MovableBridge(layout.movableBridge);
+      this.group.add(this.bridge.group);
+    }
+    for (const wall of this.layout.barriers ?? []) {
+      const { x, z, width, depth, rotation } = wall;
+      const height = 1.35;
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(width, height, depth),
+        new THREE.MeshStandardMaterial({ color: 0xa39e91 }));
+      mesh.position.set(x, height / 2, z);
+      mesh.rotation.y = -rotation;
+      mesh.castShadow = true;
+      this.group.add(mesh);
+      const radius = Math.hypot(width, depth) / 2;
+      this.buildings.push({ minX: x - radius, maxX: x + radius, minZ: z - radius, maxZ: z + radius,
+        topY: height, collisionRect: wall });
+    }
     this.group.add(this.buildStreetProps());
     if (mapId === "tokyo") {
       this.group.add(this.buildBladeSigns());
@@ -175,6 +221,11 @@ export class World {
       if (site.kind === "bridge") landmarks.getObjectByName(site.id)!.add(this.buildRoadDeck(site));
     }
     this.group.add(landmarks);
+    if (this.layout === SOCHI_LAYOUT) this.group.add(buildSochiWayfinding());
+    if (mapId === "krasnodar") {
+      this.krasnodarScenery = buildKrasnodarScenery();
+      this.group.add(this.krasnodarScenery.group);
+    }
     if (mapId === "tokyo") this.group.add(this.buildRoadSigns());
     this.group.add(this.buildPuddles());
     this.group.add(this.buildRamps());
@@ -186,12 +237,22 @@ export class World {
 
   // ---------- queries ----------
 
+  get crossing() { return this.terminal ?? this.bridge ?? this.railway; }
+
+  get navigationLayout() {
+    return this.crossing?.navigationLayout(this.layout) ?? this.layout;
+  }
+
   roadCoord(i: number): number {
     return -WORLD_HALF + i * CELL;
   }
 
   /** true when the point is over a road surface (not inside a block) */
-  isOnRoad(x: number, z: number): boolean {
+  isOnRoad(x: number, z: number, y?: number): boolean {
+    if (y !== undefined && this.layout?.roads.some(road => road.elevations)) {
+      const support = this.roadSupportAt(x, z, y);
+      return support !== null && Math.abs(y - support.height) < 0.7;
+    }
     return this.roadIndex.covers(x, z);
   }
 
@@ -244,6 +305,20 @@ export class World {
     ];
     return samples.some(([sx, sz]) => this.layout.roads.some((road) =>
       distanceToRoadPath(road, sx, sz) <= road.width / 2 + half));
+  }
+
+  roadSupportAt(x: number, z: number, y: number, allowedEdges?: readonly string[]) {
+    return roadSupportAt(this.bridge?.navigationLayout(this.layout).roads ?? this.layout.roads, x, z, y + 0.4, allowedEdges);
+  }
+
+  surfaceHeightAt(x: number, z: number, y: number): number {
+    const ramp = this.rampHeightAt(x, z);
+    if (!this.layout?.roads.some(road => road.elevations)) return ramp;
+    return Math.max(ramp, this.roadSupportAt(x, z, y)?.height ?? 0);
+  }
+
+  shadowHeightAt(x: number, z: number, y: number): number {
+    return Math.min(y, this.surfaceHeightAt(x, z, y));
   }
 
   rampAt(x: number, z: number): Ramp | null {
@@ -301,8 +376,9 @@ export class World {
     return this.streetLights.knock(fromX, fromZ, x, z, elevation, dt);
   }
 
-  puddleAt(x: number, z: number): Puddle | null {
+  puddleAt(x: number, z: number, elevation = 0): Puddle | null {
     for (const p of this.puddles) {
+      if (p.height !== undefined && Math.abs(elevation - p.height) > 0.95) continue;
       const dx = x - p.x;
       const dz = z - p.z;
       if (dx * dx + dz * dz <= p.r * p.r) return p;
@@ -314,10 +390,12 @@ export class World {
   collideBuildings(
     pos: THREE.Vector3,
     radius: number,
-    vel: THREE.Vector3
+    vel: THREE.Vector3,
+    baseY = 0,
   ): number {
     const candidates = this.buildingIndex.query(pos.x, pos.z, radius);
-    let impact = this.buildingIndex.resolve(candidates, pos, radius, vel);
+    let impact = this.buildingIndex.resolve(candidates, pos, radius, vel, baseY);
+    impact = Math.max(impact, this.crossing?.collide(pos, radius, vel, baseY) ?? 0);
     // The car's hull touches the rendered inner face before its centre reaches it.
     const minX = this.perimeter.minX + radius, maxX = this.perimeter.maxX - radius;
     const minZ = this.perimeter.minZ + radius, maxZ = this.perimeter.maxZ - radius;
@@ -334,10 +412,21 @@ export class World {
     return impact;
   }
 
+  moveAgainstBuildings(pos: THREE.Vector3, vel: THREE.Vector3, radius: number, baseY: number, airV: number, dt: number): number {
+    const slices = Math.max(1, Math.ceil(Math.hypot(vel.x, vel.z) * dt / (radius * 0.45)));
+    const slice = dt / slices;
+    let impact = 0;
+    for (let i = 1; i <= slices; i++) {
+      pos.addScaledVector(vel, slice);
+      impact = Math.max(impact, this.collideBuildings(pos, radius, vel, baseY + airV * i * slice));
+    }
+    return impact;
+  }
+
   // ---------- marker ----------
 
-  setDestination(x: number, z: number, color = 0x22ffcc, radius = 3.1): void {
-    this.marker.position.set(x, 0, z);
+  setDestination(x: number, z: number, color = 0x22ffcc, radius = 3.1, height = 0): void {
+    this.marker.position.set(x, height, z);
     this.markerScale = radius / 3.1;
     this.markerRing.scale.set(this.markerScale, this.markerScale, 1);
     this.markerRing.material.color.setHex(color);
@@ -353,6 +442,8 @@ export class World {
 
   update(dt: number): void {
     this.time += dt;
+    this.krasnodarScenery?.update(this.time);
+    this.crossing?.update(dt);
     this.streetLights.update(dt);
     // traffic lights cycle
     for (const l of this.lights) {
@@ -435,25 +526,33 @@ export class World {
 
   // ---------- builders ----------
 
+  setSkyPalette(horizonColor: number, domeColor: number): void {
+    const geometry = this.skyDome?.geometry;
+    if (!geometry) return;
+    const positions = geometry.attributes.position;
+    const colors = geometry.attributes.color;
+    const horizon = new THREE.Color(horizonColor);
+    const sky = new THREE.Color(domeColor);
+    const color = new THREE.Color();
+    for (let i = 0; i < positions.count; i++) {
+      const mix = THREE.MathUtils.smoothstep(positions.getY(i) / 940, -0.035, 0.56);
+      color.copy(horizon).lerp(sky, mix);
+      colors.setXYZ(i, color.r, color.g, color.b);
+    }
+    colors.needsUpdate = true;
+  }
+
   private buildSky(): THREE.Group {
     const g = new THREE.Group();
     const style = CITY_STYLE[this.mapId];
     const rng = mulberry32(style.seed);
     const sphere = new THREE.SphereGeometry(940, 20, 14);
-    const skyColor = new THREE.Color(style.sky);
-    const horizon = new THREE.Color(style.horizon);
-    const color = new THREE.Color();
-    const colors = [];
-    const positions = sphere.attributes.position;
-    for (let i = 0; i < positions.count; i++) {
-      const mix = THREE.MathUtils.smoothstep(positions.getY(i) / 940, -0.035, 0.56);
-      color.copy(horizon).lerp(skyColor, mix);
-      colors.push(color.r, color.g, color.b);
-    }
-    sphere.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+    sphere.setAttribute("color", new THREE.Float32BufferAttribute(new Float32Array(sphere.attributes.position.count * 3), 3));
     const dome = new THREE.Mesh(sphere, new THREE.MeshBasicMaterial({
       side: THREE.BackSide, vertexColors: true, depthWrite: false, fog: false, toneMapped: false,
     }));
+    this.skyDome = dome;
+    this.setSkyPalette(style.horizon, style.sky);
     dome.renderOrder = -10;
     g.add(dome);
     if (this.mapId === "sochi") {
@@ -770,6 +869,33 @@ export class World {
     }
 
     paintRoadSurface(g, this.layout, this.roadIndex, GS, S);
+    if (this.mapId === "krasnodar") {
+      const cobbles = K01_COBBLES;
+      g.fillStyle = "#77746b";
+      g.fillRect(u(cobbles.x - cobbles.w / 2), v(cobbles.z - cobbles.h / 2), w(cobbles.w), w(cobbles.h));
+      for (let row = 0; row < 20; row++) {
+        const offset = row % 2 ? 0.3 : 0;
+        for (let col = 0; col < 27; col++) {
+          g.fillStyle = (row + col) % 4 ? "#8f8b80" : "#767269";
+          g.fillRect(u(cobbles.x - cobbles.w / 2 + col * 0.6 + offset),
+            v(cobbles.z - cobbles.h / 2 + row * 0.4), w(0.52), w(0.32));
+        }
+      }
+      const bay = K01_ROUTE.bay;
+      g.strokeStyle = "#fae7ad";
+      g.lineWidth = w(0.17);
+      g.strokeRect(u(bay.x - bay.radius), v(bay.z - 2.45), w(bay.radius * 2), w(4.9));
+      for (const gate of [...K03_ROUTE.gates, ...K05_ROUTE.gates]) {
+        const { center, forwardXZ, halfWidth, probe } = gate;
+        const x = forwardXZ.z * halfWidth, z = -forwardXZ.x * halfWidth;
+        g.strokeStyle = probe === "nose" ? "#f5ebd6" : "rgba(248,191,102,.72)";
+        g.lineWidth = w(probe === "nose" ? 0.34 : 0.17);
+        g.beginPath();
+        g.moveTo(u(center.x - x), v(center.z - z));
+        g.lineTo(u(center.x + x), v(center.z + z));
+        g.stroke();
+      }
+    }
 
     // Deterministic asphalt wear sampled along the same centerlines as driving.
     const rng = mulberry32(CITY_STYLE[this.mapId].seed);
@@ -808,15 +934,16 @@ export class World {
       rotation: site.rotation,
       variant: site.variant,
     }));
-    for (const site of this.buildingSites) this.addBuildingCollider(site.x, site.z, site.width, site.depth, site.rotation);
+    for (const site of this.buildingSites) this.addBuildingCollider(site.x, site.z, site.width, site.depth, site.rotation, site.height);
     for (const site of this.layout.landmarks) {
       if (site.kind === "bridge") continue;
       if (site.kind === "palm-row") {
         for (const offset of palmOffsets(site.width)) {
           this.addBuildingCollider(site.x + offset * Math.cos(site.rotation), site.z + offset * Math.sin(site.rotation),
-            PALM_BASE_RADIUS * 2, PALM_BASE_RADIUS * 2, site.rotation);
+            PALM_BASE_RADIUS * 2, PALM_BASE_RADIUS * 2, site.rotation, 5);
         }
-      } else this.addBuildingCollider(site.x, site.z, site.width, site.depth, site.rotation);
+      } else this.addBuildingCollider(site.x, site.z, site.width, site.depth, site.rotation,
+        site.kind === "spectator-stand" ? 1.5 : site.kind === "depot" ? 6.6 : undefined);
     }
     const batches: [(typeof placements)[number][], (typeof placements)[number][]] = [[], []];
     for (const [index, p] of placements.entries()) {
@@ -857,12 +984,12 @@ export class World {
     return g;
   }
 
-  private addBuildingCollider(x: number, z: number, width: number, depth: number, rotation: number): void {
+  private addBuildingCollider(x: number, z: number, width: number, depth: number, rotation: number, topY = 12): void {
     const c = Math.cos(rotation), s = Math.sin(rotation);
     const ex = Math.abs(c) * width / 2 + Math.abs(s) * depth / 2;
     const ez = Math.abs(s) * width / 2 + Math.abs(c) * depth / 2;
     this.buildings.push({
-      minX: x - ex, maxX: x + ex, minZ: z - ez, maxZ: z + ez,
+      minX: x - ex, maxX: x + ex, minZ: z - ez, maxZ: z + ez, topY,
       collisionRect: { x, z, width, depth, rotation, cosRotation: c, sinRotation: s },
     });
   }
@@ -1280,6 +1407,7 @@ export class World {
     const rng = mulberry32(4242);
     this.heroBuildings.clear();
     if (!this.heroSpots.length) return;
+    this.heroBuildings.name = "tokyo-midrise-models";
     const hidden = new THREE.Matrix4().makeScale(1e-4, 1e-4, 1e-4).setPosition(0, -20, 0);
     for (const { mesh, index } of this.heroFallbacks) {
       mesh.setMatrixAt(index, hidden);
@@ -1980,6 +2108,19 @@ export class World {
       transparent: true,
       opacity: 0.85,
     });
+    const authoredPuddles = this.layout === SOCHI_LAYOUT ? SOCHI_WET_PATCHES
+      : this.layout === SPB_LAYOUT ? SPB_WET_PATCHES : undefined;
+    if (authoredPuddles) {
+      for (const patch of authoredPuddles) {
+        const mesh = new THREE.Mesh(geo, mat);
+        tiltWetPatch(mesh, patch);
+        mesh.scale.set(patch.r, patch.r, 1);
+        g.add(mesh);
+        this.puddleMeshes.push(mesh);
+        this.puddles.push(patch);
+      }
+      return g;
+    }
     for (let k = 0; k < 12; k++) {
       // scatter on road segments
       const road = this.layout.roads[Math.floor(rng() * this.layout.roads.length)];
@@ -2011,7 +2152,7 @@ export class World {
     const rng = mulberry32(9090);
     const footprintLength = RAMP_LENGTH / 2 + RAMP_ARROW_LEAD;
     let guard = 0;
-    while (this.ramps.length < 6 && guard++ < 180) {
+    while (this.mapId !== "krasnodar" && this.layout === cityLayoutFor(this.mapId) && this.ramps.length < 6 && guard++ < 180) {
       const road = this.layout.roads[Math.floor(rng() * this.layout.roads.length)];
       const segment = Math.floor(rng() * (road.points.length - 1));
       const a = road.points[segment];

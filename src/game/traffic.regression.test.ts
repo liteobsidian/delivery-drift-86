@@ -270,8 +270,9 @@ describe("NPC traffic regressions", () => {
     playerVelocity.set(car.dx * 28, 0, car.dz * 28);
     const cooldownHit = traffic.update(0, player, playerVelocity, 28, undefined, shape);
     expect(cooldownHit).toBe(0);
-    expect(Math.hypot(player.x - car.x, player.z - car.z)).toBeGreaterThan(4);
     const after = traffic.debugPositions().find((item) => item.id === car.id)!;
+    expect(Math.hypot(player.x - after.x, player.z - after.z)).toBeGreaterThan(4);
+    expect(Math.hypot(after.x - car.x, after.z - car.z)).toBeGreaterThan(0.1);
     expect(after.routeIndex).toBe(routeState.routeIndex);
     expect(after.progress).toBeCloseTo(routeState.progress);
     traffic.dispose();

@@ -1,7 +1,19 @@
-import type { MapId } from "./types";
+import type { TerminalWindowDef } from "./missions/content/yokohama/terminal";
+import type { MovableBridgeDef } from "./movable-bridge";
+import type { RailwayCrossingDef } from "./railway-crossing";
+import type { MapId, WorldMapId } from "./types";
+import { KRASNODAR_LAYOUT } from "./missions/content/krasnodar/layout";
 
 export interface CityPoint { x: number; z: number }
-export interface RoadPath { id: string; width: number; points: CityPoint[] }
+export interface RoadPath {
+  id: string;
+  width: number;
+  points: CityPoint[];
+  layerId?: number;
+  elevations?: readonly number[];
+  openSpans?: readonly number[];
+  edgeStripeColor?: number;
+}
 export interface TrafficRoute { id: string; points: CityPoint[] }
 export interface CityParcel {
   x: number;
@@ -12,7 +24,7 @@ export interface CityParcel {
   zone: "downtown" | "port";
 }
 export interface WaterArea { id: string; points: CityPoint[] }
-export type CityLandmarkKind = "spire" | "palace" | "kremlin" | "mosque" | "cauldron" | "stadium" | "palm-row" | "marina" | "bridge" | "torii" | "radio-tower" | "port-tower" | "depot";
+export type CityLandmarkKind = "spire" | "palace" | "kremlin" | "mosque" | "cauldron" | "stadium" | "palm-row" | "marina" | "bridge" | "torii" | "radio-tower" | "port-tower" | "depot" | "spectator-stand";
 export interface CityLandmark {
   id: string;
   kind: CityLandmarkKind;
@@ -33,7 +45,7 @@ export interface PortSite {
   rotation: number;
 }
 export interface CityLayout {
-  id: MapId;
+  id: WorldMapId;
   bounds: { minX: number; maxX: number; minZ: number; maxZ: number };
   roads: RoadPath[];
   trafficRoutes: TrafficRoute[];
@@ -42,6 +54,11 @@ export interface CityLayout {
   waterAreas: WaterArea[];
   portSites: PortSite[];
   landmarks: CityLandmark[];
+  railwayCrossing?: RailwayCrossingDef;
+  trafficSide?: "right" | "left";
+  terminalWindow?: TerminalWindowDef;
+  movableBridge?: MovableBridgeDef;
+  barriers?: readonly Pick<CityParcel, "x" | "z" | "width" | "depth" | "rotation">[];
 }
 
 const bounds = { minX: -174, maxX: 174, minZ: -174, maxZ: 174 };
@@ -79,7 +96,7 @@ export const KAZAN_DEPOT_LINK = [
   { x: 62, z: 44.5 }, { x: 68, z: 49 }, { x: 73, z: 57 },
 ];
 
-export const CITY_LAYOUTS: Record<MapId, CityLayout> = {
+export const CITY_LAYOUTS: Record<MapId, CityLayout & { id: MapId }> = {
   tokyo: {
     id: "tokyo",
     bounds,
@@ -413,7 +430,9 @@ const pointSegmentDistance = (px: number, pz: number, a: CityPoint, b: CityPoint
   return Math.hypot(px - (a.x + dx * t), pz - (a.z + dz * t));
 };
 
-export function cityLayoutFor(id: MapId): CityLayout { return CITY_LAYOUTS[id]; }
+export function cityLayoutFor(id: WorldMapId): CityLayout {
+  return id === "krasnodar" ? KRASNODAR_LAYOUT : CITY_LAYOUTS[id];
+}
 
 export function gantrySupports(site: PortSite) {
   const c = Math.cos(site.rotation);

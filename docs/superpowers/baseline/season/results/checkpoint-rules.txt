@@ -1,0 +1,12 @@
+3 outOfOrderRejected true offRoadAccepted {"p":{"x":108,"z":-94,"h":3.141592653589793,"s":0},"pos":{"x":108,"y":0,"z":-94},"isOnRoad":false,"distance":8.246211251235321} record 35.099999999999994
+9 outOfOrderRejected true offRoadAccepted {"p":{"x":138,"z":-99,"h":3.141592653589793,"s":0},"pos":{"x":138.76724428348243,"y":0,"z":-99},"isOnRoad":true,"distance":6.917170217782882} record 35.099999999999994
+12 outOfOrderRejected true offRoadAccepted {"p":{"x":138,"z":-128,"h":3.141592653589793,"s":0},"pos":{"x":138,"y":0,"z":-128},"isOnRoad":false,"distance":7.615773105863909} record 35.099999999999994
+14 Южный занос
+Связка 0/2 · заезд без попытки
+Следующая звезда · Набрать 370 очк. за 60 с
+Премия за новые звёзды:
+₽45,6к
+60 секунд истекли.
+Счёт:
+200 · без медали 1
+15 outOfOrderRejected true offRoadAccepted {"p":{"x":141,"z":-69,"h":3.141592653589793,"s":0},"pos":{"x":141,"y":0,"z":-69},"isOnRoad":false,"distance":7.615773105863909} record 35.099999999999994

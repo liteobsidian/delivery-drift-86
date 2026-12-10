@@ -197,8 +197,20 @@ class DeliveryNetwork {
     return best;
   }
 
-  /** Build one distance field per objective. Positions on the road only inspect their own grid cell. */
-  guideTo(goal: CityPoint): (point: CityPoint) => CityPoint {
+  reaches(start: CityPoint, goal: CityPoint): boolean {
+    const seeds: Edge[] = [];
+    for (const segment of this.nearby(goal)) {
+      const { offset } = projection(segment, goal);
+      if (offset > segment.width / 2) continue;
+      for (const node of segment.cuts.values()) seeds.push([node, 0]);
+    }
+    if (!seeds.length) return false;
+    const { distances } = this.routeFrom(seeds);
+    return this.nearby(start).some(segment => projection(segment, start).offset <= segment.width / 2
+      && [...segment.cuts.values()].some(node => Number.isFinite(distances[node])));
+  }
+
+  private goalField(goal: CityPoint) {
     const seeds: Edge[] = [];
     const goalSegments = new Map<RoadSegment, ReturnType<typeof projection>>();
     for (const segment of this.nearby(goal)) {
@@ -209,6 +221,46 @@ class DeliveryNetwork {
         seeds.push([node, Math.abs(access.t - cut) * segment.length + access.offset]);
       }
     }
+    return { seeds, goalSegments };
+  }
+
+  routeLine(goal: CityPoint): (point: CityPoint) => CityPoint[] {
+    const { seeds, goalSegments } = this.goalField(goal);
+    const { distances, next } = this.routeFrom(seeds);
+    return point => {
+      let best = Infinity;
+      let first = -1;
+      let start = point;
+      for (const segment of this.nearby(point)) {
+        const { t, offset } = projection(segment, point);
+        if (offset > segment.width / 2) continue;
+        const goalAccess = goalSegments.get(segment);
+        const direct = goalAccess ? offset + Math.abs(t - goalAccess.t) * segment.length + goalAccess.offset : Infinity;
+        const projectionPoint = { x: segment.a.x + t * segment.dx, z: segment.a.z + t * segment.dz };
+        if (direct < best) {
+          first = -1;
+          best = direct;
+          start = projectionPoint;
+        }
+        for (const [cut, node] of segment.cuts) {
+          const distance = offset + Math.abs(t - cut) * segment.length + distances[node];
+          if (distance >= best) continue;
+          first = node;
+          best = distance;
+          start = projectionPoint;
+        }
+      }
+      if (!Number.isFinite(best)) return [];
+      const line = [point, start];
+      for (let node = first; node >= 0; node = next[node]) line.push(this.nodes[node]);
+      line.push(goal);
+      return line;
+    };
+  }
+
+  /** Build one distance field per objective. Positions on the road only inspect their own grid cell. */
+  guideTo(goal: CityPoint): (point: CityPoint) => CityPoint {
+    const { seeds, goalSegments } = this.goalField(goal);
     if (!seeds.length) return () => goal;
     const { distances, next } = this.routeFrom(seeds);
     const connected = this.segments.filter((segment) =>
@@ -275,6 +327,14 @@ function deliveryNetwork(layout: CityLayout): DeliveryNetwork {
 
 export function deliveryDistance(layout: CityLayout, dest: CityPoint): number {
   return deliveryNetwork(layout).distanceTo(dest);
+}
+
+export function hasRoadConnection(layout: CityLayout, start: CityPoint, goal: CityPoint): boolean {
+  return deliveryNetwork(layout).reaches(start, goal);
+}
+
+export function lineAlongRoads(layout: CityLayout, target: CityPoint): (point: CityPoint) => CityPoint[] {
+  return deliveryNetwork(layout).routeLine(target);
 }
 
 export function guideAlongRoads(layout: CityLayout, target: CityPoint): (point: CityPoint) => CityPoint {

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { ROAD_W, LIGHT_CYCLE, LIGHT_YELLOW } from "./config";
 import type { CityPoint, TrafficRoute } from "./map-layouts";
 import type { World, LightVisual } from "./world";
+import { ContactEpisode, type ContactBody, type Position3 } from "./vehicle/contacts";
 
 export interface RouteData {
   points: TrafficRoute["points"];
@@ -20,6 +21,7 @@ export interface TrafficPlayerFootprint extends Footprint {
   offsetZ: number;
   heading: number;
   baseY: number;
+  height?: number;
 }
 
 interface TrafficBounds extends Footprint {
@@ -37,33 +39,6 @@ function trafficBounds(model: THREE.Object3D): TrafficBounds {
     offsetZ: (box.max.z + box.min.z) / 2,
     height: box.max.y,
   };
-}
-
-function contact(
-  x: number, z: number,
-  player: Footprint, playerDx: number, playerDz: number,
-  npc: Footprint, npcDx: number, npcDz: number,
-) {
-  // Project both oriented rectangles onto their four side normals.
-  let depth = Infinity;
-  let nx = 0;
-  let nz = 0;
-  for (const [ax, az] of [[-npcDz, npcDx], [npcDx, npcDz], [-playerDz, playerDx], [playerDx, playerDz]]) {
-    const playerExtent = Math.abs(ax * playerDx + az * playerDz) * player.halfLength
-      + Math.abs(az * playerDx - ax * playerDz) * player.halfWidth;
-    const npcExtent = Math.abs(ax * npcDx + az * npcDz) * npc.halfLength
-      + Math.abs(az * npcDx - ax * npcDz) * npc.halfWidth;
-    const offset = x * ax + z * az;
-    const overlap = playerExtent + npcExtent - Math.abs(offset);
-    if (overlap <= 0) return null;
-    if (overlap < depth) {
-      depth = overlap;
-      const sign = offset < 0 ? -1 : 1;
-      nx = ax * sign;
-      nz = az * sign;
-    }
-  }
-  return { depth, nx, nz };
 }
 
 interface TrafficCar {
@@ -85,7 +60,11 @@ interface TrafficCar {
   actualSpeed: number;
   active: boolean;
   nearCooldown: number;
-  hitCooldown: number;
+  contact: ContactEpisode;
+  offsetX: number;
+  offsetZ: number;
+  slipX: number;
+  slipZ: number;
 }
 
 const MAX_CARS = 10;
@@ -217,7 +196,7 @@ export class Traffic {
       const mesh = buildTrafficCarMesh(colors[i % colors.length]);
       mesh.visible = false;
       this.group.add(mesh);
-      this.cars.push({ mesh, bounds: trafficBounds(mesh), x: 0, z: 0, prevX: 0, prevZ: 0, dx: 1, dz: 0, prevDx: 1, prevDz: 0, axis: 0, dir: 1, routeIndex: 0, progress: 0, speed: 0, actualSpeed: 0, active: false, nearCooldown: 0, hitCooldown: 0 });
+      this.cars.push({ mesh, bounds: trafficBounds(mesh), x: 0, z: 0, prevX: 0, prevZ: 0, dx: 1, dz: 0, prevDx: 1, prevDz: 0, axis: 0, dir: 1, routeIndex: 0, progress: 0, speed: 0, actualSpeed: 0, active: false, nearCooldown: 0, contact: new ContactEpisode(), offsetX: 0, offsetZ: 0, slipX: 0, slipZ: 0 });
     }
     this.rebuildRoutes();
     for (let i = 0; i < INITIAL_CARS; i++) this.spawn();
@@ -255,9 +234,9 @@ export class Traffic {
   private pose(car: TrafficCar): void {
     const route = this.routes[car.routeIndex];
     if (!route) return;
-    const { x, z, dx, dz } = routePose(route, car.progress, car.dir, LANE);
-    car.x = x;
-    car.z = z;
+    const { x, z, dx, dz } = routePose(route, car.progress, car.dir, this.world.layout.trafficSide === "left" ? -LANE : LANE);
+    car.x = x + car.offsetX;
+    car.z = z + car.offsetZ;
     car.dx = dx;
     car.dz = dz;
     car.axis = Math.abs(dx) >= Math.abs(dz) ? 0 : 1;
@@ -276,6 +255,8 @@ export class Traffic {
   private spawn(isVisible?: (x: number, z: number) => boolean): void {
     const car = this.cars.find((c) => !c.active);
     if (!car || !this.routes.length) return;
+    car.offsetX = car.offsetZ = car.slipX = car.slipZ = 0;
+    car.contact.reset();
     let positionFound = false;
     for (let attempt = 0; attempt < 48; attempt++) {
       const routeIndex = Math.floor(this.rnd() * this.routes.length);
@@ -300,7 +281,7 @@ export class Traffic {
     if (!positionFound) return;
     car.speed = 9 + this.rnd() * 5;
     car.actualSpeed = car.speed * 0.4;
-    car.hitCooldown = car.nearCooldown = 0;
+    car.nearCooldown = 0;
     car.active = true;
     car.mesh.visible = true;
     this.place(car);
@@ -328,6 +309,7 @@ export class Traffic {
     dt: number, playerPos: THREE.Vector3, playerVel: THREE.Vector3, playerSpeed: number,
     isVisible?: (x: number, z: number) => boolean,
     player: TrafficPlayerFootprint = DEFAULT_PLAYER,
+    previousPlayer?: Position3,
   ): number {
     this.lastPlayerX = playerPos.x;
     this.lastPlayerZ = playerPos.z;
@@ -341,10 +323,17 @@ export class Traffic {
     const laneLeaders = this.buildLaneLeaders();
     const playerDx = Math.sin(player.heading);
     const playerDz = Math.cos(player.heading);
-    const playerRadius = Math.hypot(player.halfWidth, player.halfLength);
     const playerOffsetX = -playerDz * player.offsetX - playerDx * player.offsetZ;
     const playerOffsetZ = playerDx * player.offsetX - playerDz * player.offsetZ;
+    const previous = previousPlayer ?? { x: playerPos.x, y: player.baseY, z: playerPos.z };
+    const physicalPlayer: ContactBody = {
+      previous: { x: previous.x + playerOffsetX, y: previous.y, z: previous.z + playerOffsetZ },
+      position: { x: playerPos.x + playerOffsetX, y: player.baseY, z: playerPos.z + playerOffsetZ },
+      velocity: playerVel, forward: { x: playerDx, z: playerDz },
+      halfWidth: player.halfWidth, halfLength: player.halfLength, height: player.height ?? 1.5, mass: 1,
+    };
     let hit = 0;
+    let contactResolved = false;
     for (const c of this.cars) {
       if (!c.active) continue;
       this.pose(c);
@@ -353,7 +342,6 @@ export class Traffic {
       c.prevDx = c.dx;
       c.prevDz = c.dz;
       c.nearCooldown = Math.max(0, c.nearCooldown - dt);
-      c.hitCooldown = Math.max(0, c.hitCooldown - dt);
       let wantSpeed = c.speed;
       const light = this.lightAhead(c);
       if (light) {
@@ -390,32 +378,54 @@ export class Traffic {
       const maxSpeedDelta = (speedDelta < 0 ? MAX_BRAKING : MAX_ACCELERATION) * dt;
       c.actualSpeed += Math.max(-maxSpeedDelta, Math.min(maxSpeedDelta, speedDelta));
       c.progress = (c.progress + c.actualSpeed * dt * c.dir + route.length) % route.length;
+      const laneReturn = Math.min(1, dt * (0.25 + c.actualSpeed * 0.08));
+      c.offsetX = c.offsetX * (1 - laneReturn) + c.slipX * dt;
+      c.offsetZ = c.offsetZ * (1 - laneReturn) + c.slipZ * dt;
+      const slipDrag = Math.max(0, 1 - dt * 3);
+      c.slipX *= slipDrag;
+      c.slipZ *= slipDrag;
       this.pose(c);
-      if (player.baseY >= c.bounds.height) continue;
-      const cdx = playerPos.x + playerOffsetX - (c.x - c.dz * c.bounds.offsetX - c.dx * c.bounds.offsetZ);
-      const cdz = playerPos.z + playerOffsetZ - (c.z + c.dx * c.bounds.offsetX - c.dz * c.bounds.offsetZ);
-      const radius = playerRadius + Math.hypot(c.bounds.halfWidth, c.bounds.halfLength);
-      const overlap = cdx * cdx + cdz * cdz < radius * radius
-        ? contact(cdx, cdz, player, playerDx, playerDz, c.bounds, c.dx, c.dz) : null;
-      if (!overlap) {
+      const offsetX = -c.dz * c.bounds.offsetX - c.dx * c.bounds.offsetZ;
+      const offsetZ = c.dx * c.bounds.offsetX - c.dz * c.bounds.offsetZ;
+      const cx = c.x + offsetX, cz = c.z + offsetZ;
+      const reach = 6 + Math.hypot(
+        physicalPlayer.position.x - physicalPlayer.previous.x,
+        physicalPlayer.position.z - physicalPlayer.previous.z,
+      ) + Math.hypot(c.x - c.prevX, c.z - c.prevZ);
+      if (Math.abs(physicalPlayer.position.x - cx) > reach || Math.abs(physicalPlayer.position.z - cz) > reach) {
+        c.contact.reset();
+        continue;
+      }
+      const npc: ContactBody = {
+        previous: { x: c.prevX - c.prevDz * c.bounds.offsetX - c.prevDx * c.bounds.offsetZ,
+          y: 0, z: c.prevZ + c.prevDx * c.bounds.offsetX - c.prevDz * c.bounds.offsetZ },
+        position: { x: cx, y: 0, z: cz },
+        velocity: { x: c.dx * c.actualSpeed + c.slipX, z: c.dz * c.actualSpeed + c.slipZ },
+        forward: { x: c.dx, z: c.dz },
+        halfWidth: c.bounds.halfWidth, halfLength: c.bounds.halfLength, height: c.bounds.height, mass: 1.15,
+      };
+      const impact = c.contact.resolve(physicalPlayer, npc);
+      if (!impact) {
         if (c.nearCooldown === 0 && playerSpeed > 12 && d2 > 2.7 * 2.7 && d2 < 4.9 * 4.9) {
           c.nearCooldown = 3.5;
           this.onNearMiss?.();
         }
         continue;
       }
-      const { depth, nx, nz } = overlap;
-      playerPos.x += nx * (depth + 0.02);
-      playerPos.z += nz * (depth + 0.02);
-      const closing = (c.dx * c.actualSpeed - playerVel.x) * nx + (c.dz * c.actualSpeed - playerVel.z) * nz;
-      if (closing > 0) {
-        playerVel.x += closing * nx * 1.15;
-        playerVel.z += closing * nz * 1.15;
-      }
-      if (c.hitCooldown === 0 && closing > 3) {
-        c.hitCooldown = 0.9;
-        hit = Math.max(hit, closing);
-      }
+      contactResolved = true;
+      const shiftX = npc.position.x - cx, shiftZ = npc.position.z - cz;
+      c.offsetX += shiftX;
+      c.offsetZ += shiftZ;
+      c.x += shiftX;
+      c.z += shiftZ;
+      c.actualSpeed = Math.max(0, npc.velocity.x * c.dx + npc.velocity.z * c.dz);
+      c.slipX = npc.velocity.x - c.actualSpeed * c.dx;
+      c.slipZ = npc.velocity.z - c.actualSpeed * c.dz;
+      if (impact.firstImpact && impact.closingSpeed > 3) hit = Math.max(hit, impact.closingSpeed);
+    }
+    if (contactResolved) {
+      playerPos.x = physicalPlayer.position.x - playerOffsetX;
+      playerPos.z = physicalPlayer.position.z - playerOffsetZ;
     }
     this.lastPlayerX = playerPos.x;
     this.lastPlayerZ = playerPos.z;

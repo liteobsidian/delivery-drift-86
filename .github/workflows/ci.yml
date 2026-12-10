@@ -15,12 +15,27 @@ on:
       - 'scripts/staging/**'
       - 'scripts/verify-staging-isolation.mjs'
       - 'docs/staging.md'
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Verified build to publish
+        type: choice
+        options: [season, legacy, retained-legacy]
+        required: true
+
+      source_run:
+        description: Accepted main CI run ID for retained-legacy
+        type: string
+      manifest_sha256:
+        description: SHA256 of the accepted A manifest for retained-legacy
+        type: string
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: inputs.channel != 'retained-legacy'
     name: Verify game
     runs-on: ubuntu-latest
     timeout-minutes: 25
@@ -51,17 +66,91 @@ jobs:
       - name: Check render and gameplay in Chromium
         run: npm run verify
 
-      - name: Upload build artifact
+      - name: Smoke test the exact production build
+        run: node scripts/verify-production.mjs --dist dist --release season --hashes dist/SHA256SUMS
+
+      - name: Upload verified build artifact
         uses: actions/upload-artifact@v4
         with:
           name: dist
           path: dist
           if-no-files-found: error
 
+  mission-matrix:
+    name: Verify all mission variants and reloads
+    if: inputs.channel != 'retained-legacy'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - run: node scripts/verify-qa02.mjs --out="$RUNNER_TEMP/qa02"
+      - name: Record twenty paired frame-rate starts
+        run: QA02_OUT="$RUNNER_TEMP/qa02" npx vitest run --maxWorkers=1 src/game/race/rivals.test.ts
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mission-evidence
+          path: ${{ runner.temp }}/qa02
+          if-no-files-found: error
+
+  compatibility:
+    needs: build
+    name: Verify campaign and compatible rollback
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps --only-shell chromium
+      - name: Check chapter transitions on new and imported saves
+        run: node scripts/check-chapter-transitions.mjs --fast-postseason
+      - run: npm run build:legacy
+      - name: Drive the compatible release and record exact hashes
+        run: node scripts/verify-production.mjs --dist dist-legacy --release legacy --hashes dist-legacy/SHA256SUMS
+      - name: Download the exact B verified for publication
+        uses: actions/download-artifact@v4
+        with:
+          name: dist
+          path: dist
+      - run: cd dist && sha256sum --strict --check SHA256SUMS
+      - name: Rehearse A to B to A to B on one origin
+        run: node scripts/check-profile-rollout.mjs --legacy dist-legacy --season dist
+      - name: Record the compatible artifact for incident recovery
+        run: |
+          echo "Source commit · $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          echo "Source run · $GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+          sha256sum dist-legacy/SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-legacy
+          path: dist-legacy
+          if-no-files-found: error
+
   deploy-drift:
     name: Deploy to IT-Garage
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build
+    if: >-
+      always() && !cancelled() && github.event_name != 'pull_request' &&
+      github.ref == 'refs/heads/main' &&
+      ((needs.build.result == 'success' && needs.compatibility.result == 'success' && needs.mission-matrix.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' && inputs.channel == 'retained-legacy'))
+    permissions:
+      contents: read
+      actions: read
+    needs: [build, compatibility, mission-matrix]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     concurrency:
@@ -76,11 +165,38 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Identify the retained compatible release
+        if: inputs.channel == 'retained-legacy'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN: ${{ inputs.source_run }}
+          MANIFEST: ${{ inputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN" =~ ^[0-9]+$ && "$MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" |
+            jq -e '.path == ".github/workflows/ci.yml" and .head_branch == "main" and
+              (.event == "push" or .event == "workflow_dispatch") and .conclusion == "success"'
+
       - name: Download verified build
         uses: actions/download-artifact@v4
         with:
-          name: dist
+          name: ${{ (inputs.channel == 'legacy' || inputs.channel == 'retained-legacy') && 'dist-legacy' || 'dist' }}
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.channel == 'retained-legacy' && inputs.source_run || github.run_id }}
           path: ${{ runner.temp }}/drift-dist
+
+      - name: Verify the downloaded build fingerprints
+        working-directory: ${{ runner.temp }}/drift-dist
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          MANIFEST: ${{ inputs.manifest_sha256 }}
+        run: |
+          set -euo pipefail
+          if [[ "$CHANNEL" == retained-legacy ]]; then
+            printf '%s  SHA256SUMS\n' "$MANIFEST" | sha256sum --strict --check
+          fi
+          sha256sum --strict --check SHA256SUMS
 
       - name: Publish and verify the game over HTTPS
         env:

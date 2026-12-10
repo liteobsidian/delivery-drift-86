@@ -1,3 +1,5 @@
+import type { SceneId } from "./story/types";
+
 /**
  * AudioSystem — all sound is synthesized with Web Audio (no assets).
  * Engine hum, tire skid, impact thuds, chimes, UI blips and a light
@@ -14,12 +16,16 @@ export class AudioSystem {
   private skidSrc: AudioBufferSourceNode | null = null;
   private musicTimer: number | null = null;
   private musicStep = 0;
+  private storyBed?: AudioBufferSourceNode;
+  engineVolume = 1;
+  musicVolume = 1;
+  storyVolume = 1;
   muted = false;
   volume = 1; // 0..1 master multiplier
 
   ensure(): void {
     if (this.ctx) {
-      if (this.ctx.state === "suspended") void this.ctx.resume();
+      if (this.ctx.state === "suspended") void this.ctx.resume().catch(() => {});
       return;
     }
     try {
@@ -112,15 +118,69 @@ export class AudioSystem {
       const f = 55 + rpm01 * 210 + load * 25;
       this.engineOsc.frequency.setTargetAtTime(f, t, 0.05);
       this.engineOsc2.frequency.setTargetAtTime(f * 0.5, t, 0.05);
-      this.engineGain.gain.setTargetAtTime(0.05 + rpm01 * 0.1 + load * 0.06, t, 0.08);
+      this.engineGain.gain.setTargetAtTime((0.05 + rpm01 * 0.1 + load * 0.06) * this.engineVolume, t, 0.08);
     }
     if (this.skidGain) {
-      this.skidGain.gain.setTargetAtTime(drift * 0.22, t, 0.06);
+      this.skidGain.gain.setTargetAtTime(drift * 0.22 * this.engineVolume, t, 0.06);
     }
   }
 
-  private blip(freq: number, dur: number, type: OscillatorType, vol: number, slide = 0): void {
+  silenceDriving(): void {
+    this.stopMusic();
+    if (!this.ctx) return;
+    this.engineGain?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
+    this.skidGain?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.03);
+  }
+
+  startStoryAmbience(sceneId: SceneId): void {
+    this.stopStoryAmbience();
+    if (this.storyVolume === 0 || this.muted) return;
+    this.ensure();
     if (!this.ctx || !this.master) return;
+    const night = sceneId.endsWith("-B") || sceneId.endsWith("-D");
+    const dayBands = { K: [140, 950], S: [65, 570], Q: [75, 415], P: [170, 1900], Y: [125, 1250], T: [100, 735] };
+    const [low, high] = dayBands[sceneId[0] as keyof typeof dayBands];
+    const duration = 3;
+    const { sampleRate } = this.ctx;
+    const length = duration * sampleRate;
+    const buffer = this.ctx.createBuffer(1, length, sampleRate);
+    const samples = buffer.getChannelData(0);
+    for (let i = 0; i < length; i++) {
+      const sway = 0.62 + 0.38 * Math.sin(i / length * Math.PI * 2);
+      samples[i] = (Math.random() * 2 - 1) * sway;
+    }
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const floor = this.ctx.createBiquadFilter();
+    floor.type = "highpass";
+    floor.frequency.value = night ? low * 0.55 : low;
+    const ceiling = this.ctx.createBiquadFilter();
+    ceiling.type = "lowpass";
+    ceiling.frequency.value = night ? high * 0.72 : high;
+    const gain = this.ctx.createGain();
+    gain.gain.value = this.storyVolume * (night ? 0.047 : 0.034);
+    source.connect(floor).connect(ceiling).connect(gain).connect(this.master);
+    source.start();
+    this.storyBed = source;
+  }
+
+  stopStoryAmbience(): void {
+    this.storyBed?.stop();
+    this.storyBed?.disconnect();
+    this.storyBed = undefined;
+  }
+
+  storyCue(gesture: string): void {
+    if (this.storyVolume === 0 || this.muted) return;
+    this.ensure();
+    const volume = this.storyVolume * 0.1;
+    if (gesture === "S-C") this.blip(570, 0.16, "sine", volume, 180);
+    else this.noise(gesture === "K-A" ? 0.15 : 0.28, volume, gesture === "P-D" ? 1300 : 680);
+  }
+
+  private blip(freq: number, dur: number, type: OscillatorType, vol: number, slide = 0): void {
+    if (!this.ctx || !this.master || vol <= 0) return;
     const ctx = this.ctx;
     const o = ctx.createOscillator();
     const g = ctx.createGain();
@@ -195,12 +255,12 @@ export class AudioSystem {
     const arp = [220, 277, 330, 440, 330, 277];
     this.musicStep = 0;
     this.musicTimer = window.setInterval(() => {
-      if (!this.ctx) return;
+      if (!this.ctx || this.musicVolume === 0) return;
       const s = this.musicStep++;
       const bar = Math.floor(s / 8) % 4;
-      if (s % 2 === 0) this.blip(bass[bar], 0.22, "sawtooth", 0.05, 0);
-      if (s % 2 === 1) this.blip(arp[s % arp.length], 0.14, "triangle", 0.045, 0);
-      if (s % 16 === 0) this.noise(0.05, 0.04, 6000);
+      if (s % 2 === 0) this.blip(bass[bar], 0.22, "sawtooth", 0.05 * this.musicVolume, 0);
+      if (s % 2 === 1) this.blip(arp[s % arp.length], 0.14, "triangle", 0.045 * this.musicVolume, 0);
+      if (s % 16 === 0) this.noise(0.05, 0.04 * this.musicVolume, 6000);
     }, 140);
   }
 
@@ -213,6 +273,7 @@ export class AudioSystem {
 
   dispose(): void {
     this.stopMusic();
+    this.stopStoryAmbience();
     try {
       this.engineOsc?.stop();
       this.skidSrc?.stop();

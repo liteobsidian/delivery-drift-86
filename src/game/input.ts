@@ -3,17 +3,11 @@
  * Keyboard: W/↑ gas, S/↓ brake, A/D/←/→ steer, Space handbrake, Esc pause, M mute.
  * Touch: left joystick (up = gas, down = reverse, sideways = steer) and on the
  * right BRAKE pedal + handbrake (drift). The joystick knob follows the finger.
- * The touch layer is created lazily and only shown on coarse-pointer devices.
+ * Season touch uses separate pointer captures for gas, brake, handbrake and steering.
  */
 
-export interface InputState {
-  steer: number; // -1 left .. +1 right
-  throttle: number; // 0..1
-  brake: number; // 0..1
-  reverse: number; // 0..1, used by keyboard S and the joystick downstroke
-  handbrake: boolean;
-  nitro: boolean;
-}
+import { COAST, type DriveCommand } from "./vehicle/drive-command";
+export type InputState = DriveCommand;
 
 const JOY_RADIUS = 52; // px of finger travel for full deflection
 const JOY_DEAD = 8; // px deadzone around center
@@ -28,35 +22,41 @@ export class Input {
 
   private driving = false;
   private touchRoot: HTMLDivElement | null = null;
-  private joyEl: HTMLDivElement | null = null;
   private joyKnob: HTMLDivElement | null = null;
   private joy: { id: number; x0: number; y0: number } | null = null;
   private joySteer = 0;
   private joyThrottle = 0;
   private joyBrake = 0;
+  private gasTouch: number | null = null;
   private brakeTouch: number | null = null;
-  private hbTouch: number | null = null;
   private hb = false;
   private nitroTouch: number | null = null;
   private readonly releaseTouchPointers: (() => void)[] = [];
 
   readonly isTouch: boolean;
 
-  constructor() {
+  constructor(private readonly independentTouch = false) {
     this.isTouch =
       window.matchMedia?.("(pointer: coarse)").matches ||
       "ontouchstart" in window;
     window.addEventListener("keydown", this.keyDown);
     window.addEventListener("keyup", this.keyUp);
     window.addEventListener("blur", this.clear);
+    window.addEventListener("orientationchange", this.clear);
+    document.addEventListener("visibilitychange", this.clearIfHidden);
     if (this.isTouch) this.buildTouch();
   }
+
+  private clearIfHidden = () => { if (document.hidden) this.clear(); };
 
   private keyDown = (e: KeyboardEvent): void => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
     const target = e.target;
-    if (target instanceof Element && target.closest("button, input, select, textarea, a[href], [contenteditable], dialog[open]")) return;
     const c = e.code;
+    if (target instanceof Element) {
+      if (target.closest("input, select, textarea, [contenteditable], dialog[open]")) return;
+      if (c !== "Escape" && target.closest("button, a[href]")) return;
+    }
     if (this.driving) {
       if (c.startsWith("Arrow") || c === "Space") e.preventDefault();
       if (!e.repeat) this.keys.add(c);
@@ -73,6 +73,7 @@ export class Input {
 
   private clear = (): void => {
     this.keys.clear();
+    this.state = { ...COAST };
     for (const release of this.releaseTouchPointers) release();
   };
 
@@ -81,15 +82,17 @@ export class Input {
     let steer = 0;
     if (k.has("KeyA") || k.has("ArrowLeft")) steer -= 1;
     if (k.has("KeyD") || k.has("ArrowRight")) steer += 1;
-    let throttle = k.has("KeyW") || k.has("ArrowUp") ? 1 : 0;
+    let throttle = k.has("KeyW") || k.has("ArrowUp") || this.gasTouch !== null ? 1 : 0;
     let brake = k.has("KeyS") || k.has("ArrowDown") || this.brakeTouch !== null ? 1 : 0;
-    let reverse = k.has("KeyS") || k.has("ArrowDown") ? 1 : 0;
+    let reverse = k.has("KeyS") || k.has("ArrowDown") || (this.independentTouch && this.brakeTouch !== null) ? 1 : 0;
     // joystick takes over when the finger is down
     if (this.joy) {
       steer = this.joySteer;
-      throttle = this.joyThrottle;
-      brake = Math.max(brake, this.joyBrake);
-      reverse = Math.max(reverse, this.joyBrake);
+      if (!this.independentTouch) {
+        throttle = this.joyThrottle;
+        brake = Math.max(brake, this.joyBrake);
+        reverse = Math.max(reverse, this.joyBrake);
+      }
     }
     this.state.steer = steer;
     this.state.throttle = throttle;
@@ -97,7 +100,7 @@ export class Input {
     this.state.reverse = reverse;
     this.state.handbrake = k.has("Space") || this.hb;
     this.state.nitro = k.has("ShiftLeft") || k.has("ShiftRight") || this.nitroTouch !== null;
-    return this.state;
+    return { ...this.state };
   }
 
   setDriving(active: boolean): void {
@@ -106,9 +109,14 @@ export class Input {
     if (this.touchRoot) this.touchRoot.style.display = active ? "block" : "none";
   }
 
+  mirrorTouch(enabled: boolean): void {
+    this.touchRoot?.classList.toggle("mirrored-pedals", enabled);
+  }
+
   private buildTouch(): void {
     const root = document.createElement("div");
     root.id = "touch-controls";
+    if (this.independentTouch) root.classList.add("independent-pedals");
     root.style.display = "none";
 
     // left joystick: movement + steering
@@ -116,7 +124,7 @@ export class Input {
     joy.id = "tc-wheel";
     joy.innerHTML = "<div id='tc-wheel-knob'></div>";
     root.appendChild(joy);
-    this.joyEl = joy;
+    joy.setAttribute("aria-label", "Руль");
     this.joyKnob = joy.querySelector("#tc-wheel-knob") as HTMLDivElement;
 
     // right side: brake pedal + handbrake (drift)
@@ -128,6 +136,12 @@ export class Input {
     hb.textContent = "РУЧНИК";
     root.appendChild(brake);
     root.appendChild(hb);
+    const gas = document.createElement("div");
+    if (this.independentTouch) {
+      gas.id = "tc-gas";
+      gas.textContent = "ГАЗ";
+      root.appendChild(gas);
+    }
     const nitro = document.createElement("div");
     nitro.id = "tc-nitro";
     nitro.textContent = "НИТРО";
@@ -141,7 +155,7 @@ export class Input {
     ) => {
       let activeId: number | null = null;
       el.addEventListener("pointerdown", (e) => {
-        if (!this.driving || activeId !== null && el.hasPointerCapture(activeId)) return;
+        if (!this.driving || activeId !== null) return;
         e.preventDefault();
         try {
           el.setPointerCapture(e.pointerId);
@@ -175,7 +189,7 @@ export class Input {
     const applyJoy = (x: number, y: number): void => {
       if (!this.joy) return;
       let dx = x - this.joy.x0;
-      let dy = y - this.joy.y0;
+      let dy = this.independentTouch ? 0 : y - this.joy.y0;
       const dist = Math.hypot(dx, dy);
       if (dist > JOY_RADIUS) {
         dx = (dx / dist) * JOY_RADIUS;
@@ -208,6 +222,12 @@ export class Input {
         this.joyKnob?.style.setProperty("transform", "translate(0px, 0px)");
       }
     );
+    if (this.independentTouch) onPointer(
+      gas,
+      id => { this.gasTouch = id; gas.classList.add("on"); },
+      undefined,
+      () => { this.gasTouch = null; gas.classList.remove("on"); }
+    );
     onPointer(
       brake,
       (id) => {
@@ -222,14 +242,12 @@ export class Input {
     );
     onPointer(
       hb,
-      (id) => {
-        this.hbTouch = id;
+      () => {
         this.hb = true;
         hb.classList.add("on");
       },
       undefined,
       () => {
-        this.hbTouch = null;
         this.hb = false;
         hb.classList.remove("on");
       }
@@ -249,6 +267,8 @@ export class Input {
     window.removeEventListener("keydown", this.keyDown);
     window.removeEventListener("keyup", this.keyUp);
     window.removeEventListener("blur", this.clear);
+    window.removeEventListener("orientationchange", this.clear);
+    document.removeEventListener("visibilitychange", this.clearIfHidden);
     this.clear();
     this.touchRoot?.remove();
     this.touchRoot = null;

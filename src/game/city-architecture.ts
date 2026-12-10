@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import type { MapId } from "./types";
+import type { WorldMapId } from "./types";
 
 const TILE = 256;
 const ATLAS = TILE * 2;
@@ -9,10 +9,11 @@ const paint = {
   yokohama: { walls: ["#929c91", "#867467"], trim: "#343f41", glass: "#182e39", roof: ["#456267", "#764e41"] },
   spb: { walls: ["#cfa56f", "#82aa97"], trim: "#eee0c3", glass: "#344559", roof: ["#665858", "#62756b"] },
   kazan: { walls: ["#c59173", "#4b8e81"], trim: "#f0dec2", glass: "#293e48", roof: ["#72564d", "#835346"] },
+  krasnodar: { walls: ["#bd8b66", "#dfc099"], trim: "#f0d7b4", glass: "#4b6874", roof: ["#8b4e3e", "#6a7264"] },
   sochi: { walls: ["#e5cfaa", "#e6e2d4"], trim: "#fff2d7", glass: "#39849d", roof: ["#a66049", "#9aa8a6"] },
-} satisfies Record<MapId, { walls: [string, string]; trim: string; glass: string; roof: [string, string] }>;
+} satisfies Record<WorldMapId, { walls: [string, string]; trim: string; glass: string; roof: [string, string] }>;
 
-function windows(g: CanvasRenderingContext2D, kind: MapId, variant: number): void {
+function windows(g: CanvasRenderingContext2D, kind: WorldMapId, variant: number): void {
   const style = paint[kind];
   const box = (color: string, x: number, y: number, w: number, h: number) => {
     g.fillStyle = color;
@@ -126,7 +127,7 @@ function windows(g: CanvasRenderingContext2D, kind: MapId, variant: number): voi
   }
 }
 
-function roof(g: CanvasRenderingContext2D, id: MapId, variant: number): void {
+function roof(g: CanvasRenderingContext2D, id: WorldMapId, variant: number): void {
   const style = paint[id];
   g.fillStyle = style.roof[variant];
   g.fillRect(0, 0, TILE, TILE);
@@ -154,7 +155,7 @@ function roof(g: CanvasRenderingContext2D, id: MapId, variant: number): void {
   }
 }
 
-export function createCityFacade(id: MapId): THREE.MeshStandardMaterial {
+export function createCityFacade(id: WorldMapId): THREE.MeshStandardMaterial {
   const atlas = document.createElement("canvas");
   atlas.width = atlas.height = ATLAS;
   const g = atlas.getContext("2d")!;
@@ -185,7 +186,7 @@ function texel(u: number, v: number, tile: number): [number, number] {
 
 export const TOKYO_TOWER_WIDTH = [0.94, 0.83] as const;
 
-export function createBuildingGeometry(id: MapId, variant: 0 | 1): THREE.BufferGeometry {
+export function createBuildingGeometry(id: WorldMapId, variant: 0 | 1): THREE.BufferGeometry {
   const pieces: THREE.BufferGeometry[] = [];
   const wallTile = variant;
   const roofTile = 2 + variant;
@@ -229,6 +230,10 @@ export function createBuildingGeometry(id: MapId, variant: 0 | 1): THREE.BufferG
   };
 
   switch (id) {
+    case "krasnodar":
+      box(0.99, 0, 0.78, 0.99);
+      sloped(0.78, 1, 1, 1, 0.82, variant ? 0.72 : 0);
+      break;
     case "tokyo":
       box(0.99, 0, 0.2, 0.99, 1);
       box(TOKYO_TOWER_WIDTH[variant], 0.2, 0.87, TOKYO_TOWER_WIDTH[variant]);

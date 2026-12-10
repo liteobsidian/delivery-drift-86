@@ -25,4 +25,25 @@ async function prepareAssetCache(): Promise<void> {
   });
 }
 
-void prepareAssetCache().catch(() => {}).then(() => import("./main"));
+if (import.meta.env.VITE_GAME_RELEASE === "season") {
+  document.title = "Delivery Drift";
+  document.querySelector("#startup-brand em")?.remove();
+}
+
+void prepareAssetCache().catch(() => {}).then(() => import("./main")).catch(error => {
+  console.error("Could not load the game bundle", error);
+  const status = document.getElementById("startup-status")!;
+  const progress = document.querySelector<HTMLProgressElement>("#startup-progress")!;
+  const action = document.querySelector<HTMLButtonElement>("#startup-action")!;
+  status.textContent = "Не удалось загрузить игру. Проверьте подключение и повторите попытку.";
+  progress.hidden = true;
+  action.textContent = "Повторить загрузку";
+  action.hidden = false;
+  action.addEventListener("click", () => {
+    action.disabled = true;
+    status.textContent = "Запускаем игру…";
+    progress.hidden = false;
+    // The browser caches failed module loads for the lifetime of a document.
+    window.location.reload();
+  }, { once: true });
+});

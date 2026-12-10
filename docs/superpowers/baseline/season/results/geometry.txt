@@ -1,0 +1,82 @@
+1 Первый заказ undefined 1 m advertised/actual/straight 110 110 77.9 time 55 rub 60859 targets 0/75/96
+2 Неоновая дуга line m 69.09 approach m 16 targets 0.6/1.5/2.5
+graph guide trace [
+  [ 244.67, 0, 0 ],
+  [ 224.67, 0, 0 ],
+  [ 224.67, 0, 0 ],
+  [ 154, 0, 0 ],
+  [ 58, 0, 0 ]
+] total 906.01
+projection [ [ 0, 252 ], [ 0, 484 ], [ 0, 716 ], [ 0, 870 ], [ 0, 0 ] ]
+3 Внешнее кольцо base length 928 chord 870.74 off per chord [ 115.93, 102.97, 102.97, 0, 0 ] target [ 96.38, 72, 55 ] medal [ 71.38, 54.59, 42.18 ]
+  gate 1 Восточный поворот { x: 116, z: -96 } road margin 7 samples on 215/225 example off undefined
+  gate 2 Южный поворот { x: 96, z: 116 } road margin 7 samples on 215/225 example off undefined
+  gate 3 Западный поворот { x: -116, z: 96 } road margin 7 samples on 215/225 example off undefined
+  gate 4 Западная прямая { x: -116, z: -58 } road margin 7 samples on 225/225 example off undefined
+  gate 5 Финиш { x: -116, z: -116 } road margin 7 samples on 225/225 example off undefined
+4 Смена в порту avenue 3 m advertised/actual/straight 354.42 354.42 293.49 time 78 rub 79117 targets 0/78/96
+4 Смена в порту terminal 3 m advertised/actual/straight 166.13 166.13 138.08 time 34 rub 98896 targets 0/78/96
+5 Контейнерный слалом line m 39.24 approach m 16 targets 80/160/320
+graph guide trace [
+  [ 190, 0, 0.08 ],
+  [ 170.87, 0, 0 ],
+  [ 166.5, 0, 0.1 ],
+  [ 148, 0, 0.06 ],
+  [ 139.18, 0, 0 ]
+] total 814.55
+projection [ [ 0, 191.63 ], [ 0, 367.01 ], [ 0, 545.1 ], [ 0, 697.02 ], [ 0, 0 ] ]
+6 Грузовая петля base length 849.17 chord 702.49 off per chord [ 16.95, 104.28, 93.31, 29.47, 54.79 ] target [ 90.32, 66, 50 ] medal [ 65.32, 49.95, 38.6 ]
+  gate 1 Южные склады { x: 16, z: -119.2 } road margin 6.5 samples on 195/225 example off [ -5, 6 ]
+  gate 2 Восточный вираж { x: 165.3, z: -75.1 } road margin 6.5 samples on 211/225 example off [ 6, -5 ]
+  gate 3 Поворот у терминала { x: 21.6, z: -48.15 } road margin 6.5 samples on 195/225 example off [ -5, -6 ]
+  gate 4 Западная связка { x: -118.5, z: -73.5 } road margin 6.5 samples on 209/225 example off [ -6, -5 ]
+  gate 5 Финиш { x: -172, z: -119 } road margin 6.5 samples on 193/225 example off [ -7, -3 ]
+7 Посылка на Неву west-bridge 2 m advertised/actual/straight 296 295.85 243.48 time 72 rub 97375 targets 0/81/96
+8 Белые ночи line m 59.65 approach m 16 targets 115/230/460
+graph guide trace [
+  [ 302.75, 0, 0.04 ],
+  [ 209.5, 0, 0.01 ],
+  [ 284.45, 0, 0 ],
+  [ 125, 0, 0 ],
+  [ 58, 0, 0 ]
+] total 979.7
+projection [ [ 0, 310 ], [ 0, 527 ], [ 0, 819 ], [ 0, 944 ], [ 0, 0 ] ]
+9 Кубок набережной base length 1002 chord 931.93 off per chord [ 154.33, 103.87, 156.99, 0, 0 ] target [ 102.08, 78, 59 ] medal [ 77.08, 58.94, 45.55 ]
+  gate 1 Восточная дуга { x: 145, z: -96 } road margin 6.5 samples on 197/225 example off [ -7, -3 ]
+  gate 2 Набережная { x: 119, z: 95 } road margin 6.5 samples on 223/225 example off [ 3, 7 ]
+  gate 3 Западный поворот { x: -145, z: 67 } road margin 6.5 samples on 198/225 example off [ -7, -3 ]
+  gate 4 Южная прямая { x: -145, z: -58 } road margin 6.5 samples on 211/225 example off [ -7, -3 ]
+  gate 5 Финиш { x: -145, z: -116 } road margin 7 samples on 193/225 example off [ -7, -3 ]
+10 Кремлёвский курьер old-town 2 m advertised/actual/straight 258 257.54 228.94 time 62 rub 115632 targets 0/84/96
+10 Кремлёвский курьер depot 2 m advertised/actual/straight 227.65 227.65 214.82 time 48 rub 106503 targets 0/84/96
+11 Виражи слободы line m 77.44 approach m 16 targets 150/300/600
+graph guide trace [
+  [ 302.75, 0, 0.04 ],
+  [ 287.5, 0, 0.05 ],
+  [ 284.48, 0, 0 ],
+  [ 173, 0, 0 ],
+  [ 90, 0, 0 ]
+] total 1137.73
+projection [ [ 0, 310 ], [ 0, 605 ], [ 0, 897 ], [ 0, 1070 ], [ 0, 0 ] ]
+12 Кремлёвское кольцо base length 1160 chord 1091.22 off per chord [ 152.34, 84.89, 155.93, 0, 0 ] target [ 114.23, 90, 69 ] medal [ 89.23, 68.24, 52.73 ]
+  gate 1 Восточная прямая { x: 145, z: -125 } road margin 6.5 samples on 197/225 example off [ -7, -3 ]
+  gate 2 Южный вираж { x: 120, z: 145 } road margin 6.5 samples on 197/225 example off [ -3, -7 ]
+  gate 3 Краевая улица { x: -145, z: 118 } road margin 6.5 samples on 197/225 example off [ -7, -3 ]
+  gate 4 Западная прямая { x: -145, z: -55 } road margin 6.5 samples on 197/225 example off [ -7, -3 ]
+  gate 5 Финиш { x: -145, z: -145 } road margin 6.5 samples on 189/225 example off [ -7, -3 ]
+13 Заказ у моря promenade 2 m advertised/actual/straight 278 278.13 223.67 time 66 rub 133890 targets 0/87/96
+14 Южный занос line m 87.98 approach m 9.83 targets 185/370/740
+graph guide trace [
+  [ 188.45, 0, 0 ],
+  [ 178.38, 0, 0 ],
+  [ 180, 0, 0.03 ],
+  [ 187.75, 0, 0.09 ],
+  [ 186.5, 0, 0.03 ]
+] total 921.08
+projection [ [ 0, 192.72 ], [ 0, 377.8 ], [ 0, 559.63 ], [ 0, 756.73 ], [ 0, 0 ] ]
+15 Черноморский финал base length 946.93 chord 843.91 off per chord [ 107.7, 70.47, 103.91, 82.96, 133.24 ] target [ 97.84, 73, 56 ] medal [ 72.84, 55.7, 43.04 ]
+  gate 1 Курортный вираж { x: 148, z: -66 } road margin 6.5 samples on 195/225 example off [ -7, -3 ]
+  gate 2 Горный подъём { x: 88.05, z: 94.6 } road margin 6.5 samples on 203/225 example off [ -6, -5 ]
+  gate 3 Западный гребень { x: -78.1, z: 109.9 } road margin 6.5 samples on 195/225 example off [ -6, 5 ]
+  gate 4 Прибрежная дуга { x: -146.6, z: -53.75 } road margin 6.5 samples on 195/225 example off [ -7, -3 ]
+  gate 5 Финиш { x: 0, z: -132 } road margin 6.5 samples on 213/225 example off [ -2, -7 ]

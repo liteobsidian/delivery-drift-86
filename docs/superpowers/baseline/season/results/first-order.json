@@ -1,0 +1,150 @@
+[
+  {
+    "turnAt": 12,
+    "targetSpeed": 15,
+    "nitro": false,
+    "ok": true,
+    "time": 7.033,
+    "cargo": 100,
+    "offRoadFrames": 0,
+    "balanceDelta": 102259,
+    "stars": 3,
+    "lines": [
+      "Первый заказ",
+      "Премия за новые звёзды: ₽45,6к",
+      "Точка назначения достигнута.",
+      "<span class=\"neg\">Штрафы: −₽22,8к</span>",
+      "Выплата за заказ: ₽56,6к"
+    ],
+    "distanceWorldUnits": 100
+  },
+  {
+    "turnAt": 15,
+    "targetSpeed": 17,
+    "nitro": true,
+    "ok": true,
+    "time": 6.167,
+    "cargo": 100,
+    "offRoadFrames": 0,
+    "balanceDelta": 56949,
+    "stars": 3,
+    "lines": [
+      "Первый заказ",
+      "Точка назначения достигнута.",
+      "<span class=\"neg\">Штрафы: −₽22,8к</span>",
+      "Выплата за заказ: ₽56,9к"
+    ],
+    "distanceWorldUnits": 99
+  },
+  {
+    "turnAt": 10,
+    "targetSpeed": 20,
+    "nitro": true,
+    "ok": true,
+    "time": 6.283,
+    "cargo": 94.3,
+    "offRoadFrames": 0,
+    "balanceDelta": 76605,
+    "stars": 2,
+    "lines": [
+      "Первый заказ",
+      "Следующая звезда · Сохранить 96% груза",
+      "Точка назначения достигнута.",
+      "<span class=\"neg\">Штрафы: −₽22,8к</span>",
+      "Выплата за заказ: ₽76,6к"
+    ],
+    "distanceWorldUnits": 105
+  },
+  {
+    "turnAt": 9,
+    "targetSpeed": 17,
+    "nitro": false,
+    "ok": true,
+    "time": 7.05,
+    "cargo": 94.9,
+    "offRoadFrames": 0,
+    "balanceDelta": 75829,
+    "stars": 2,
+    "lines": [
+      "Первый заказ",
+      "Следующая звезда · Сохранить 96% груза",
+      "Точка назначения достигнута.",
+      "<span class=\"neg\">Штрафы: −₽22,8к</span>",
+      "Выплата за заказ: ₽75,8к"
+    ],
+    "distanceWorldUnits": 104
+  },
+  {
+    "turnAt": 18,
+    "targetSpeed": 26,
+    "nitro": true,
+    "ok": true,
+    "time": 5.717,
+    "cargo": 100,
+    "offRoadFrames": 0,
+    "balanceDelta": 57124,
+    "stars": 3,
+    "lines": [
+      "Первый заказ",
+      "Точка назначения достигнута.",
+      "<span class=\"neg\">Штрафы: −₽22,8к</span>",
+      "Выплата за заказ: ₽57,1к"
+    ],
+    "distanceWorldUnits": 98
+  },
+  {
+    "turnAt": 17,
+    "targetSpeed": 23,
+    "nitro": false,
+    "ok": true,
+    "time": 6.467,
+    "cargo": 100,
+    "offRoadFrames": 0,
+    "balanceDelta": 56833,
+    "stars": 3,
+    "lines": [
+      "Первый заказ",
+      "Точка назначения достигнута.",
+      "<span class=\"neg\">Штрафы: −₽22,8к</span>",
+      "Выплата за заказ: ₽56,8к"
+    ],
+    "distanceWorldUnits": 98
+  },
+  {
+    "turnAt": 16,
+    "targetSpeed": 21,
+    "nitro": true,
+    "ok": true,
+    "time": 5.867,
+    "cargo": 100,
+    "offRoadFrames": 0,
+    "balanceDelta": 57066,
+    "stars": 3,
+    "lines": [
+      "Первый заказ",
+      "Точка назначения достигнута.",
+      "<span class=\"neg\">Штрафы: −₽22,8к</span>",
+      "Выплата за заказ: ₽57,1к"
+    ],
+    "distanceWorldUnits": 99
+  },
+  {
+    "turnAt": 6,
+    "targetSpeed": 14,
+    "nitro": false,
+    "ok": true,
+    "time": 7.45,
+    "cargo": 94.9,
+    "offRoadFrames": 0,
+    "balanceDelta": 75667,
+    "stars": 2,
+    "lines": [
+      "Первый заказ",
+      "Следующая звезда · Сохранить 96% груза",
+      "Точка назначения достигнута.",
+      "<span class=\"neg\">Штрафы: −₽22,8к</span>",
+      "Выплата за заказ: ₽75,7к"
+    ],
+    "distanceWorldUnits": 107
+  }
+]

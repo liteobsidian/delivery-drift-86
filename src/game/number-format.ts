@@ -18,3 +18,7 @@ export function formatCompactNumber(value: number): string {
   const { divisor, suffix } = units[index];
   return `${compactDecimal.format(value / divisor)}${suffix}`;
 }
+
+export function cargoPercent(cargo: number): number {
+  return Math.floor(Math.max(0, Math.min(100, cargo)));
+}

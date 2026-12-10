@@ -77,8 +77,8 @@ export class BuildingSpatialIndex {
     return this.scratch;
   }
 
-  resolve(indices: readonly number[], pos: THREE.Vector3, radius: number, vel: THREE.Vector3): number {
-    return resolveRectContacts(this.collisionRects, indices, pos, radius, vel);
+  resolve(indices: readonly number[], pos: THREE.Vector3, radius: number, vel: THREE.Vector3, baseY = 0): number {
+    return resolveRectContacts(this.collisionRects, indices, pos, radius, vel, this.buildings, baseY);
   }
 }
 
@@ -90,9 +90,12 @@ function resolveRectContacts(
   pos: THREE.Vector3,
   radius: number,
   vel: THREE.Vector3,
+  buildings?: readonly AABB[],
+  baseY = 0,
 ): number {
   let impact = 0;
   for (const index of indices) {
+    if (baseY >= (buildings?.[index].topY ?? Infinity)) continue;
     const contact = circleOrientedRectContact(pos.x, pos.z, radius, rects[index]);
     if (!contact) continue;
     pos.x += contact.nx * contact.penetration;

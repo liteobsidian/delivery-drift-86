@@ -1,6 +1,8 @@
+import { GARAGE_ROLES, GARAGE_TRIALS, runGarageTrial, type GarageTrial } from "./garage/trials";
+import { TIMUR_LESSONS, practiceForSeasonResult, schoolDriver, SCHOOL_FINISH, SCHOOL_FOLLOW, SCHOOL_LEAD, type TimurLessonId } from "./timur-school";
 import { RaceReplay } from "./race-replay";
 import { scaleMoney } from "./economy";
-import { formatCompactNumber } from "./number-format";
+import { cargoPercent, formatCompactNumber } from "./number-format";
 import { vehicleStylePreview } from "./vehicle-style-preview";
 import { RaceNotices } from "./race-notices";
 import * as THREE from "three";
@@ -10,12 +12,11 @@ import yokohamaPreview from "../assets/map-previews/yokohama.webp";
 import spbPreview from "../assets/map-previews/spb.webp";
 import kazanPreview from "../assets/map-previews/kazan.webp";
 import sochiPreview from "../assets/map-previews/sochi.webp";
-import coveredCarPreview from "../assets/ui/covered-car.webp";
 import {
   CARS,
   STARTER_CAR,
+  SEASON_STARTER_CAR,
   tunedSpec,
-  UPGRADE_COST,
   UPGRADE_DEFS,
   UPGRADE_MAX,
   RED_LIGHT_FINE,
@@ -28,8 +29,15 @@ import {
   speedKmh,
   timeTo100,
 } from "./config";
-import { ACTIVITY_MODES, type ActivityMode, type CarSpec, type GameScreen, type HeroModelKey, type MapId, type Order, type UpgradeLevels } from "./types";
-import { PROFILE_KEY, ProfileStore, type SaveStatus } from "./storage";
+import { ACTIVITY_MODES, type ActivityMode, type CarSpec, type GameScreen, type HeroModelKey, type MapId, type Order, type UpgradeLevels, type WorldMapId } from "./types";
+import { ProfileStore, type SaveStatus } from "./storage";
+import { CAR_CATALOG, STARTER_CAR_ID, catalogCar } from "./garage/catalog";
+import {
+  buyCar as purchaseCommand, buyUpgrade as upgradeCommand, selectCar as selectCommand, repairCar as repairCommand,
+  quotePurchase, quoteRepair, quoteUpgrade, type GarageCommand, type RepairKind,
+} from "./garage/commands";
+import { operationId, type ProfileEnvelope } from "./profile/repository";
+import { type BodyState, type UpgradeGroup } from "./profile/model";
 import { AudioSystem } from "./audio";
 import { Input, type InputState } from "./input";
 import { driftLinkTime, driftTip, isControlledDrift } from "./drift-pay";
@@ -55,14 +63,14 @@ import { CITY_STYLE } from "./city-style";
 import { Car, disposeCarVisual } from "./car";
 import { trafficLanePosition, Traffic } from "./traffic";
 import { Police } from "./police";
-import { loadGameAssets, loadHeroModel, type LoadedModel } from "./assets";
+import { loadGameAssets, loadHeroModel, loadOptionalMidrise, type LoadedModel } from "./assets";
 import { Effects } from "./effects";
 import { ACHIEVEMENTS, checkAchievements } from "./achievements";
 import { NEVA_CONTRACT, NEVA_SECTORS, NevaRun, nevaChallengeLink, nevaChallengeTarget, nevaResult } from "./neva-contract";
 import { buildNevaMarkings, drawNevaPreview, drawNevaRoute } from "./neva-visuals";
-import { guideAlongMarkedRoute, guideAlongRoads, sampleDeliveryDestination } from "./delivery-routing";
-import { KAZAN_DEPOT_LINK, type CityPoint } from "./map-layouts";
-import { canUnlockCar, driftMedal, driftMultiplierForSeconds, finalDriftScore, medalRank, modeReward, timeAttackCourse, timeAttackMedal, type GameMode, type MedalTier, type TimeAttackCourse } from "./modes";
+import { guideAlongMarkedRoute, guideAlongRoads, lineAlongRoads, sampleDeliveryDestination } from "./delivery-routing";
+import { cityLayoutFor, KAZAN_DEPOT_LINK, type CityLayout, type CityPoint } from "./map-layouts";
+import { driftMedal, driftMultiplierForSeconds, finalDriftScore, medalRank, modeReward, timeAttackCourse, timeAttackMedal, type GameMode, type MedalTier, type TimeAttackCourse } from "./modes";
 import { RADIO_CACHE_RADIUS, RADIO_GATE_RADIUS, RADIO_TIME, RADIO_TITLE, RADIO_TRAFFIC_SEED, RADIO_WAVES, RadioRun, radioCourse, radioMedal, radioScore } from "./radio-silence";
 import { createShowroom } from "./showroom";
 import {
@@ -70,7 +78,46 @@ import {
   utcWeekKey, weeklyRouteIds, weeklyRoutes, type WeeklyRoute,
 } from "./retention";
 
+import { activeDeliveryStops, TICKS_PER_SECOND } from "./missions/delivery";
+import { compileRunPlan, publishedCity, getStoryCard as getArchiveCard } from "./missions/content/registry";
+import { GateProgress } from "./missions/gates";
+import { SeasonNavigation, type SeasonPage } from "./ui/navigation";
+import { bindSeasonHud, currentStopGatesCleared, resolveSeasonMarker } from "./ui/season-hud";
+import { PRODUCTION_SEASON } from "./ui/models";
+import type { SeasonPreferences } from "./profile/model";
+import { resolveStartSheet } from "./story/resolve";
+import { SEASON_BUILD, INTEGRATION_DELIVERY, type SeasonCard } from "./missions/season-entry";
+import { SeasonRun } from "./missions/season-run";
+import { reserveSeasonAttempt, abandonSeasonAttempt, commitSeasonAttempt } from "./missions/season-storage";
+import type { PilotCar } from "./race/rivals";
+import type { GateDef } from "./missions/gates";
+import { CompetitionDriving } from "./race/competition-driving";
+import { SeasonDriving } from "./missions/season-driving";
+import { renderSeasonBrief, renderSeasonMenu, renderSeasonPaused, renderSeasonResult, renderSeasonSaving, showBriefAssistance, showSeasonOperation } from "./missions/season-view";
+import { pauseAttempt, resumeAttempt } from "./missions/session";
+import type { AttemptAssistance, RaceResult, RunPlan, Violation } from "./missions/types";
+import type { ConfirmedReceipt } from "./profile/settlement";
+
 const VERIFICATION = import.meta.env.DEV || import.meta.env.MODE === "verification";
+interface SeasonPilotFrame {
+  tick: number;
+  car: PilotCar;
+  rival?: PilotCar;
+  nextGate?: GateDef;
+  chasing: boolean;
+  stopIndex: number;
+  signals: readonly { x: number; z: number; timer: number }[];
+  terminalClosed?: boolean;
+}
+
+function pilotCarSnapshot(car: Car): PilotCar {
+  const { x, z } = car.pos;
+  const { x: vx, z: vz } = car.vel;
+  return { pos: { x, z }, vel: { x: vx, z: vz, length: () => Math.hypot(vx, vz) },
+    heading: car.heading, speed: car.speed, hp: car.hp, airY: car.airY, spec: { brake: car.spec.brake },
+    trafficFootprint: { halfLength: car.trafficFootprint.halfLength } };
+}
+
 const COUNTDOWN_BEAT_MS = 1000;
 const DRIFT_BANK_DELAY = 0.7;
 const DRIFT_NOTICE_SECONDS = 1.5;
@@ -107,14 +154,13 @@ const SOCHI_FAILURE_LABELS: Record<SochiDriftFailure, string> = {
 };
 const shortSeconds = (seconds: number) => seconds.toFixed(1).replace(".", ",");
 const lapSeconds = (seconds: number) => seconds.toFixed(2).replace(".", ",");
-const cargoPercent = (cargo: number) => Math.floor(Math.max(0, Math.min(100, cargo)));
 
 const MODE_NAMES: Record<ActivityMode, string> = {
   delivery: "Доставка", "drift-trial": "Drift Trial", "time-attack": "Time Attack", "radio-silence": RADIO_TITLE,
 };
 const RADIO_SIGNAL_COLOR = 0xb899ff;
 const RADIO_CACHE_COLOR = 0xffbb62;
-const SHOWROOM_SCREENS = new Set<GameScreen>(["title", "play", "career", "tracks", "neva-contract", "profile", "garage", "cars", "orders", "settings", "achievements"]);
+const SHOWROOM_SCREENS = new Set<GameScreen>(["title", "season", "season-brief", "play", "career", "tracks", "neva-contract", "profile", "garage", "cars", "orders", "settings", "achievements"]);
 
 function el(tag: string, cls: string, html = ""): HTMLElement {
   const e = document.createElement(tag);
@@ -160,12 +206,14 @@ export class Game {
   private disposed = false;
   private tickCount = 0;
 
-  private profileStore = new ProfileStore();
-  profile = this.profileStore.profile;
+  private readonly profileStore: ProfileStore;
+  readonly profile: ProfileStore["profile"];
+  private garagePending?: GarageCommand;
+  private garageWriting = false;
   private saveStatus: SaveStatus = "saved";
   audio = new AudioSystem();
   private input!: Input;
-  private worldCache = new Map<MapId, World>();
+  private worldCache = new Map<CityLayout, World>();
   private activeWorld?: World;
   get world(): World {
     if (!this.activeWorld) this.useWorld(this.profile.mapId);
@@ -177,6 +225,13 @@ export class Game {
   private radioCar: Car | null = null;
   private practiceCar: Car | null = null;
   private practiceRun: DriftPractice | null = null;
+  private schoolLesson?: TimurLessonId;
+  private schoolBack: "garage" | "season" = "garage";
+  private schoolDemo = false;
+  private schoolTicks = 0;
+  private schoolLead?: Car;
+  private schoolAutopilot?: ReturnType<typeof schoolDriver>;
+  private schoolLeadPilot?: ReturnType<typeof schoolDriver>;
   private testDrive?: { car: CarSpec; back: "title" | "garage" };
   private practiceAttempts: PracticeAttempt[] = [];
   private practiceAttemptNumber = 0;
@@ -212,7 +267,8 @@ export class Game {
   private activeEvent?: CareerEvent;
   private careerHudGoal = "";
   private careerDriftMarkings?: THREE.Group;
-  private careerDriftMarkingsMap?: MapId;
+  private careerDriftMarkingsMap?: WorldMapId;
+  private careerDriftMarkingsLine?: readonly CityPoint[];
   private careerSectorMarkings?: THREE.Mesh;
   private careerDepotMarking?: THREE.Mesh;
   private careerSectorRun: NevaRun | null = null;
@@ -227,10 +283,16 @@ export class Game {
   private sochiDrift: SochiDriftChain | null = null;
   private pendingMode: ActivityMode = "delivery";
   private get careerDriftRoute() {
-    if (this.practiceRun) return TOKYO_DRIFT;
+    if (this.practiceRun) {
+      const school = this.schoolLesson && TIMUR_LESSONS[this.schoolLesson];
+      return school ? { ...school.course, hint: school.cue } : TOKYO_DRIFT;
+    }
     return this.activeEvent?.mode === "drift-trial" ? careerDriftRoutes[this.activeEvent.map] : undefined;
   }
   private get practiceTitle(): string {
+    if (this.schoolLesson) {
+      return `${this.schoolDemo ? "Показ" : "Школа Тимура"} · ${TIMUR_LESSONS[this.schoolLesson].title}`;
+    }
     return this.testDrive ? "Пробный заезд" : PRACTICE_TITLE;
   }
   private get careerOrderRoute() {
@@ -280,6 +342,7 @@ export class Game {
   private wreckTimer = -1; // >=0 while the burning wreck is counting down to order fail
   readonly initialModels: Promise<void>;
   private worldModelsRequested = false;
+  private midriseRequested = false;
   assetsReady = false; // downloaded models swapped in
   private camPos = new THREE.Vector3(0, 5, 55);
   private camForward = new THREE.Vector3();
@@ -287,6 +350,23 @@ export class Game {
   private camLook = new THREE.Vector3();
   private readonly notices = new RaceNotices();
   private hudTimer = 0;
+  private seasonNavigation?: SeasonNavigation;
+  private portraitOrientation = window.matchMedia("(orientation: portrait)");
+  private seasonCard?: SeasonCard;
+  private seasonAid?: AttemptAssistance;
+  private seasonAidSelected = false;
+  private seasonGuide?: { destination: CityPoint; layout: CityLayout; trace: ReturnType<typeof lineAlongRoads> };
+  private seasonRun?: SeasonRun;
+  private paintSeasonHud!: ReturnType<typeof bindSeasonHud>;
+  private seasonCompetition?: CompetitionDriving;
+  private seasonPilot?: (frame: SeasonPilotFrame) => InputState;
+  private seasonDriving = new SeasonDriving();
+  private seasonRunPlan?: RunPlan;
+  private seasonGates?: GateProgress;
+  private seasonReceipt?: ConfirmedReceipt;
+  private seasonHistoryResult?: RaceResult;
+  private seasonOperation = false;
+  private seasonError = "";
   private countdownLeft = 0;
   private countdownFrameTime?: number;
   nitroFuel = 100;
@@ -321,12 +401,14 @@ export class Game {
   private hComboMultiplier!: HTMLElement;
   private hComboStatus!: HTMLElement;
   private markedDeliveryGuide?: ReturnType<typeof guideAlongMarkedRoute>;
-  private routeGuide: { world: World; x: number; z: number; aim: (point: CityPoint) => CityPoint } | null = null;
+  private routeGuide: { layout: CityLayout; x: number; z: number; aim: (point: CityPoint) => CityPoint } | null = null;
   private arrowAngle: number | null = null;
   private tutorialEl!: HTMLDialogElement;
   private saveNotice: HTMLElement;
 
-  constructor(canvas: HTMLCanvasElement, onLoadingProgress: (finished: number, total: number) => void) {
+  constructor(canvas: HTMLCanvasElement, onLoadingProgress: (finished: number, total: number) => void, profileStore: ProfileStore) {
+    this.profileStore = profileStore;
+    this.profile = profileStore.profile;
     this.canvas = canvas;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
@@ -345,17 +427,24 @@ export class Game {
     this.scene.add(this.ambientLight, this.keyLight, this.accentLight);
 
     const upgrades = this.currentUpgrades();
-    this.careerCar = new Car(tunedSpec(this.withGaragePaint(this.currentCarSpec()), upgrades));
+    this.careerCar = new Car(this.tunedOwnedSpec(this.withGaragePaint(this.currentCarSpec())));
     this.careerCar.setUpgrades(upgrades);
+    this.syncCareerBody();
     this.configureCar(this.careerCar);
     this.car = this.careerCar;
     this.scene.add(this.car.group);
     this.scene.add(this.police.group);
     this.scene.add(this.effects.group);
-    const initialScreen = this.nevaTarget === null ? "title" : "neva-contract";
-    const firstModel = initialScreen === "neva-contract" ? NEVA_CAR.glb : this.currentCarSpec().glb;
-    onLoadingProgress(0, 1);
-    this.initialModels = Promise.resolve(this.requestHero(firstModel)).then(() => onLoadingProgress(1, 1));
+    const initialScreen = PRODUCTION_SEASON ? "season" : SEASON_BUILD || this.nevaTarget === null ? "title" : "neva-contract";
+    if (PRODUCTION_SEASON) {
+      // The season opens on a DOM screen. The garage and race each load the selected
+      // model when they need it, and can render the procedural car during the fetch.
+      this.initialModels = Promise.resolve();
+    } else {
+      const firstModel = initialScreen === "neva-contract" ? NEVA_CAR.glb : this.currentCarSpec().glb;
+      onLoadingProgress(0, 1);
+      this.initialModels = Promise.resolve(this.requestHero(firstModel)).then(() => onLoadingProgress(1, 1));
+    }
     // --- UI ---
     this.overlay = document.getElementById("ui-overlay")!;
     this.screenEl = el("div", "screen-wrap");
@@ -367,11 +456,30 @@ export class Game {
     this.saveNotice.hidden = true;
     this.saveNotice.setAttribute("aria-live", "polite");
     this.overlay.appendChild(this.saveNotice);
-    window.addEventListener("storage", this.storageChanged);
+    window.addEventListener("focus", this.refreshProfile);
     document.addEventListener("visibilitychange", this.visibilityChanged);
+    if (PRODUCTION_SEASON) {
+      window.addEventListener("blur", this.pauseForBackground);
+      this.portraitOrientation.addEventListener("change", this.pauseOnRotation);
+    }
 
 
-    this.input = new Input();
+    this.input = new Input(PRODUCTION_SEASON);
+    if (PRODUCTION_SEASON) this.seasonNavigation = new SeasonNavigation(this.screenEl, profileStore, {
+      screen: () => this.screen,
+      go: screen => this.showScreen(screen),
+      brief: card => this.openSeasonBrief(card),
+      receipt: ({ result, receipt }) => {
+        this.clearSeasonAttempt();
+        this.seasonCard = undefined;
+        this.seasonHistoryResult = result;
+        this.seasonReceipt = receipt;
+        this.showScreen("result");
+      },
+      displayError: message => this.renderSeasonOperation(message),
+      storyCue: id => this.audio.storyCue(id),
+      storyAmbience: id => this.audio.startStoryAmbience(id),
+    });
     this.buildHud();
     this.input.onPause = () => this.togglePause();
     this.input.onMute = () => { if (this.tickCount > 0) this.toggleMute(); };
@@ -380,8 +488,12 @@ export class Game {
       if (this.screen === "title" && !this.screenEl.querySelector(".weekly-event-shade")) this.showScreen("play");
       else if (this.screen === "neva-contract") this.startNevaContract();
       else if (this.screen === "result") {
-        if (this.activeEvent) this.continueCareer();
-        else if (this.practiceRun) this.startPractice();
+        if (this.seasonRun || this.seasonHistoryResult) { if (this.seasonCard) void this.startSeasonAttempt(true); }
+        else if (this.activeEvent) this.continueCareer();
+        else if (this.practiceRun) {
+          if (this.schoolDemo && this.lastResult.ok) this.schoolDemo = false;
+          this.startPractice();
+        }
         else if (this.nevaRun) this.startNevaContract();
         else if (this.lastResult.mode) this.startMode(this.lastResult.mode);
         else this.gotoOrders();
@@ -389,15 +501,26 @@ export class Game {
     };
     this.audio.muted = this.profile.muted;
     this.audio.volume = this.profile.volume;
+    if (PRODUCTION_SEASON) this.applySeasonPreferences();
 
     this.showScreen(initialScreen);
-    if (!this.profileStore.readable) this.showSaveStatus("unavailable");
     if (VERIFICATION) {
       (window as unknown as { __gameProbe: () => { x: number; y: number; z: number } }).__gameProbe =
         () => ({ x: this.car.pos.x, y: this.car.pos.y, z: this.car.pos.z });
       // verification hook (not user-facing)
       (window as unknown as { __gameDebug: unknown }).__gameDebug = {
         mapId: () => this.activeWorld?.mapId ?? this.profile.mapId,
+        setSeasonPilot: (pilot: Game["seasonPilot"]) => { this.seasonPilot = pilot; },
+        railwayState: () => {
+          const railway = this.activeWorld?.railway;
+          const train = railway?.group.getObjectByName("railway-train");
+          return railway && { ...railway.status, trainX: train?.position.x, trainVisible: train?.visible };
+        },
+        seasonDrivingState: () => this.seasonRun && ({
+          phase: this.seasonRun.state.phase, heading: this.car.heading,
+          speed: Math.hypot(this.car.vel.x, this.car.vel.z),
+          x: this.car.pos.x, z: this.car.pos.z, gates: this.seasonGates?.nextGateIds ?? [],
+        }),
         roadProbe: (x: number, z: number) => ({
           onRoad: this.world.isOnRoad(x, z),
           nearestRoadDist: this.world.nearestRoadDist(x, z),
@@ -455,8 +578,8 @@ export class Game {
         cityBuildingCount: () => this.world.buildingCount(),
         finishDelivery: () => { if (this.mode === "delivery" && this.order) this.completeOrder(true, "Тестовая доставка"); },
         exitMode: () => this.showScreen("title"),
-        weekly: () => weeklyRoutes(new Date(), this.world.mapId).map((route) => route.id),
-        weeklyRoutes: () => weeklyRoutes(new Date(), this.world.mapId),
+        weekly: () => weeklyRoutes(new Date(), this.legacyWorldMapId).map((route) => route.id),
+        weeklyRoutes: () => weeklyRoutes(new Date(), this.legacyWorldMapId),
         weekKey: (date?: string) => utcWeekKey(date ? new Date(date) : new Date()),
         finishWeekly: () => { if (this.order?.weekly) this.completeOrder(true, "Тестовый финиш"); },
         weeklyProgress: () => {
@@ -464,7 +587,14 @@ export class Game {
           return { week, completed: this.profile.weeklyCompletions[week] ?? [] };
         },
         setLegacyMapsForTest: (maps: MapId[]) => { this.profile.legacyMaps = maps; this.persistProfile(); },
-        setDeliveriesForTest: (deliveries: number) => { this.profile.deliveries = deliveries; this.persistProfile(); },
+        setDeliveriesForTest: (deliveries: number) => { this.profile.deliveries = deliveries; return this.persistProfile(); },
+        completeWeeklyBoardForTest: () => {
+          const now = new Date();
+          this.profile.weeklyCompletions[utcWeekKey(now)] = weeklyRoutes(now, this.profile.mapId).map(route => route.id);
+          this.profile.weeklyEventWeek = null;
+          return this.persistProfile();
+        },
+        savedProfile: () => this.profileStore.savedProfileForTest(),
         weeklyEventSeen: (date?: string) => this.profile.weeklyEventWeek === utcWeekKey(date ? new Date(date) : new Date()),
         markWeeklyEventSeen: (date?: string) => {
           this.profile.weeklyEventWeek = utcWeekKey(date ? new Date(date) : new Date());
@@ -668,7 +798,7 @@ export class Game {
   }
 
   private showroomSpec(): CarSpec {
-    if (this.screen === "cars") return this.withGaragePaint(CARS[this.garageIndex]);
+    if (this.screen === "cars") return this.withGaragePaint(this.garageCarSpec(CAR_CATALOG[this.garageIndex].id));
     if (this.screen === "neva-contract") return NEVA_CAR;
     const car = this.withGaragePaint(this.currentCarSpec());
     if (this.screen === "garage" && this.garagePart === "blueprints" && car.glb === "ae86") {
@@ -678,20 +808,7 @@ export class Game {
   }
 
   private refreshShowroom(): void {
-    if (!SHOWROOM_SCREENS.has(this.screen)) return;
-    if (this.screen === "cars" && this.carRevealStates()[this.garageIndex] === "preview") {
-      this.showroom.clearCar();
-      this.showroomDrag = null;
-      if (this.showroomStage) {
-        this.showroomStage.dataset.car = "covered";
-        this.showroomStage.dataset.model = "covered";
-        this.showroomStage.tabIndex = -1;
-        this.showroomStage.setAttribute("aria-label", "Машина под накидкой");
-        this.showroomStage.querySelector<HTMLElement>(".showroom-message")!.hidden = true;
-        this.showroomStage.querySelector<HTMLElement>(".showroom-retry")!.hidden = true;
-      }
-      return;
-    }
+    if (!SHOWROOM_SCREENS.has(this.screen) || (PRODUCTION_SEASON && !this.showroomStage)) return;
     const car = this.showroomSpec();
     this.requestHero(car.glb);
     const hero = this.heroFor(car);
@@ -713,11 +830,12 @@ export class Game {
   }
 
   showScreen(s: GameScreen): void {
+    if (this.screen === "season-scene" && s !== "season-scene") this.audio.stopStoryAmbience();
     if (this.screen === "result" && s !== "result") {
       this.finishReplay.stop();
       this.renderer.domElement.style.opacity = "";
     }
-    if (this.screen === "playing" && s === "result") {
+    if (this.screen === "playing" && s === "result" && !this.seasonRun) {
       this.shake = 0;
       if (!this.reducedMotion.matches) {
         const world = this.world;
@@ -737,9 +855,17 @@ export class Game {
     }
     if (s === "cars" && this.screen !== "cars") {
       this.garageReturn = finishedTestDrive?.back ?? (this.screen === "garage" ? "garage" : "title");
-      this.garageIndex = CARS.indexOf(finishedTestDrive?.car ?? this.currentCarSpec());
+      const carId = finishedTestDrive?.car.id ?? this.profile.carId;
+      this.garageIndex = Math.max(0, CAR_CATALOG.findIndex(car => car.id === carId));
     }
-    if (this.screen === "playing" && s !== "playing") this.creditDrift();
+    if (this.seasonRun) {
+      if (s === "paused") pauseAttempt(this.seasonRun.state);
+      else if (s === "playing") resumeAttempt(this.seasonRun.state);
+      if (PRODUCTION_SEASON) {
+        if (s === "playing") this.audio.startMusic();
+        else this.audio.silenceDriving();
+      }
+    } else if (this.screen === "playing" && s !== "playing") this.creditDrift();
     if (!["playing", "paused", "settings", "result"].includes(s)) {
       this.activeEvent = undefined;
       this.sochiDrift = null;
@@ -756,28 +882,47 @@ export class Game {
     this.hudEl.style.display = s === "playing" ? "block" : "none";
     if (s !== "playing" && s !== "paused" && s !== "settings") this.countdownLeft = 0;
     this.updateCountdown();
+    if (PRODUCTION_SEASON && s === "playing" && document.activeElement instanceof HTMLElement) document.activeElement.blur();
     this.input.setDriving(s === "playing" && !this.tutorialEl.open && this.saveStatus !== "conflict");
     if (s === "title") this.renderTitle();
     else if (s === "career") this.renderCareer();
     else if (s === "play") this.renderPlay();
+    else if (s === "season" && !this.seasonNavigation) this.renderSeasonMenu();
+    else if (["season", "season-work", "season-club", "season-phone", "season-scene", "season-epilogue", "season-credits"].includes(s)) {
+      this.seasonNavigation?.render(s as SeasonPage);
+    }
+    else if (s === "season-brief") this.renderSeasonBrief();
+    else if (s === "season-saving") this.renderSeasonSaving();
     else if (s === "neva-contract") this.renderNevaContract();
     else if (s === "tracks") this.renderTracks();
     else if (s === "profile") this.renderProfile();
     else if (s === "garage") this.renderGarage();
+    else if (s === "season-school") this.renderSchool();
+    else if (s === "season-garage-test") this.renderGarageTest();
     else if (s === "cars") this.renderCars();
     else if (s === "orders") this.renderOrders();
-    else if (s === "paused") this.renderPaused();
-    else if (s === "result") this.renderResult();
+    else if (s === "paused") this.seasonRun ? this.renderSeasonPaused() : this.renderPaused();
+    else if (s === "result") this.seasonReceipt ? this.renderSeasonResult() : this.renderResult();
     else if (s === "settings") this.renderSettings();
     else if (s === "achievements") this.renderAchievements();
     else this.clearScreen();
     this.mountShowroomStage();
     this.refreshShowroom();
+    if (PRODUCTION_SEASON && s !== "playing" && s !== "season-scene") {
+      (this.screenEl.querySelector<HTMLButtonElement>("button.is-primary, button.btn.primary")
+        ?? this.screenEl.querySelector<HTMLButtonElement>("button"))?.focus({ preventScroll: true });
+    }
     if (finishedTestDrive) this.screenEl.querySelector<HTMLButtonElement>('[data-a="test-drive"]')?.focus({ preventScroll: true });
   }
 
-  private persistProfile(): void {
-    this.showSaveStatus(this.profileStore.save());
+  private async persistProfile(body?: BodyState): Promise<SaveStatus> {
+    const status = await this.profileStore.save(body);
+    if (!this.disposed) this.showSaveStatus(status);
+    return status;
+  }
+
+  notifyLegacyImport(): void {
+    this.toast("Твой гараж перенесён");
   }
 
   private showSaveStatus(status: SaveStatus): void {
@@ -798,7 +943,8 @@ export class Game {
     const button = this.saveNotice.querySelector("button")!;
     button.addEventListener("click", () => {
       if (conflict) window.location.reload();
-      else this.persistProfile();
+      else if (this.garagePending) void this.runGarageCommand(this.garagePending);
+      else void this.persistProfile();
     });
     if (conflict) {
       this.tutorialEl.close();
@@ -812,14 +958,24 @@ export class Game {
     }
   }
 
-  private storageChanged = (event: StorageEvent): void => {
-    if ((event.key === PROFILE_KEY || event.key === null) && this.profileStore.changedElsewhere()) {
-      this.showSaveStatus("conflict");
-    }
+  private refreshProfile = (): void => {
+    void this.profileStore.refresh().then(conflict => {
+      if (conflict && !this.disposed && !this.garageWriting) this.showSaveStatus("conflict");
+    });
   };
 
   private visibilityChanged = (): void => {
+    if (document.hidden && this.seasonNavigation) this.pauseForBackground();
     if (document.hidden && this.screen === "playing" && !this.tutorialEl.open) this.togglePause();
+  };
+
+  private pauseForBackground = (): void => {
+    if (this.screen === "season-scene") this.audio.stopStoryAmbience();
+    if (this.screen === "playing" && this.seasonRun) this.showScreen("paused");
+  };
+
+  private pauseOnRotation = (event: MediaQueryListEvent): void => {
+    if (event.matches) this.pauseForBackground();
   };
 
   private renderTitle(): void {
@@ -830,7 +986,7 @@ export class Game {
     const completed = p.weeklyCompletions[week] ?? [];
     const routes = weeklyRoutes(now, p.mapId);
     const featuredWeekly = routes.find((route) => !completed.includes(route.id));
-    const showWeeklyEvent = !!featuredWeekly && p.weeklyEventWeek !== week;
+    const showWeeklyEvent = !SEASON_BUILD && !!featuredWeekly && p.weeklyEventWeek !== week;
     const dismissWeeklyEvent = () => {
       p.weeklyEventWeek = week;
       this.persistProfile();
@@ -886,6 +1042,10 @@ export class Game {
   }
 
   private renderPlay(): void {
+    if (SEASON_BUILD) {
+      this.showScreen("season");
+      return;
+    }
     const upcoming = nextEvent(this.profile.career);
     const activities = [
       { action: "neva", title: NEVA_CONTRACT.title, detail: "Петербург · два поворота с премией за занос", art: "spb" },
@@ -911,6 +1071,331 @@ export class Game {
           </button>`).join("")}</div>
       </div></section>`;
     this.bindScreen({ career: () => this.openCareer(), back: () => this.showScreen("title"), neva: () => this.showScreen("neva-contract"), "drift-practice": () => this.startPractice() });
+  }
+
+  private renderSeasonMenu(): void {
+    renderSeasonMenu(this.screenEl);
+    this.bindScreen({
+      "season-card": () => this.openSeasonBrief(INTEGRATION_DELIVERY),
+      "season-k03": () => { const card = getArchiveCard("K03", "practice"); if (card) this.openSeasonBrief(card); },
+      "season-k05": () => { const card = getArchiveCard("K05", "practice"); if (card) this.openSeasonBrief(card); },
+      "season-history": () => { void this.openSeasonHistory(); },
+      garage: () => this.showScreen("garage"),
+      back: () => this.showScreen("title"),
+    });
+  }
+
+  private async openSeasonHistory(): Promise<void> {
+    if (this.seasonOperation) return;
+    this.seasonOperation = true;
+    this.renderSeasonOperation("Читаем сохранённый результат…");
+    this.seasonError = "";
+    try {
+      const latest = await this.profileStore.repository.latestResult();
+      if (this.disposed || this.screen !== "season") return;
+      if (!latest) {
+        this.seasonError = "Сохранённых результатов пока нет.";
+        return;
+      }
+      this.seasonHistoryResult = latest.result;
+      this.seasonReceipt = latest.receipt;
+      this.seasonCard = latest.result.missionId === INTEGRATION_DELIVERY.mission.missionId ? INTEGRATION_DELIVERY : undefined;
+      this.showScreen("result");
+    } catch (error) {
+      console.error("Could not read the last season result", error);
+      this.seasonError = "Не удалось открыть сохранённый результат.";
+    } finally {
+      this.seasonOperation = false;
+      if (!this.disposed) this.renderSeasonOperation(this.seasonError);
+    }
+  }
+
+  private openSeasonBrief(card: SeasonCard): void {
+    if (this.seasonNavigation && this.seasonRun?.state.phase === "result") this.clearSeasonAttempt();
+    this.seasonCard = card;
+    this.seasonError = "";
+    this.seasonAid = undefined;
+    this.seasonAidSelected = false;
+    this.showScreen("season-brief");
+    if (this.seasonNavigation) void this.profileStore.repository.availableAssistance(card.mission, card.launch).then(aid => {
+      if (this.disposed || this.seasonCard !== card || this.screen !== "season-brief" || this.seasonOperation) return;
+      this.seasonAid = aid === "calmer-pace" && !card.route.competition?.calmerPace ? undefined : aid;
+      showBriefAssistance(this.screenEl, this.seasonAid, this.seasonAidSelected);
+    }).catch(error => console.error("Could not read mission assistance", error));
+  }
+
+  private renderSeasonBrief(): void {
+    const card = this.seasonCard;
+    if (!card) return this.showScreen("season");
+    const nav = this.seasonNavigation;
+    renderSeasonBrief(this.screenEl, card, this.seasonOperation, this.seasonError, nav && {
+      car: this.currentCarSpec().name,
+      carId: this.profile.carId,
+      garage: this.profileStore.snapshot.career.completedMissionIds.includes("K01"),
+      reply: card.mission.missionId === "T03" ? resolveStartSheet(this.profileStore.snapshot) : undefined,
+      assistance: this.seasonAid, aidSelected: this.seasonAidSelected,
+    });
+    const checkbox = this.screenEl.querySelector<HTMLInputElement>("[name=season-assistance]");
+    if (checkbox) checkbox.onchange = () => { this.seasonAidSelected = checkbox.checked; };
+    this.bindScreen({
+      "season-start": () => {
+        if (nav && window.matchMedia("(orientation: portrait)").matches) {
+          this.renderSeasonOperation("Поверни устройство горизонтально, чтобы начать заезд.");
+          return;
+        }
+        void this.startSeasonAttempt();
+      },
+      "season-garage": () => nav?.openOffice("garage"),
+      back: () => this.showScreen(nav?.backFromBrief ?? "season"),
+    });
+  }
+
+  private renderSeasonOperation(message: string): void {
+    showSeasonOperation(this.screenEl, this.seasonOperation, message);
+  }
+
+  private renderSeasonPaused(): void {
+    const nav = this.seasonNavigation;
+    renderSeasonPaused(this.screenEl, this.seasonOperation, this.seasonError, !!nav);
+    this.bindScreen({
+      resume: () => this.togglePause(), retry: () => {
+        if (PRODUCTION_SEASON && window.matchMedia("(orientation: portrait)").matches) {
+          this.renderSeasonOperation("Поверни устройство горизонтально, чтобы повторить заезд.");
+          return;
+        }
+        void this.startSeasonAttempt(true);
+      },
+      "season-settings": () => { this.settingsFrom = "paused"; nav?.openOffice("settings"); },
+      quit: () => { void this.leaveSeasonAttempt(); },
+    });
+  }
+
+  private renderSeasonSaving(): void {
+    renderSeasonSaving(this.screenEl, this.seasonOperation, this.seasonError);
+    this.bindScreen({ "season-save": () => { void this.saveSeasonResult(); } });
+  }
+
+  private renderSeasonResult(): void {
+    const result = this.seasonRun?.result ?? this.seasonHistoryResult;
+    const receipt = this.seasonReceipt;
+    if (!result || !receipt) return;
+    const nav = this.seasonNavigation;
+    const history = !!this.seasonHistoryResult;
+    const success = result.status === "completed" || result.status === "won";
+    const story = this.seasonCard?.launch === "story";
+    const repeatable = !!this.seasonCard && !(success && this.seasonCard.offerId);
+    renderSeasonResult(this.screenEl, result, receipt, this.profile.money, repeatable, this.seasonOperation, this.seasonError, nav && {
+      next: !history && success && story,
+      fromPhone: history && nav.backFromResult === "season-phone",
+      canSeeBoards: !history, school: !history && !success,
+    });
+    this.bindScreen({
+      "season-repeat": () => {
+        if (nav && window.matchMedia("(orientation: portrait)").matches) {
+          this.renderSeasonOperation("Поверни устройство горизонтально, чтобы повторить заезд.");
+          return;
+        }
+        void this.startSeasonAttempt(true);
+      },
+      "season-next": () => nav?.continueAfterResult(result.missionId),
+      "season-school": () => {
+        this.clearSeasonAttempt();
+        this.openSchool("season", practiceForSeasonResult(result.family, result.reason, result.metrics));
+      },
+      "season-work": () => { this.clearSeasonAttempt(); nav?.go("season-work"); },
+      "season-club": () => { this.clearSeasonAttempt(); nav?.go("season-club"); },
+      "season-phone": () => { this.clearSeasonAttempt(); nav?.selectPhone("receipts"); },
+      quit: () => { this.clearSeasonAttempt(); this.showScreen(nav?.backFromResult ?? "season"); },
+    });
+  }
+
+  private clearSeasonAttempt(): void {
+    if (this.activeWorld) this.world.hideDestination();
+    this.seasonRun = undefined;
+    this.seasonCompetition?.rival.group.removeFromParent();
+    this.seasonCompetition?.rival.dispose();
+    this.seasonCompetition = undefined;
+    if (this.activeTraffic) this.activeTraffic.group.visible = true;
+    this.seasonDriving = new SeasonDriving();
+    this.seasonRunPlan = undefined;
+    this.seasonGuide = undefined;
+    this.seasonReceipt = undefined;
+    this.seasonHistoryResult = undefined;
+    this.seasonGates = undefined;
+    this.seasonError = "";
+    delete this.hudEl.dataset.season;
+  }
+
+  private async startSeasonAttempt(retry = false): Promise<void> {
+    const openCard = this.seasonCard;
+    const repository = this.profileStore.repository;
+    if (!openCard || this.seasonOperation || this.seasonRun?.state.phase === "settling") return;
+    const previousResult = this.seasonRun?.result ?? this.seasonHistoryResult;
+    const completed = previousResult?.status === "completed" || previousResult?.status === "won";
+    if (retry && completed && openCard.offerId) return;
+    const archive = retry && completed && openCard.launch === "story"
+      ? getArchiveCard(openCard.mission.missionId, "archive") : undefined;
+    const card = archive ?? openCard;
+    const assistance = retry ? previousResult?.assistance : this.seasonAidSelected ? this.seasonAid : undefined;
+    if (!repository) {
+      this.renderSeasonOperation("Хранилище недоступно. Перезагрузи игру для повтора.");
+      return;
+    }
+    const old = this.seasonRun;
+    this.seasonOperation = true;
+    this.renderSeasonOperation("Готовим заезд…");
+    try {
+      if (await this.profileStore.flush() !== "saved") {
+        this.seasonError = "Сначала сохрани настройки и гараж.";
+        return;
+      }
+      if (this.disposed) return;
+      const plan = retry && this.seasonRunPlan && !archive ? this.seasonRunPlan : compileRunPlan(card, {
+        carId: this.profile.carId, tune: {
+          ...this.currentUpgrades(),
+          mounts: this.profileStore.snapshot.garage.ownedById[this.currentCarSpec().glb]?.tuning.mounts ?? 0,
+        },
+      }, assistance);
+      const started = await reserveSeasonAttempt(repository, plan, old);
+      if (this.disposed) return;
+      if (started.kind !== "started") {
+        this.seasonError = started.kind === "notOwned" ? "Этой машины нет в гараже."
+          : started.kind === "activeAttempt" ? "Другой заезд ещё открыт. Вернись к нему и заверши или отмени его."
+          : started.kind === "locked" ? "Этот заезд сейчас закрыт. Проверь карту сезона и приглашения."
+            : "Заезд не начат. Попробуй ещё раз.";
+        return;
+      }
+      old?.abandon();
+      this.profileStore.acceptSnapshot(started.snapshot);
+      this.clearSeasonAttempt();
+      const reservedPlan = started.plan;
+      this.seasonRun = new SeasonRun(started.attemptId, reservedPlan, { carId: reservedPlan.vehicle.carId, maxHp: 100, ...started.body });
+      this.seasonRunPlan = reservedPlan;
+      this.seasonCard = card;
+      this.attachSeasonWorld(card, started.body);
+      if (reservedPlan.assistance !== plan.assistance) this.toast("Сохранена настройка помощи из предыдущего старта");
+    } catch (error) {
+      console.error("Could not begin the season attempt", error);
+      this.seasonError = "Не удалось начать заезд. Попробуй ещё раз.";
+    } finally {
+      this.seasonOperation = false;
+      if (!this.disposed) this.renderSeasonOperation(this.seasonError);
+    }
+  }
+
+  private async leaveSeasonAttempt(): Promise<void> {
+    const run = this.seasonRun;
+    const repository = this.profileStore.repository;
+    if (!run || !repository || this.seasonOperation || run.state.phase === "settling") return;
+    this.seasonOperation = true;
+    this.renderSeasonOperation("Отменяем заезд…");
+    try {
+      const abandoned = await abandonSeasonAttempt(repository, run);
+      if (this.disposed) return;
+      if (!abandoned) {
+        this.seasonError = "Заезд пока не отменён. Попробуй ещё раз.";
+        return;
+      }
+      this.clearSeasonAttempt();
+      this.showScreen("season");
+    } catch (error) {
+      console.error("Could not abandon the season attempt", error);
+      this.seasonError = "Заезд пока не отменён. Попробуй ещё раз.";
+    } finally {
+      this.seasonOperation = false;
+      if (!this.disposed) this.renderSeasonOperation(this.seasonError);
+    }
+  }
+
+  private attachSeasonWorld(card: SeasonCard, body: BodyState): void {
+    const { route } = card;
+    this.car = this.careerCar;
+    this.scene.add(this.car.group);
+    const plan = this.seasonRun!.state.plan;
+    const spec = this.withGaragePaint(this.garageCarSpec(plan.vehicle.carId));
+    const { engine = 0, tires = 0, turbo = 0, suspension = 0, mounts = 0 } = plan.vehicle.tune;
+    const upgrades = { engine, tires, turbo, suspension };
+    this.careerCar.setSpec(tunedSpec(spec, upgrades, mounts), this.heroFor(spec) ?? null);
+    this.careerCar.setUpgrades(upgrades);
+    this.careerCar.restoreBody(body);
+    this.requestHero(spec.glb);
+    this.useWorld(route.mapId, publishedCity(route.mapId)?.layout);
+    this.applyCityLight(route.mapId, plan.timeOfDay);
+    this.car.resetPose(route.spawn.x, route.spawn.z, route.spawn.heading);
+    this.car.cargo = 100;
+    this.traffic.resetForPlayer(this.car.pos, plan.trafficSeed ?? route.trafficSeed);
+    if (route.competition) {
+      const rival = new Car(route.competition.rivalSpec);
+      const rivalModel = this.heroFor(route.competition.rivalSpec);
+      if (rivalModel) rival.setHeroModel(rivalModel);
+      this.seasonCompetition = new CompetitionDriving(route.competition, this.car, rival, plan.rivalPace);
+      this.seasonCompetition.rival.group.name = "season-rival";
+      this.seasonCompetition.rival.onSmoke = (x, z, strong) => this.effects.spawnSmoke(x, z, strong);
+      this.scene.add(this.seasonCompetition.rival.group);
+      this.traffic.group.visible = false;
+    }
+    this.seasonGates = route.gates && route.firstGates ? new GateProgress(route.gates, route.firstGates) : undefined;
+    for (const [index, light] of this.world.lights.entries()) {
+      light.timer = 2 + index * 0.5;
+      light.phaseId = 0;
+    }
+    this.world.crossing?.reset();
+    this.world.update(0);
+    this.redFinedX.clear();
+    this.greenCooldown.clear();
+    this.order = null;
+    this.orderFines = 0;
+    this.elapsed = 0;
+    this.nitroFuel = 100;
+    this.shake = 0;
+    this.wasInPuddle = false;
+    this.police.stop();
+    this.roadside.group.removeFromParent();
+    this.routeGuide = null;
+    this.markedDeliveryGuide = undefined;
+    this.arrowAngle = null;
+    this.notices.reset();
+    this.updateToast();
+    this.mode = card.mission.family === "delivery" ? "delivery" : "time-attack";
+    Object.assign(this.hudEl.dataset, { mode: this.mode, season: "true", practice: "false",
+      sochiDrift: "false", depot: "false", cleanSector: "false" });
+    this.countdownLeft = 1000 * this.seasonRun!.countdownTicks / TICKS_PER_SECOND;
+    this.updateSeasonDestination();
+    this.audio.ensure();
+    this.audio.startMusic();
+    this.showScreen("playing");
+    this.updateHud();
+  }
+
+  private async saveSeasonResult(): Promise<void> {
+    const run = this.seasonRun;
+    const repository = this.profileStore.repository;
+    if (!run || !repository || this.seasonOperation || run.state.phase !== "settling") return;
+    this.seasonOperation = true;
+    this.seasonError = "";
+    this.showScreen("season-saving");
+    try {
+      const saved = await commitSeasonAttempt(repository, run);
+      if (this.disposed) return;
+      if (!saved) {
+        this.seasonError = "Не удалось сохранить результат. Повтори сохранение.";
+        return;
+      }
+      this.seasonReceipt = saved.receipt;
+      this.profileStore.acceptSnapshot(saved.snapshot);
+      if (run.result?.status === "completed" || run.result?.status === "won") this.audio.success();
+      else this.audio.fail();
+      this.showScreen("result");
+    } catch (error) {
+      console.error("Could not save the season attempt", error);
+      this.seasonError = "Не удалось сохранить результат. Повтори сохранение.";
+    } finally {
+      this.seasonOperation = false;
+      if (!this.disposed) {
+        if (this.screen === "season-saving") this.renderSeasonSaving();
+        else this.renderSeasonOperation(this.seasonError);
+      }
+    }
   }
 
   private renderNevaContract(): void {
@@ -1129,20 +1614,9 @@ export class Game {
     this.bindScreen({ back: () => this.showScreen("play"), prev: () => move(-1), next: () => move(1) });
   }
 
-  private carRevealStates() {
-    return classifyReveals(CARS, car => this.profile.ownedCars.includes(car.id) || canUnlockCar(car, this.profile));
-  }
-
   private renderCars(): void {
-    const states = this.carRevealStates();
-    const roster = CARS.map((car, index) => {
-      if (states[index] === "hidden") {
-        return `<span class="garage-tab garage-tab-obscured" role="img" aria-label="Закрытая машина">${PROGRESSION_LOCK}</span>`;
-      }
-      if (states[index] === "preview") {
-        return `<button type="button" class="garage-tab garage-tab-covered" data-a="inspect-next-car" aria-pressed="false">
-          ${PROGRESSION_LOCK}<span>Под накидкой</span></button>`;
-      }
+    const roster = CAR_CATALOG.map(({ id }) => {
+      const car = this.garageCarSpec(id);
       return `<button type="button" class="garage-tab" data-a="inspect:${car.id}" aria-pressed="false" style="--car-paint:#${car.color.toString(16).padStart(6, "0")}">
         <img src="${new URL(`../assets/ui/roster/${car.id}.webp`, import.meta.url).href}" alt="">
         <span class="garage-tab-name">${car.name.split(" «")[0]}</span></button>`;
@@ -1157,7 +1631,6 @@ export class Game {
         </header>
         <div class="garage-display">
           <div class="showroom-stage garage-stage" data-showroom-stage tabindex="0" role="region" aria-label="Осмотр машины">
-            <img class="garage-cover-art" src="${coveredCarPreview}" alt="" draggable="false">
             ${this.showroomStatus()}
           </div>
           <article class="garage-detail" aria-labelledby="garage-car-name"></article>
@@ -1168,11 +1641,9 @@ export class Game {
           <button type="button" class="garage-arrow" data-a="car-next" aria-label="Следующая машина">›</button>
         </nav>
       </section>`;
-    const actions = Object.fromEntries(CARS.flatMap((car, index) =>
-      states[index] === "open" ? [[`inspect:${car.id}`, () => this.inspectCar(index)]] : []));
+    const actions = Object.fromEntries(CAR_CATALOG.map(({ id }, index) => [`inspect:${id}`, () => this.inspectCar(index)]));
     this.bindScreen({
       ...actions,
-      "inspect-next-car": () => this.inspectCar(states.indexOf("preview")),
       "car-prev": () => this.moveCarInspection(-1),
       "car-next": () => this.moveCarInspection(1),
       back: () => this.showScreen(this.garageReturn),
@@ -1181,14 +1652,11 @@ export class Game {
   }
 
   private moveCarInspection(direction: -1 | 1): void {
-    const available = this.carRevealStates().flatMap((state, index) => state === "hidden" ? [] : [index]);
-    const current = available.indexOf(this.garageIndex);
-    this.inspectCar(available[(current + available.length + direction) % available.length]);
+    this.inspectCar((this.garageIndex + CAR_CATALOG.length + direction) % CAR_CATALOG.length);
   }
 
   private inspectCar(index: number): void {
-    const state = this.carRevealStates()[index];
-    if (!state || state === "hidden" || this.garageIndex === index) return;
+    if (!CAR_CATALOG[index] || this.garageIndex === index) return;
     this.garageIndex = index;
     this.renderCarDetails();
     this.refreshShowroom();
@@ -1202,30 +1670,75 @@ export class Game {
     }
   }
 
+  private garageTest?: { first: CarSpec; second: CarSpec; labels: readonly [string, string]; back: "garage" | "cars"; garageBack: "garage" | "title"; trial: GarageTrial };
+
+  private openGarageTest(first: CarSpec, second: CarSpec, labels: readonly [string, string], back: "garage" | "cars"): void {
+    this.garageTest = { first, second, labels, back, garageBack: this.garageReturn, trial: "slalom" };
+    this.showScreen("season-garage-test");
+  }
+
+  private renderGarageTest(): void {
+    const test = this.garageTest;
+    if (!test) return;
+    const def = GARAGE_TRIALS[test.trial];
+    const results = [runGarageTrial(test.first, test.trial), runGarageTrial(test.second, test.trial)];
+    const number = (value: number) => value.toLocaleString("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
+    this.screenEl.style.display = "flex";
+    this.screenEl.innerHTML = `<section class="shift-panel garage-test" aria-labelledby="garage-test-heading">
+      <h2 id="garage-test-heading">Сравнение на полигоне</h2>
+      <div class="shift-actions">${Object.entries(GARAGE_TRIALS).map(([id, trial]) =>
+        `<button type="button" class="btn${id === test.trial ? " primary" : ""}" data-a="garage-trial:${id}"
+          aria-pressed="${id === test.trial}">${trial.title}</button>`).join("")}</div>
+      <p class="shift-copy">${def.cue}</p>
+      <table class="garage-test-table">
+        <thead><tr><th scope="col">Измерение</th>${test.labels.map(label => `<th scope="col">${label}</th>`).join("")}</tr></thead>
+        <tbody>
+          <tr><th scope="row">${def.metric}</th>${results.map(result => `<td>${number(result.value)} ${def.unit}</td>`).join("")}</tr>
+          <tr><th scope="row">${def.secondary}</th>${results.map(result => `<td>${number(result.secondary)} ${def.secondaryUnit}</td>`).join("")}</tr>
+        </tbody>
+      </table>
+      <button type="button" class="btn" data-a="garage-test-back">Назад</button>
+    </section>`;
+    this.bindScreen({
+      ...Object.fromEntries((Object.keys(GARAGE_TRIALS) as GarageTrial[]).map(id => [`garage-trial:${id}`, () => {
+        test.trial = id;
+        this.renderGarageTest();
+        this.screenEl.querySelector<HTMLButtonElement>(`[data-a="garage-trial:${id}"]`)?.focus();
+      }])),
+      "garage-test-back": () => {
+        const picked = this.garageIndex;
+        this.garageTest = undefined;
+        this.showScreen(test.back);
+        if (test.back === "cars") {
+          this.garageReturn = test.garageBack;
+          this.inspectCar(picked);
+        }
+      },
+    });
+  }
+
   private renderCarDetails(): void {
     const p = this.profile;
-    const car = CARS[this.garageIndex];
+    const car = this.garageCarSpec(CAR_CATALOG[this.garageIndex].id);
     const detail = this.screenEl.querySelector<HTMLElement>(".garage-detail")!;
-    detail.dataset.covered = String(this.carRevealStates()[this.garageIndex] === "preview");
-    if (detail.dataset.covered === "true") {
-      const prerequisite = CARS.find(({ id }) => id === car.unlockOwnedCar);
-      const achievement = ACHIEVEMENTS.find(({ id }) => id === car.unlockAchievement);
-      detail.innerHTML = `<div class="garage-locked-brief">
-        <span class="garage-status">${PROGRESSION_LOCK} Следующая машина</span>
-        <h3 id="garage-car-name">Под накидкой</h3>
-        <p>${prerequisite ? `Открывается после покупки ${prerequisite.name}` : `Доставки · ${p.deliveries} из ${car.unlockDeliveries ?? 0}`}</p>
-        ${achievement ? `<p>Или достижение «${achievement.name}»</p>` : ""}</div>`;
-      this.markInspectedCar("inspect-next-car");
-      return;
-    }
-    const tuned = tunedSpec(car, p.upgrades[car.id] ?? STOCK_UPGRADES);
+    const quote = quotePurchase(this.profileStore.snapshot, car.id);
+    const tuned = this.tunedOwnedSpec(car);
     const owned = p.ownedCars.includes(car.id);
     const current = p.carId === car.id;
-    const shortfall = car.price - p.money;
+    const price = quote.priceRub.toLocaleString("ru-RU");
     const action = current ? '<button class="btn" disabled>Выбрана</button>'
       : owned ? `<button class="btn primary" data-a="select:${car.id}">Выбрать</button>`
-      : `<button class="btn ${shortfall <= 0 ? "primary" : ""}" data-a="buy:${car.id}" ${shortfall > 0 ? "disabled" : ""}>Купить · ₽${formatCompactNumber(car.price)}</button>`;
-    const note = !owned && shortfall > 0 ? `Не хватает ₽${formatCompactNumber(shortfall)}` : "";
+      : `<button class="btn primary" data-a="buy:${car.id}" ${quote.reason ? "disabled" : ""}>Купить · ${price} ₽</button>`;
+    const predecessor = quote.requiredCarId && this.garageCarSpec(quote.requiredCarId);
+    const notes = PRODUCTION_SEASON ? [
+      predecessor ? `Предыдущая машина · ${predecessor.name}${quote.ownsPredecessor ? " (твоя)" : ""}` : "Стартовая машина",
+      `Цена ${price} ₽ · Доступно ${quote.balanceRub.toLocaleString("ru-RU")} ₽`,
+      !owned && (quote.missingRub > 0 ? `Не хватает ${quote.missingRub.toLocaleString("ru-RU")} ₽`
+        : `Остаток после покупки ${(quote.balanceRub - quote.priceRub).toLocaleString("ru-RU")} ₽`),
+    ] : owned ? [] : [
+      predecessor && `Предыдущая машина · ${predecessor.name}${quote.ownsPredecessor ? " (твоя)" : ""}`,
+      quote.missingRub > 0 && `Не хватает ${quote.missingRub.toLocaleString("ru-RU")} ₽`,
+    ];
     const credits: Record<string, [string, string]> = {
       [NEVA_CAR.id]: ["https://sketchfab.com/3d-models/lada-2107-low-poly-5959908e4e304234b22f3436291cb588", "Кузов · Name’s_Been_Classified · CC BY 4.0"],
       "350z": ["https://github.com/liteobsidian/delivery-drift-86/blob/main/docs/vehicle-assets.md#openx-assets", "Модель · Blue3D и OpenX Assets"],
@@ -1235,25 +1748,33 @@ export class Game {
     };
     const credit = credits[car.id];
     const drivetrain = car.drivetrain === "RWD" ? "Задний привод" : car.drivetrain === "AWD" ? "Полный привод" : "";
-    const status = owned ? `В гараже · ₽${formatCompactNumber(car.price)}` : "Доступна";
+    const status = owned ? "В гараже" : quote.reason ? "Покупка закрыта" : "Доступна";
     detail.innerHTML = `
-      <div class="garage-inspection"><div class="garage-ingress"><span class="car-counter">${String(this.garageIndex + 1).padStart(2, "0")} / ${String(CARS.length).padStart(2, "0")}</span><p class="garage-status">${drivetrain ? `${status} · ${drivetrain}` : status}</p></div>
+      <div class="garage-inspection"><div class="garage-ingress"><span class="car-counter">${String(this.garageIndex + 1).padStart(2, "0")} / ${String(CAR_CATALOG.length).padStart(2, "0")}</span><p class="garage-status">${drivetrain ? `${status} · ${drivetrain}` : status}</p></div>
       <h3 id="garage-car-name">${car.name}</h3>
+      ${PRODUCTION_SEASON ? `<p class="garage-role">${GARAGE_ROLES[car.glb]}</p>` : ""}
       <dl class="garage-specs">
         <div class="garage-speed"><dt>Скорость</dt><dd>${speedKmh(tuned.topSpeed)} <small>км/ч</small></dd></div>
         <div class="garage-accel"><dt>0–100</dt><dd>${timeTo100(tuned).toFixed(1).replace(".", ",")} <small>с</small></dd></div>
         <div class="garage-grip"><dt>Сцепление</dt><dd>${tuned.grip.toFixed(1).replace(".", ",")}</dd></div>
       </dl>
-      ${note ? `<p class="garage-unlock">${note}</p>` : ""}
+      ${notes.filter(Boolean).map(note => `<p class="garage-unlock">${note}</p>`).join("")}
       ${credit ? `<a class="garage-credit" href="${credit[0]}" target="_blank" rel="noopener">${credit[1]}</a>` : ""}</div>
       <div class="garage-purchase" ${owned ? "" : 'data-test-drive="true"'}>${action}
         ${owned ? "" : '<button type="button" class="btn test-drive" data-a="test-drive">Пробный заезд</button>'}
+        ${PRODUCTION_SEASON ? '<button type="button" class="btn test-drive garage-compare" data-a="garage-compare">Сравнить на полигоне</button>' : ""}
       </div>`;
-    this.bindScreen({ "test-drive": () => this.startTestDrive(car) }, detail);
+    this.bindScreen({
+      "test-drive": () => this.startTestDrive(car),
+      "garage-compare": () => {
+        const baseline = this.tunedOwnedSpec(this.currentCarSpec());
+        this.openGarageTest(baseline, tuned, [`Текущая · ${baseline.name}`, `Кандидат · ${car.name}`], "cars");
+      },
+    }, detail);
     this.markInspectedCar(`inspect:${car.id}`);
   }
 
-  private garagePart: keyof UpgradeLevels | "body" | "appearance" | "blueprints" = "engine";
+  private garagePart: UpgradeGroup | "body" | "appearance" | "blueprints" = "engine";
   private inspectedBlueprint?: Ae86PartId;
   private stylePicker?: { field: keyof VehicleLook; start: number };
   private blueprintVideoProvider?: BlueprintVideoProvider;
@@ -1267,7 +1788,8 @@ export class Game {
     if ((!customizable && this.garagePart === "appearance") || (model !== "ae86" && this.garagePart === "blueprints")) {
       this.garagePart = "body";
     }
-    const parts = [...UPGRADE_DEFS, { key: "body" as const, name: "Кузов" },
+    const parts = [...UPGRADE_DEFS.flatMap(part => part.key === "turbo" ? [] : [{ ...part, key: part.key as UpgradeGroup }]),
+      { key: "mounts" as const, name: "Крепления" }, { key: "body" as const, name: "Кузов" },
       ...(customizable ? [{ key: "appearance" as const, name: "Стиль" }] : []),
       ...(model === "ae86" ? [{ key: "blueprints" as const, name: "Детали" }] : [])];
     this.screenEl.style.display = "grid";
@@ -1278,14 +1800,16 @@ export class Game {
           <button data-a="back" aria-label="Назад в меню">‹</button>
           <strong>ГАРАЖ</strong><span>₽ ${formatCompactNumber(this.profile.money)}</span>
         </header>
-        <div class="pit-car"><h2>${this.currentCarSpec().name}</h2><button data-a="cars">Сменить машину ›</button></div>
+        <div class="pit-car"><h2>${this.currentCarSpec().name}</h2><button data-a="cars">Сменить машину ›</button>
+          ${PRODUCTION_SEASON ? '<button type="button" data-a="school">Школа Тимура</button>' : ""}</div>
         <article class="pit-detail" aria-live="polite"></article>
         <nav class="pit-rack" data-style="${customizable}" aria-label="Оборудование машины">${parts.map(part => `
           <button data-a="part:${part.key}" data-part="${part.key}"><i></i><span>${part.name}</span></button>`).join("")}</nav>
       </section>`;
     this.bindScreen({
-      back: () => this.showScreen("title"),
+      back: () => this.showScreen(this.seasonNavigation?.backFromOffice ?? "title"),
       cars: () => this.showScreen("cars"),
+      school: () => this.openSchool("garage"),
       ...Object.fromEntries(parts.map(part => [`part:${part.key}`, () => {
         this.garagePart = part.key;
         this.renderGaragePart();
@@ -1311,38 +1835,54 @@ export class Game {
       this.renderGarageBlueprints();
       return;
     }
-    const def = UPGRADE_DEFS.find(item => item.key === key);
-    const upgrade = this.currentUpgrades();
-    const car = this.currentCarSpec();
-    const current = tunedSpec(car, upgrade);
     const body = key === "body";
-    const level = body ? 0 : upgrade[key];
-    const complete = body ? this.car.hp >= 100 : level >= UPGRADE_MAX;
-    const next = tunedSpec(car, body ? upgrade : { ...upgrade, [key]: Math.min(level + 1, UPGRADE_MAX) });
+    const snapshot = this.profileStore.snapshot;
+    const car = this.currentCarSpec();
+    const garageCar = catalogCar(car.id)!;
+    const owned = snapshot.garage.ownedById[garageCar.id]!;
+    const quote = body ? quoteRepair(snapshot, car.id, "full") : quoteUpgrade(snapshot, car.id, key);
+    const level = body ? 0 : owned.tuning[key];
+    const complete = quote.reason === "bodyIntact" || quote.reason === "maxLevel";
+    const up = this.currentUpgrades();
+    const current = this.tunedOwnedSpec(car);
+    const next = tunedSpec(car, key === "mounts" || body ? up : { ...up, [key]: Math.min(level + 1, UPGRADE_MAX) },
+      owned.tuning.mounts + (key === "mounts" && !complete ? 1 : 0));
     const values = {
       engine: [speedKmh(current.topSpeed), speedKmh(next.topSpeed), "км/ч", "Макс. скорость"],
       tires: [current.grip.toFixed(1), next.grip.toFixed(1), "", "Сцепление"],
       suspension: [Math.round(current.cargoProtect * 100), Math.round(next.cargoProtect * 100), "%", "Защита груза"],
-      turbo: [timeTo100(current).toFixed(1).replace(".", ","), timeTo100(next).toFixed(1).replace(".", ","), "с", "0–100 км/ч"],
-      body: [Math.round(this.car.hp), 100, "%", "Состояние кузова"],
+      mounts: [Math.round(current.cargoProtect * 100), Math.round(next.cargoProtect * 100), "%", "Защита груза"],
+      body: [Math.round(owned.body.hp), 100, "%", "Состояние кузова"],
     };
+    const partRole = {
+      engine: "Быстрее разгон на прямой.",
+      tires: "Больше бокового сцепления на входе и на выходе из дуги.",
+      suspension: "Стабильнее кузов на неровностях и меньше ударов по грузу.",
+      mounts: "Крепления защищают груз и немного замедляют разгон.",
+      body: "Исправный кузов сохраняет ровный ход после контакта.",
+    }[key];
     const [from, to, unit, metric] = values[key];
-    const cost = body ? this.repairCost : UPGRADE_COST[level];
-    const missing = complete ? 0 : Math.max(0, cost - this.profile.money);
     const detail = this.screenEl.querySelector<HTMLElement>(".pit-detail")!;
     detail.dataset.part = key;
     const progress = this.profile.rewardPuzzle;
+    const canPrepare = body && !quoteRepair(snapshot, car.id, "minimum").reason;
     detail.innerHTML = `
       <div class="pit-readout"><small>${body ? "ОБСЛУЖИВАНИЕ" : `ТЮНИНГ / УРОВЕНЬ ${level} ИЗ ${UPGRADE_MAX}`}</small>
-      <h3>${def?.name ?? "Кузов"}</h3>
-      <div class="pit-level" aria-hidden="true" style="--completed:${body ? Math.max(0, Math.min(100, this.car.hp)) : 100 * level / UPGRADE_MAX}%"></div>
+      <h3>${body ? "Кузов" : key === "mounts" ? "Крепления" : UPGRADE_DEFS.find(def => def.key === key)?.name}</h3>
+      <div class="pit-level" aria-hidden="true" style="--completed:${body ? owned.body.hp : 100 * level / UPGRADE_MAX}%"></div>
       <div class="pit-stat"><span>${metric}</span><b>${from}${complete ? "" : ` <em>→ ${to}</em>`} ${unit}</b></div>
-      ${missing ? `<span class="pit-missing">Не хватает ₽ ${formatCompactNumber(missing)}</span>` : ""}</div>
-      <button class="pit-install" data-a="${body ? "repair" : `up:${key}`}" ${complete || missing ? "disabled" : ""}>
-        ${complete ? (body ? "Кузов исправен" : "Макс. уровень") : `${body ? "Ремонт" : "Установить"} <b>₽ ${formatCompactNumber(cost)}</b>`}</button>
+      ${PRODUCTION_SEASON ? `<p class="pit-part-role">${partRole}</p>` : ""}
+      ${quote.missingRub ? `<span class="pit-missing">Не хватает ${quote.missingRub.toLocaleString("ru-RU")} ₽</span>` : ""}</div>
+      <button class="pit-install" data-a="${body ? "repair" : `up:${key}`}" ${quote.reason ? "disabled" : ""}>
+        ${complete ? (body ? "Кузов исправен" : "Макс. уровень") : `${body ? "Ремонт" : "Установить"} <b>${quote.priceRub.toLocaleString("ru-RU")} ₽</b>`}</button>
+      ${canPrepare ? '<button type="button" class="btn small" data-a="prepare">Подготовить до 65% бесплатно</button>' : ""}
+      ${PRODUCTION_SEASON && !body && !complete
+        ? '<button type="button" class="btn small" data-a="garage-compare">Сравнить до и после</button>' : ""}
       ${progress.available ? `<button type="button" class="puzzle-entry garage-puzzle-link" data-a="reward-puzzle">${PUZZLE_ENTRY}</button>` : ""}`;
     this.bindScreen({
-      repair: () => this.repairCar(),
+      repair: () => this.repairCar("full"),
+      prepare: () => this.repairCar("minimum"),
+      "garage-compare": () => this.openGarageTest(current, next, ["Текущая настройка", "Следующая ступень"], "garage"),
       "reward-puzzle": () => this.openRewardPuzzle(),
     }, detail);
   }
@@ -1448,13 +1988,12 @@ export class Game {
       const reward = creditBlueprintVideo(progress, id, new Date());
       text = "Фрагмент уже недоступен";
       if (reward) {
-        this.persistProfile();
-        if (this.saveStatus === "saved") {
+        const status = await this.persistProfile();
+        if (status === "saved") {
           text = "Фрагмент получен · деталь готова";
           this.audio.success();
         } else {
-          delete progress.videos[id];
-          text = "Сохранение недоступно";
+          text = "Фрагмент ждёт сохранения";
         }
       }
     }
@@ -1578,18 +2117,10 @@ export class Game {
     })), detail);
   }
 
-  private get repairCost(): number {
-    return scaleMoney((100 - this.car.hp) * 3.5);
-  }
-
-  private repairCar(): void {
-    const cost = this.repairCost;
-    if (this.car.hp >= 100 || this.profile.money < cost) return;
-    this.profile.money -= cost;
-    this.car.repair();
-    this.persistProfile();
-    this.audio.cash();
-    this.showScreen("garage");
+  private repairCar(kind: RepairKind): void {
+    const carId = this.profile.carId;
+    const quote = quoteRepair(this.profileStore.snapshot, carId, kind);
+    if (!quote.reason) void this.runGarageCommand(repairCommand({ ...quote, carId, kind, commandId: operationId() }));
   }
 
   private renderOrders(): void {
@@ -1616,8 +2147,8 @@ export class Game {
     this.screenEl.style.display = "flex";
     this.screenEl.innerHTML = `
       <section class="pit-pause" aria-labelledby="pause-heading">
-        <header style="--pause-art:url('${MAP_PREVIEWS[this.world.mapId]}')">
-          <span>${WORLD_MAPS.find(map => map.id === this.world.mapId)?.name}</span>
+        <header${this.world.mapId === "krasnodar" ? ' style="--pause-art:none"' : ` style="--pause-art:url('${MAP_PREVIEWS[this.world.mapId]}')"`}>
+          <span>${this.worldName}</span>
           <h2 id="pause-heading">Пауза</h2>
           <strong>${this.practiceRun ? this.practiceTitle : this.nevaRun ? NEVA_CONTRACT.title : MODE_NAMES[this.mode]}</strong>
         </header>
@@ -1652,7 +2183,7 @@ export class Game {
       },
       quit: () => {
         this.world.hideDestination();
-        this.showScreen(this.testDrive ? "cars" : "title");
+        this.showScreen(this.schoolLesson ? "season-school" : this.testDrive ? "cars" : "title");
       },
     });
   }
@@ -1667,15 +2198,33 @@ export class Game {
         <header class="dh-header"><button class="dh-back" data-a="back" aria-label="Назад">‹</button><h2 id="dh-title">Настройки</h2></header>
         <div class="dh-scroll dh-soundroom"><div class="dh-soundface"><span>Уровень звука</span><strong id="vol-label">${Math.round(p.volume * 100)}%</strong><div class="dh-wave" aria-hidden="true">${[28,42,62,48,80,54,92,70,46,34,62,84,54,38,20].map(h => `<i style="height:${h}%"></i>`).join("")}</div></div>
           <div class="dh-mixer"><label for="vol-slider">Общая громкость</label><input type="range" id="vol-slider" min="0" max="100" value="${Math.round(p.volume * 100)}"><div class="dh-limits" aria-hidden="true"><span>0%</span><span>100%</span></div>
-          <button class="sound-switch dh-switch" role="switch" aria-checked="${!p.muted}" data-a="sound"><span>Звук</span><b>${p.muted ? "Выкл" : "Вкл"}</b><i aria-hidden="true"></i></button></div></div>
+          <button class="sound-switch dh-switch" role="switch" aria-checked="${!p.muted}" data-a="sound"><span>Звук</span><b>${p.muted ? "Выкл" : "Вкл"}</b><i aria-hidden="true"></i></button>
+          ${PRODUCTION_SEASON ? this.seasonPreferencesMarkup() : ""}
+          <button type="button" class="btn small" data-a="export-profile">Скачать профиль</button>
+          ${this.settingsFrom === "title" && this.profileStore.snapshot.revision === 0 && !this.profileStore.snapshot.legacy
+            ? '<button type="button" class="btn small" data-a="import-profile">Загрузить профиль из файла</button><input id="profile-file" type="file" accept=".json,application/json" hidden>' : ""}
+          <p data-profile-file-status role="status" hidden></p></div></div>
       </section>`;
     this.bindScreen({
-      back: () => this.showScreen(this.settingsFrom === "paused" ? "paused" : "title"),
+      back: () => {
+        const previous = this.seasonNavigation?.backFromOffice ?? (this.settingsFrom === "paused" ? "paused" : "title");
+        this.settingsFrom = "title";
+        this.showScreen(previous);
+      },
+      "export-profile": () => { void this.exportProfile(); },
+      "import-profile": () => this.screenEl.querySelector<HTMLInputElement>("#profile-file")?.click(),
       sound: () => {
         this.toggleMute();
         this.renderSettings();
       },
     });
+    this.screenEl.querySelector<HTMLInputElement>("#profile-file")?.addEventListener("change", event => {
+      const file = (event.currentTarget as HTMLInputElement).files?.[0];
+      if (file) void this.importProfile(file);
+    });
+    for (const control of this.screenEl.querySelectorAll<HTMLInputElement>("[data-season-pref]")) {
+      control.addEventListener("change", () => { void this.saveSeasonPreference(control); });
+    }
     const slider = this.screenEl.querySelector<HTMLInputElement>("#vol-slider");
     slider?.addEventListener("input", () => {
       const v = Number(slider.value) / 100;
@@ -1692,6 +2241,81 @@ export class Game {
       }
       this.persistProfile();
     });
+  }
+
+  private seasonPreferencesMarkup(): string {
+    const { largeSubtitles, mirrorTouch, engineVolume, musicVolume, storyVolume } = this.profileStore.snapshot.settings;
+    const levels = [["engineVolume", "Двигатель", engineVolume], ["musicVolume", "Музыка", musicVolume], ["storyVolume", "Звуки сцен", storyVolume]] as const;
+    return `<fieldset class="shift-preferences">
+      <legend>Управление и сцены</legend>
+      <label><input type="checkbox" data-season-pref="mirrorTouch" ${mirrorTouch ? "checked" : ""}> Педали слева</label>
+      <label><input type="checkbox" data-season-pref="largeSubtitles" ${largeSubtitles ? "checked" : ""}> Крупные субтитры</label>
+      ${levels.map(([key, title, value]) => `<label>${title}<input type="range" min="0" max="100" value="${Math.round((value ?? 1) * 100)}" data-season-pref="${key}"></label>`).join("")}
+      <p role="status" data-pref-status></p>
+    </fieldset>`;
+  }
+
+  private async saveSeasonPreference(control: HTMLInputElement): Promise<void> {
+    const key = control.dataset.seasonPref as keyof SeasonPreferences;
+    const patch: SeasonPreferences = control.type === "checkbox"
+      ? { [key]: control.checked }
+      : { [key]: Number(control.value) / 100 };
+    if (await this.profileStore.flush() !== "saved") return;
+    const { profileId, revision } = this.profileStore.snapshot;
+    const saved = await this.profileStore.repository.updateProfile(revision, snapshot => {
+      Object.assign(snapshot.settings, patch);
+      return true;
+    }, profileId);
+    if (saved.kind === "saved") {
+      this.profileStore.acceptSnapshot(saved.snapshot);
+      this.applySeasonPreferences();
+    }
+    const status = this.screenEl.querySelector("[data-pref-status]");
+    if (status) status.textContent = saved.kind === "saved" ? "Настройки сохранены." : "Не удалось сохранить настройку. Повтори действие.";
+  }
+
+  private applySeasonPreferences(): void {
+    const { mirrorTouch, engineVolume, musicVolume, storyVolume } = this.profileStore.snapshot.settings;
+    this.input.mirrorTouch(!!mirrorTouch);
+    this.audio.engineVolume = engineVolume ?? 1;
+    this.audio.musicVolume = musicVolume ?? 1;
+    this.audio.storyVolume = storyVolume ?? 1;
+  }
+
+  private profileFileStatus(text: string): void {
+    const status = this.screenEl.querySelector<HTMLElement>("[data-profile-file-status]");
+    if (status) {
+      status.hidden = false;
+      status.textContent = text;
+    }
+  }
+
+  private async exportProfile(): Promise<void> {
+    try {
+      await this.profileStore.flush();
+      const envelope = await this.profileStore.repository.exportSnapshot();
+      if (!envelope) { this.profileFileStatus("Профиль не прочитан"); return; }
+      const url = URL.createObjectURL(new Blob([JSON.stringify(envelope)], { type: "application/json" }));
+      const download = document.createElement("a");
+      download.href = url;
+      download.download = "delivery-drift-profile.json";
+      download.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      this.profileFileStatus("Профиль не прочитан");
+    }
+  }
+
+  private async importProfile(file: File): Promise<void> {
+    try {
+      const envelope: ProfileEnvelope = JSON.parse(await file.text());
+      await this.profileStore.flush();
+      const result = await this.profileStore.repository.importSnapshot(envelope);
+      if (result.kind === "saved") window.location.reload();
+      else this.profileFileStatus(result.kind === "conflict" ? "В игре уже есть сохранение" : "Файл профиля не прочитан");
+    } catch {
+      this.profileFileStatus("Файл профиля не прочитан");
+    }
   }
 
   private renderAchievements(): void {
@@ -1802,9 +2426,10 @@ export class Game {
     const r = this.lastResult;
     const event = this.activeEvent;
     const title = r.title ?? (r.ok ? "ДОСТАВЛЕНО!" : "ЗАКАЗ ПРОВАЛЕН");
-    const district = WORLD_MAPS.find(map => map.id === this.world.mapId)!;
+    const district = { name: this.worldName };
     const primaryAction = event ? "career-next" : r.mode || this.nevaRun ? "replay" : "more";
-    const primaryLabel = event
+    const school = this.schoolLesson && this.practiceRun;
+    const primaryLabel = school && this.schoolDemo ? r.ok ? "Попробовать самому" : "Повторить показ" : event
       ? r.ok ? event.number === EVENTS.length ? "К итогам карьеры" : "К этапам" : "Повторить этап"
       : this.practiceRun && !this.testDrive ? "Повторить тренировку" : primaryAction === "replay" ? "Повторить заезд" : "Ещё заказ";
     const detailRows = r.lines.map(line => {
@@ -1864,7 +2489,7 @@ export class Game {
           ${puzzleEntry || shareBox ? `<div class="finish-extras">${puzzleEntry}${shareBox}</div>` : ""}
         </div>
         <footer class="finish-actions">
-          <button type="button" class="finish-back" data-a="menu"><i aria-hidden="true">‹</i> В меню</button>
+          <button type="button" class="finish-back" data-a="menu"><i aria-hidden="true">‹</i> ${school ? "К упражнениям" : "В меню"}</button>
           ${this.testDrive ? '<button type="button" data-a="test-drive-return">К машине</button>' : '<button type="button" data-a="garage">В гараж</button>'}
           ${r.nevaScore === undefined ? "" : '<button type="button" class="finish-share" data-a="share-neva">Бросить вызов другу</button>'}
           <button type="button" class="finish-next" data-a="${primaryAction}">${primaryLabel}<i class="career-arrow" aria-hidden="true"></i></button>
@@ -1875,14 +2500,20 @@ export class Game {
       "reward-puzzle": () => this.openRewardPuzzle(),
       more: () => this.gotoOrders(),
       replay: () => {
-        if (this.practiceRun) this.startPractice();
+        if (school && this.schoolDemo && r.ok) {
+          this.schoolDemo = false;
+          this.startPractice();
+        } else if (this.practiceRun) this.startPractice();
         else if (this.nevaRun) this.startNevaContract();
         else if (r.mode) this.startMode(r.mode);
       },
       "share-neva": () => { if (r.nevaScore !== undefined) void this.shareNeva(r.nevaScore); },
-      garage: () => this.showScreen("garage"),
+      garage: () => {
+        this.schoolLesson = undefined;
+        this.showScreen("garage");
+      },
       "test-drive-return": () => this.showScreen("cars"),
-      menu: () => this.showScreen("title"),
+      menu: () => this.showScreen(school ? "season-school" : "title"),
     });
   }
 
@@ -1950,7 +2581,7 @@ export class Game {
           return;
         }
         if (act === "up" && arg) {
-          this.buyUpgrade(arg as keyof UpgradeLevels);
+          if (arg === "tires" || arg === "engine" || arg === "suspension" || arg === "mounts") this.buyUpgrade(arg);
           return;
         }
         if (act === "map" && arg && WORLD_MAPS.some((map) => map.id === arg)) {
@@ -1979,7 +2610,7 @@ export class Game {
 
   private selectMap(mapId: MapId): boolean {
     if (!mapOpen(mapId, this.profile)) return false;
-    if (this.activeWorld?.mapId !== mapId) this.useWorld(mapId);
+    if (this.activeWorld?.layout !== cityLayoutFor(mapId)) this.useWorld(mapId);
     if (this.profile.mapId !== mapId) {
       this.profile.mapId = mapId;
       this.persistProfile();
@@ -1987,10 +2618,23 @@ export class Game {
     return true;
   }
 
-  private applyCityLight(mapId: MapId): void {
-    const style = CITY_STYLE[mapId];
+  private get legacyWorldMapId(): MapId {
+    return this.world.mapId === "krasnodar" ? this.profile.mapId : this.world.mapId;
+  }
+
+  private get worldName(): string {
+    return this.world.mapId === "krasnodar" ? "Краснодар" : WORLD_MAPS.find(map => map.id === this.world.mapId)!.name;
+  }
+
+  private applyCityLight(mapId: WorldMapId, timeOfDay?: string): void {
+    const base = CITY_STYLE[mapId];
+    const style = timeOfDay === "night"
+      ? { ...base, horizon: 0x182338, sky: 0x070b20, fill: 0x849dd9, bounce: 0x3e4543,
+        sun: 0xa9c5ff, sunIntensity: 1.05, accent: 0xffc777, accentIntensity: 0.62 }
+      : base;
     this.scene.background = new THREE.Color(style.horizon);
     this.scene.fog = new THREE.FogExp2(style.horizon, style.fog);
+    this.activeWorld?.setSkyPalette(style.horizon, style.sky);
     this.ambientLight.color.setHex(style.fill);
     this.ambientLight.groundColor.setHex(style.bounce);
     this.keyLight.color.setHex(style.sun);
@@ -1999,22 +2643,23 @@ export class Game {
     this.accentLight.intensity = style.accentIntensity;
   }
 
-  private useWorld(mapId: MapId): void {
-    if (this.activeWorld?.mapId !== mapId) {
-      let nextWorld = this.worldCache.get(mapId);
+  private useWorld(mapId: WorldMapId, layout = cityLayoutFor(mapId)): void {
+    if (this.activeWorld?.layout !== layout) {
+      let nextWorld = this.worldCache.get(layout);
       if (!nextWorld) {
-        nextWorld = new World(mapId);
+        nextWorld = new World(mapId, layout);
         if (this.midriseAsset) nextWorld.setHeroBuildings(this.midriseAsset.root, this.midriseAsset.size);
       }
       this.activeWorld?.group.removeFromParent();
-      this.worldCache.delete(mapId);
-      this.worldCache.set(mapId, nextWorld);
+      this.worldCache.delete(layout);
+      this.worldCache.set(layout, nextWorld);
       if (this.worldCache.size > WORLD_CACHE_LIMIT) {
         const oldest = this.worldCache.keys().next().value!;
         this.worldCache.get(oldest)!.dispose();
         this.worldCache.delete(oldest);
       }
       this.activeWorld = nextWorld;
+      if (PRODUCTION_SEASON && mapId === "tokyo") this.requestSeasonMidrise();
       this.applyCityLight(mapId);
       this.scene.add(this.world.group);
       this.orders = [];
@@ -2031,7 +2676,7 @@ export class Game {
   private prepareWorldModels(): void {
     if (this.worldModelsRequested) return;
     this.worldModelsRequested = true;
-    void loadGameAssets().then((assets) => {
+    void loadGameAssets(!PRODUCTION_SEASON).then((assets) => {
       if (this.disposed) {
         for (const model of [...assets.traffic, assets.police, assets.midrise]) {
           if (model) disposeCarVisual(model.root);
@@ -2041,19 +2686,56 @@ export class Game {
       this.assetsReady = true;
       this.traffic.setCarModels(assets.traffic.map((m) => m.root));
       if (assets.police) this.police.setModel(assets.police.root, assets.police.size.y + 0.05);
-      if (assets.midrise) {
-        this.midriseAsset = assets.midrise;
-        for (const world of this.worldCache.values()) {
-          world.setHeroBuildings(assets.midrise.root, assets.midrise.size);
-        }
-      }
+      if (assets.midrise) this.installMidrise(assets.midrise);
     });
+  }
+
+  private requestSeasonMidrise(): void {
+    if (this.midriseRequested) return;
+    this.midriseRequested = true;
+    void loadOptionalMidrise().then(model => {
+      if (!model) return;
+      if (this.disposed) disposeCarVisual(model.root);
+      else this.installMidrise(model);
+    });
+  }
+
+  private installMidrise(model: LoadedModel): void {
+    this.midriseAsset = model;
+    for (const world of this.worldCache.values()) world.setHeroBuildings(model.root, model.size);
   }
 
   // ================= profile / economy =================
 
+  private garageCarSpec(id: string): CarSpec {
+    const entry = catalogCar(id);
+    const car = CARS.find(spec => spec.id === id) ?? STARTER_CAR;
+    if (entry?.id === STARTER_CAR_ID && this.profileStore.snapshot.garage.ownedById[entry.id]?.variant !== "legacyTurbo") {
+      return SEASON_STARTER_CAR;
+    }
+    return car;
+  }
+
   private currentCarSpec(): CarSpec {
-    return CARS.find((c) => c.id === this.profile.carId) ?? STARTER_CAR;
+    return this.garageCarSpec(this.profile.carId);
+  }
+
+  private tunedOwnedSpec(car: CarSpec): CarSpec {
+    const entry = catalogCar(car.id);
+    const owned = entry && this.profileStore.snapshot.garage.ownedById[entry.id];
+    return tunedSpec(car, this.profile.upgrades[car.id] ?? STOCK_UPGRADES, owned?.tuning.mounts);
+  }
+
+  private syncCareerBody(): void {
+    const entry = catalogCar(this.profile.carId);
+    const body = entry && this.profileStore.snapshot.garage.ownedById[entry.id]?.body;
+    if (body) this.careerCar.restoreBody(body);
+  }
+
+  private captureCareerBody(): BodyState | undefined {
+    if (this.car !== this.careerCar) return;
+    const { hp, wrecked, wheelLost, spoilerLost, bumperLost } = this.careerCar;
+    return { hp, wrecked, wheelLost, spoilerLost, bumperLost };
   }
 
   private withGaragePaint(car: CarSpec): CarSpec {
@@ -2102,48 +2784,60 @@ export class Game {
     return this.profile.upgrades[id];
   }
 
-  private buyCar(id: string): void {
-    const car = CARS.find((c) => c.id === id);
-    if (!car || this.profile.ownedCars.includes(id)) return;
-    if (!canUnlockCar(car, this.profile)) return;
-    if (this.profile.money < car.price) return;
-    this.profile.money -= car.price;
-    this.profile.ownedCars.push(id);
-    this.profile.carId = id;
-    this.applyCarSpec();
-    this.grantAchievements(false);
-    this.persistProfile();
-    this.audio.cash();
-    this.showScreen(this.screen);
+  private buyCar(carId: string): void {
+    const quote = quotePurchase(this.profileStore.snapshot, carId);
+    if (!quote.reason) void this.runGarageCommand(purchaseCommand({ ...quote, carId, commandId: operationId() }));
   }
 
-  private selectCar(id: string): void {
-    if (!this.profile.ownedCars.includes(id)) return;
-    this.profile.carId = id;
-    this.applyCarSpec();
-    this.persistProfile();
-    this.showScreen(this.screen);
+  private selectCar(carId: string): void {
+    const { profileId, revision } = this.profileStore.snapshot;
+    void this.runGarageCommand(selectCommand({ carId, expectedRevision: revision, expectedProfileId: profileId, commandId: operationId() }));
   }
 
-  private buyUpgrade(key: keyof UpgradeLevels): void {
-    const up = this.currentUpgrades();
-    const lvl = up[key];
-    if (lvl >= UPGRADE_MAX) return;
-    const cost = UPGRADE_COST[lvl];
-    if (this.profile.money < cost) return;
-    this.profile.money -= cost;
-    up[key] = lvl + 1;
+  private buyUpgrade(group: UpgradeGroup): void {
+    const carId = this.profile.carId;
+    const quote = quoteUpgrade(this.profileStore.snapshot, carId, group);
+    if (!quote.reason) void this.runGarageCommand(upgradeCommand({ ...quote, carId, group, commandId: operationId() }));
+  }
+
+  private async runGarageCommand(command: GarageCommand): Promise<void> {
+    if (this.garageWriting || (this.garagePending && this.garagePending !== command)) return;
+    if (!this.garagePending && this.saveStatus !== "saved") return;
+    this.garageWriting = true;
+    const previousCar = this.profile.carId;
+    const result = await this.profileStore.applyGarage(command);
+    this.garageWriting = false;
+    if (this.disposed) return;
+    if (result.kind === "unavailable") {
+      this.garagePending = command;
+      this.showSaveStatus("unavailable");
+      return;
+    }
+    this.garagePending = undefined;
+    this.showSaveStatus("saved");
+    if (result.kind === "activeAttempt") {
+      this.toast("Сначала заверши активный заезд");
+      return;
+    }
+    if (result.kind !== "committed" && result.kind !== "alreadyCommitted") {
+      this.applyCarSpec();
+      this.syncCareerBody();
+      this.showScreen(this.screen);
+      this.toast("Условия гаража изменились. Проверь цену и повтори выбор.");
+      return;
+    }
     this.applyCarSpec();
-    this.grantAchievements(false);
-    this.persistProfile();
-    this.audio.cash();
-    this.showScreen("garage");
+    this.syncCareerBody();
+    if (previousCar !== this.profile.carId) this.garagePart = "engine";
+    if (result.receipt.walletDelta < 0 && result.kind === "committed") this.audio.cash();
+    this.grantAchievements();
+    this.showScreen(this.screen);
   }
 
   private applyCarSpec(): void {
     const up = this.currentUpgrades();
     const car = this.withGaragePaint(this.currentCarSpec());
-    this.careerCar.setSpec(tunedSpec(car, up), this.heroFor(car) ?? null);
+    this.careerCar.setSpec(this.tunedOwnedSpec(car), this.heroFor(car) ?? null);
     this.careerCar.setUpgrades(up);
     this.requestHero(car.glb);
     this.refreshShowroom();
@@ -2201,17 +2895,58 @@ export class Game {
     }, mode);
   }
 
+  private openSchool(back: "garage" | "season", lesson?: TimurLessonId): void {
+    this.schoolBack = back;
+    this.schoolLesson = lesson;
+    this.showScreen("season-school");
+  }
+
+  private renderSchool(): void {
+    const lesson = this.schoolLesson && TIMUR_LESSONS[this.schoolLesson];
+    this.screenEl.style.display = "flex";
+    this.screenEl.innerHTML = `<section class="shift-panel" aria-labelledby="school-heading">
+      <h2 id="school-heading">Школа Тимура</h2>
+      <div class="shift-actions">${Object.entries(TIMUR_LESSONS).map(([id, exercise]) =>
+        `<button type="button" class="btn${id === this.schoolLesson ? " primary" : ""}" data-a="school:${id}"
+          aria-pressed="${id === this.schoolLesson}">${exercise.title}</button>`).join("")}</div>
+      ${lesson ? `<p class="shift-copy">${lesson.cue}</p>` : ""}
+      <div class="shift-actions">
+        ${lesson ? '<button type="button" class="btn primary" data-a="school-demo">Смотреть показ</button>' : ""}
+        <button type="button" class="btn" data-a="school-back">${this.schoolBack === "garage" ? "В гараж" : "К смене"}</button>
+      </div>
+    </section>`;
+    this.bindScreen({
+      ...Object.fromEntries((Object.keys(TIMUR_LESSONS) as TimurLessonId[]).map(id => [`school:${id}`, () => {
+        this.schoolLesson = id;
+        this.renderSchool();
+        this.screenEl.querySelector<HTMLButtonElement>('[data-a="school-demo"]')?.focus();
+      }])),
+      "school-demo": () => {
+        this.schoolDemo = true;
+        this.startPractice();
+      },
+      "school-back": () => {
+        this.schoolLesson = undefined;
+        this.showScreen(this.schoolBack);
+      },
+    });
+  }
+
   private startTestDrive(car: CarSpec): void {
-    if (this.screen !== "cars" || this.profile.ownedCars.includes(car.id) || !canUnlockCar(car, this.profile)) return;
+    if (this.screen !== "cars" || this.profile.ownedCars.includes(car.id)) return;
+    this.schoolLesson = undefined;
     this.testDrive = { car, back: this.garageReturn };
     this.startPractice();
   }
 
   private startPractice(): void {
+    const school = this.schoolLesson && TIMUR_LESSONS[this.schoolLesson];
+    const following = this.schoolLesson === "follow";
+    const schoolSpec = school && (this.schoolDemo ? SEASON_STARTER_CAR : this.tunedOwnedSpec(this.withGaragePaint(this.currentCarSpec())));
     if (!this.practiceCar) {
       this.practiceAttempts = [];
       this.practiceAttemptNumber = 0;
-      const stock = this.testDrive?.car ?? STARTER_CAR;
+      const stock = schoolSpec || this.testDrive?.car || STARTER_CAR;
       this.practiceCar = new Car(stock);
       this.configureCar(this.practiceCar);
       const hero = this.heroFor(stock);
@@ -2220,17 +2955,42 @@ export class Game {
       this.careerCar.group.removeFromParent();
       this.car = this.practiceCar;
       this.scene.add(this.car.group);
-      this.useWorld("tokyo");
+      if (school) {
+        this.useWorld("krasnodar", publishedCity("krasnodar")?.layout);
+        this.applyCityLight("krasnodar", "evening");
+      } else this.useWorld("tokyo");
     }
-    this.practiceRun = new DriftPractice(TOKYO_DRIFT.line);
-    this.startOrder({ id: this.orderId++, title: this.practiceTitle, dest: TOKYO_DRIFT.line.at(-1)!,
-      reward: 0, timeLimit: PRACTICE_LIMIT, fragility: 0, distance: 0 }, "drift-trial");
+    if (schoolSpec && this.practiceCar.spec !== schoolSpec) {
+      this.practiceCar.setSpec(schoolSpec, this.heroFor(schoolSpec) ?? null);
+      this.requestHero(schoolSpec.glb);
+    }
+    const route = school ? school.course : TOKYO_DRIFT;
+    if (school) this.practiceSeenHelp = true;
+    this.practiceRun = new DriftPractice(route.line, school ? { minimumSeconds: school.minSeconds,
+      oppositeDirections: this.schoolLesson === "transition", followLead: following } : undefined);
+    this.schoolAutopilot = school && this.schoolDemo ? schoolDriver(following) : undefined;
+    this.schoolTicks = 0;
+    this.startOrder({ id: this.orderId++, title: this.practiceTitle, dest: route.line.at(-1)!,
+      reward: 0, timeLimit: school ? school.timeLimit : PRACTICE_LIMIT, fragility: 0, distance: 0 }, "drift-trial");
+    if (following) {
+      this.schoolLead ??= new Car({ ...SEASON_STARTER_CAR, color: 0xeead43 });
+      this.schoolLeadPilot = schoolDriver(false);
+      this.schoolLead.resetPose(SCHOOL_LEAD.x, SCHOOL_LEAD.z, SCHOOL_LEAD.heading);
+      this.car.resetPose(SCHOOL_FOLLOW.x, SCHOOL_FOLLOW.z, SCHOOL_FOLLOW.heading);
+      this.scene.add(this.schoolLead.group);
+    }
     this.traffic.group.visible = false;
     this.roadside.group.visible = false;
   }
 
   private exitPractice(): void {
     this.practiceRun = null;
+    this.schoolDemo = false;
+    this.schoolAutopilot = undefined;
+    this.schoolLeadPilot = undefined;
+    this.schoolLead?.group.removeFromParent();
+    this.schoolLead?.dispose();
+    this.schoolLead = undefined;
     this.testDrive = undefined;
     this.practiceAttempts = [];
     this.practiceAttemptNumber = 0;
@@ -2262,7 +3022,7 @@ export class Game {
     } else if (this.radioCar.hp < 100 || this.radioCar.wrecked) {
       this.radioCar.repair();
     }
-    const run = new RadioRun(radioCourse(this.world.mapId));
+    const run = new RadioRun(radioCourse(this.legacyWorldMapId));
     this.radioRun = run;
     this.buildMinimapBase();
     this.nitroFuel = 100;
@@ -2374,6 +3134,8 @@ export class Game {
   }
 
   private startOrder(o: Order, mode: ActivityMode = "delivery"): void {
+    if (this.saveStatus !== "saved" && !this.practiceRun) return;
+    if (this.car === this.careerCar) this.syncCareerBody();
     this.finishReplay.reset();
     this.raceStartingAchievements = new Set(this.profile.unlockedAch);
     this.rewardPrompt = false;
@@ -2428,13 +3190,14 @@ export class Game {
       this.world.update(0);
     } else if (driftRoute) {
       trafficSeed = driftRoute.trafficSeed;
-      if (!this.careerDriftMarkings || this.careerDriftMarkingsMap !== this.world.mapId) {
+      if (!this.careerDriftMarkings || this.careerDriftMarkingsMap !== this.world.mapId || this.careerDriftMarkingsLine !== driftRoute.line) {
         if (this.careerDriftMarkings) {
           disposeCarVisual(this.careerDriftMarkings);
           this.careerDriftMarkings.removeFromParent();
         }
         this.careerDriftMarkings = this.sochiDrift ? buildSochiDriftMarkings() : buildCareerDriftMarkings(driftRoute.line);
         this.careerDriftMarkingsMap = this.world.mapId;
+        this.careerDriftMarkingsLine = driftRoute.line;
         this.scene.add(this.careerDriftMarkings);
       }
     } else if (deliveryRoute) {
@@ -2509,7 +3272,7 @@ export class Game {
 
   private updateCountdown(now?: number): void {
     const active = this.screen === "playing" && !this.tutorialEl.open && this.saveStatus !== "conflict";
-    if (active && now !== undefined && this.countdownFrameTime !== undefined) {
+    if (!this.seasonRun && active && now !== undefined && this.countdownFrameTime !== undefined) {
       // A stalled frame must not skip an entire digit.
       const step = Math.min(now - this.countdownFrameTime, COUNTDOWN_BEAT_MS / 2);
       this.countdownLeft = Math.max(0, this.countdownLeft - step);
@@ -2526,9 +3289,15 @@ export class Game {
   }
 
   private togglePause(): void {
-    if (this.tutorialEl.open || this.saveStatus === "conflict") return;
+    if (this.tutorialEl.open || this.saveStatus === "conflict" || this.seasonOperation) return;
     if (this.screen === "playing") this.showScreen("paused");
-    else if (this.screen === "paused") this.showScreen("playing");
+    else if (this.screen === "paused") {
+      if (PRODUCTION_SEASON && this.seasonRun && window.matchMedia("(orientation: portrait)").matches) {
+        this.renderSeasonOperation("Поверни устройство горизонтально, чтобы продолжить заезд.");
+        return;
+      }
+      this.showScreen("playing");
+    }
   }
 
   private toggleMute(): void {
@@ -2594,6 +3363,7 @@ export class Game {
     right.appendChild(this.hDrift);
     right.appendChild(this.hNitro);
     this.hudEl.appendChild(right);
+    this.paintSeasonHud = bindSeasonHud(this.hudEl);
 
     this.mmCanvas = document.createElement("canvas");
     this.mmCanvas.id = "minimap";
@@ -2752,6 +3522,17 @@ export class Game {
     }
     g.lineCap = "round";
     g.lineJoin = "round";
+    const railway = this.world.layout.railwayCrossing;
+    if (railway) {
+      g.beginPath();
+      g.moveTo(u(railway.minX), v(railway.z));
+      g.lineTo(u(railway.maxX), v(railway.z));
+      g.setLineDash([2, 2]);
+      g.strokeStyle = "#a9a0a1";
+      g.lineWidth = 2;
+      g.stroke();
+      g.setLineDash([]);
+    }
     for (const road of this.world.layout.roads) {
       g.beginPath();
       road.points.forEach((point, i) => i === 0 ? g.moveTo(u(point.x), v(point.z)) : g.lineTo(u(point.x), v(point.z)));
@@ -2787,6 +3568,49 @@ export class Game {
     const driftRoute = this.careerDriftRoute;
     const deliveryRoute = this.careerOrderRoute;
     const markedRoute = driftRoute ?? deliveryRoute;
+    if (this.seasonCompetition) {
+      const scenario = this.seasonCompetition.scenario;
+      const lines = [this.seasonCompetition.line.points, scenario.family === "sprint" ? scenario.alternativeLine : undefined];
+      for (const line of lines) {
+        if (!line) continue;
+        g.beginPath();
+        for (const [index, point] of line.entries()) {
+          if (index === 0) g.moveTo(u(point.x), v(point.z));
+          else g.lineTo(u(point.x), v(point.z));
+        }
+        g.strokeStyle = "#77f3dc";
+        g.lineWidth = 2.2;
+        g.stroke();
+      }
+    }
+    const show = this.seasonRun?.state;
+    if (show?.plan.family === "delivery") {
+      for (const [index, zone] of show.plan.rules.showZones.entries()) {
+        if (show.shows[index].phase === "finished") continue;
+        g.beginPath();
+        zone.line.forEach((point, index) => index ? g.lineTo(u(point.x), v(point.z)) : g.moveTo(u(point.x), v(point.z)));
+        g.setLineDash([2, 2]);
+        g.strokeStyle = "#ffcc72";
+        g.lineWidth = 2;
+        g.stroke();
+        g.setLineDash([]);
+      }
+    }
+    const crossing = this.world.crossing;
+    if (crossing && this.seasonCard?.route.crossingAlternatives) {
+      const rail = this.world.layout.railwayCrossing, bridge = this.world.layout.movableBridge;
+      const span = bridge
+        ? [{ x: bridge.centerX, z: bridge.minZ }, { x: bridge.centerX, z: bridge.maxZ }]
+        : rail ? [{ x: rail.x - rail.width / 2, z: rail.z }, { x: rail.x + rail.width / 2, z: rail.z }] : undefined;
+      if (span) {
+        g.strokeStyle = crossing.status.closed ? "#ff6166" : "#7fffbd";
+        g.lineWidth = 2.2;
+        g.beginPath();
+        g.moveTo(u(span[0].x), v(span[0].z));
+        g.lineTo(u(span[1].x), v(span[1].z));
+        g.stroke();
+      }
+    }
     if (markedRoute) {
       g.beginPath();
       const start = driftRoute?.line[0] ?? markedRoute.start;
@@ -2806,11 +3630,30 @@ export class Game {
       g.lineWidth = 3;
       g.stroke();
     }
-    if (this.order && this.mode !== "drift-trial") {
+    const marker = this.seasonRun ? this.seasonMarker()?.point
+      : this.mode !== "drift-trial" ? this.order?.dest : undefined;
+    if (marker && this.seasonRun?.state.plan.assistance === "navigation") {
+      const layout = this.world.navigationLayout;
+      let guide = this.seasonGuide;
+      if (!guide || guide.destination !== marker || guide.layout !== layout) {
+        guide = { destination: marker, layout, trace: lineAlongRoads(layout, marker) };
+        this.seasonGuide = guide;
+      }
+      const line = guide.trace(this.car.pos);
+      g.beginPath();
+      for (const [index, point] of line.entries()) {
+        if (index === 0) g.moveTo(u(point.x), v(point.z));
+        else g.lineTo(u(point.x), v(point.z));
+      }
+      g.strokeStyle = "#ffcc72";
+      g.lineWidth = 2.5;
+      g.stroke();
+    }
+    if (marker) {
       const pulse = 3 + Math.sin(performance.now() / 200) * 1;
       g.fillStyle = this.radioRun?.phase === "transmitter" ? "#b899ff" : "#22ffcc";
       g.beginPath();
-      g.arc(u(this.order.dest.x), v(this.order.dest.z), pulse + 1.5, 0, Math.PI * 2);
+      g.arc(u(marker.x), v(marker.z), pulse + 1.5, 0, Math.PI * 2);
       g.fill();
     }
     if (this.radioRun?.phase === "pursuit") {
@@ -2822,6 +3665,13 @@ export class Game {
       g.beginPath();
       g.fillStyle = "#ff744b";
       g.arc(u(this.police.pos.x), v(this.police.pos.z), 2.5, 0, Math.PI * 2);
+      g.fill();
+    }
+    if (this.seasonCompetition) {
+      const { rival } = this.seasonCompetition;
+      g.fillStyle = "#ffca62";
+      g.beginPath();
+      g.arc(u(rival.pos.x), v(rival.pos.z), 3, 0, Math.PI * 2);
       g.fill();
     }
     g.save();
@@ -2895,6 +3745,28 @@ export class Game {
   }
 
   private fixedStep(dt: number): void {
+    if (this.seasonRun) {
+      if (this.screen !== "playing" || document.hidden || this.saveStatus === "conflict") {
+        if (!PRODUCTION_SEASON) this.audio.updateEngine(0, 0, 0);
+        return;
+      }
+      if (this.seasonRun.state.phase === "countdown") {
+        this.seasonCompetition?.step(dt, { ...this.input.update(), nitro: false }, this.world, true);
+        this.seasonRun.tickCountdown();
+        this.countdownLeft = 1000 * this.seasonRun.countdownTicks / TICKS_PER_SECOND;
+        if (this.countdownLeft === 0) this.updateCountdown();
+      } else if (this.seasonRun.state.phase === "running") {
+        if (this.seasonCompetition && this.countdownLeft > 0) {
+          this.seasonCompetition.step(dt, { ...this.input.update(), nitro: false }, this.world, true);
+          this.countdownLeft = Math.max(0, this.countdownLeft - dt * 1000);
+          if (this.countdownLeft < 1e-8) {
+            this.countdownLeft = 0;
+            this.updateCountdown();
+          }
+        } else this.stepSeasonAttempt(dt, this.seasonRun);
+      }
+      return;
+    }
     if (this.screen !== "playing" || !this.order || this.countdownLeft > 0 || this.tutorialEl.open || this.saveStatus === "conflict") {
       this.audio.updateEngine(0, 0, 0);
       return;
@@ -2977,7 +3849,9 @@ export class Game {
       Math.abs(res.speed),
       this.trafficSpawnVisible,
       this.car.trafficFootprint,
+      res.motion?.from.center,
     );
+    this.car.alignToSimulation();
     if (tHit > 0 && !this.car.isFlipping) {
       this.driftCrashThisStep = true;
       this.breakDriftChain();
@@ -2987,7 +3861,6 @@ export class Game {
       if (this.mode === "delivery") this.car.damage(dmg * frag);
       this.car.damageCar(tHit * 0.8);
       this.trafficHits += 1;
-      this.car.vel.multiplyScalar(0.55);
       this.shake = Math.min(1, this.shake + 0.6);
       this.audio.thud(0.8);
       this.effects.spawnFlash(this.car.pos.x, this.car.pos.z, 0xffaa44);
@@ -3181,6 +4054,185 @@ export class Game {
     this.tickHud(dt);
   }
 
+  private onLevelCrossingApproach(): boolean {
+    const obstacle = this.world.crossing;
+    return !!(obstacle?.definition.levelRoadId && obstacle.onApproach(this.car.pos)
+      && this.world.roadSupportAt(this.car.pos.x, this.car.pos.z, this.car.airY, [obstacle.definition.levelRoadId]));
+  }
+
+  private seasonMarker(): ReturnType<typeof resolveSeasonMarker> {
+    const card = this.seasonCard;
+    const expected = this.seasonGates?.nextGateIds;
+    const crossing = card?.route.crossingAlternatives;
+    const obstacle = this.world.crossing;
+    if (obstacle?.status.closed && crossing && expected?.includes(crossing.level)
+      && !expected?.includes(crossing.bypass) && obstacle.onApproach(this.car.pos)) {
+      return { point: obstacle.waitPoint, radius: 2 };
+    }
+    const onBypass = crossing && !this.onLevelCrossingApproach()
+      && this.world.roadSupportAt(this.car.pos.x, this.car.pos.z, this.car.airY, [crossing.bypassEdge]);
+    const bypass = crossing && expected?.includes(crossing.bypass) && (obstacle?.status.closed || onBypass) ? crossing.bypass : undefined;
+    return resolveSeasonMarker({
+      attempt: card ? this.seasonRun?.state : undefined,
+      gates: card?.route.gates,
+      nextGateId: bypass ?? expected?.[0],
+      competition: this.seasonCompetition,
+    });
+  }
+
+  private updateSeasonDestination(): void {
+    const target = this.seasonMarker();
+    if (!target) {
+      this.world.hideDestination();
+      return;
+    }
+    const { x, z, y, edgeId } = target.point;
+    const height = y ?? this.world.roadSupportAt(x, z, Infinity, edgeId ? [edgeId] : undefined)?.height ?? 0;
+    this.world.setDestination(x, z, 0x22ffcc, target.radius, height);
+  }
+
+  private stepSeasonAttempt(dt: number, run: SeasonRun): void {
+    this.elapsed = run.state.elapsedTicks / TICKS_PER_SECOND;
+    const notice = this.notices.current;
+    this.notices.update(dt);
+    if (this.notices.current !== notice) this.updateToast();
+    const crossingWasClosed = this.world.crossing?.status.closed;
+    this.world.update(dt);
+    if (this.seasonCard?.route.crossingAlternatives && this.world.crossing?.status.closed !== crossingWasClosed) {
+      this.updateSeasonDestination();
+    }
+    const competition = this.seasonCompetition;
+    const input = VERIFICATION && this.seasonPilot ? this.seasonPilot({
+      tick: run.state.elapsedTicks,
+      car: pilotCarSnapshot(this.car),
+      rival: competition && pilotCarSnapshot(competition.rival),
+      nextGate: competition?.nextGate && structuredClone(competition.nextGate),
+      chasing: competition?.hudText.includes("Преследующий") ?? false,
+      stopIndex: run.state.delivery?.stopIndex ?? 0,
+      signals: this.world.lights.map(light => ({ x: light.cx, z: light.cz, timer: light.timer })),
+      terminalClosed: this.world.terminal?.status.closed,
+    }) : this.input.update();
+    input.nitro = input.nitro && input.throttle > 0 && this.nitroFuel > 0;
+    if (input.nitro) this.nitroFuel = Math.max(0, this.nitroFuel - dt * 28);
+    if (this.seasonCompetition) return this.stepSeasonCompetition(dt, run, this.seasonCompetition, input);
+    const { car, world } = this;
+    const { before, afterMovement, res, trafficHit, flooded, wrongWay } = this.seasonDriving.step(
+      dt, input, car, world, this.traffic, this.trafficSpawnVisible,
+      (loudness, shake) => {
+        this.audio.thud(loudness);
+        this.shake = Math.min(1, this.shake + shake);
+      },
+      this.seasonCard?.route.wrongWayCorridor,
+    );
+    if (car.hp <= 0 && !car.wrecked) this.startWreck();
+    const contactMovedCar = car.pos.x !== afterMovement.center.x || car.pos.z !== afterMovement.center.z;
+    const supported = !res.airborne && !car.isFlipping;
+    const gateCrossings = supported && !flooded && car.hp > 0 && !contactMovedCar && res.motion
+      ? this.seasonGates?.advance(res.motion.from, res.motion.to, {
+        tick: run.state.elapsedTicks + 1, kind: "drive", gear: car.speed < -0.5 ? "reverse" : "forward",
+        supportAt: (point, allowed) => {
+          const terminal = world.terminal;
+          if (terminal?.status.closed && allowed.includes(terminal.definition.levelRoadId)) return null;
+          return world.roadSupportAt(point.x, point.z, point.y, allowed);
+        },
+      }) : undefined;
+    const gates = gateCrossings?.map(crossing => crossing.gateId);
+    const violations: Violation[] = [];
+    if (trafficHit > 0 && !run.state.violations.some(event => event.kind === "traffic-contact")) {
+      violations.push({ kind: "traffic-contact", source: "civilian" });
+    }
+    if (res.offRoad && !run.state.violations.some(event => event.kind === "off-road")) violations.push({ kind: "off-road", source: "road-boundary" });
+    if (wrongWay && !run.state.violations.some(event => event.kind === "wrong-way")) violations.push({ kind: "wrong-way", source: wrongWay });
+    if (supported && run.state.plan.family === "delivery") this.checkRedLight(before.center.x, before.center.z, (source) => {
+      const fine = 800;
+      violations.push({ kind: "red-light", source, fine });
+      this.orderFines += fine;
+      this.audio.fine();
+      this.toast(`Проезд на красный · −${fine} ₽`, true);
+    });
+    const { plan } = run.state;
+    const stop = plan.family === "delivery"
+      ? activeDeliveryStops(plan.rules, run.state.delivery?.gates)[run.state.delivery?.stopIndex ?? 0] : undefined;
+    const support = supported ? world.roadSupportAt(car.pos.x, car.pos.z, car.airY, stop?.bay.edgeId ? [stop.bay.edgeId] : undefined) : null;
+    const slipAngle = Math.atan2(res.drift, Math.max(0.001, Math.abs(car.speed))) * 180 / Math.PI;
+    const stopIndex = run.state.delivery?.stopIndex;
+    const result = run.step({
+      vehicle: { carId: plan.vehicle.carId, maxHp: 100, hp: car.hp, wrecked: car.wrecked,
+        bumperLost: car.bumperLost, spoilerLost: car.spoilerLost, wheelLost: car.wheelLost },
+      position: { x: car.pos.x, z: car.pos.z, layerId: support?.layerId ?? null, edgeId: support?.edgeId },
+      speed: car.vel.length(), cargo: plan.family === "delivery"
+        ? Object.fromEntries(plan.rules.items.map(({ id }) => [id, car.cargo / 100])) : undefined,
+      flooded, gates, gateCrossings, violations,
+      optionalSectorSupported: plan.family === "delivery" && plan.rules.optionalSector && supported
+        ? !!world.roadSupportAt(car.pos.x, car.pos.z, car.airY, [plan.rules.optionalSector.edgeId]) : undefined,
+      show: { x: car.pos.x, z: car.pos.z, slipAngle, supported, gates,
+        controlled: supported && car.speed > 5 && slipAngle >= 10 && slipAngle <= 55 && trafficHit <= 0 && res.impact === 0 },
+    });
+    if (result) {
+      this.audio.updateEngine(0, 0, 0);
+      void this.saveSeasonResult();
+      return;
+    }
+    if (stopIndex !== run.state.delivery?.stopIndex || gates?.length) this.updateSeasonDestination();
+    this.audio.updateEngine(Math.min(1, Math.abs(res.speed) / car.spec.topSpeed), input.throttle, Math.min(1, res.drift / 14));
+    this.shake = Math.max(0, this.shake - dt * 2.2);
+    this.tickHud(dt);
+  }
+
+  private stepSeasonCompetition(dt: number, run: SeasonRun, competition: CompetitionDriving, input: Parameters<Car["step"]>[1]): void {
+    const { car, world } = this;
+    const previousGate = competition.nextGate;
+    const { judge, restartCountdown, impact = 0 } = competition.step(dt, input, world, false);
+    if (impact >= 3) {
+      this.audio.thud(Math.min(1, impact / 16));
+      this.shake = Math.min(1, this.shake + impact * 0.05);
+    }
+    this.shake = Math.max(0, this.shake - dt * 2.2);
+    const support = world.roadSupportAt(car.pos.x, car.pos.z, car.airY);
+    const result = run.step({
+      vehicle: { carId: run.state.plan.vehicle.carId, maxHp: 100, ...competition.body },
+      position: { x: car.pos.x, z: car.pos.z, layerId: support?.layerId ?? null, edgeId: support?.edgeId },
+      speed: car.vel.length(), judge, deferCompetitionFailure: true,
+    });
+    if (result) {
+      this.audio.updateEngine(0, 0, 0);
+      void this.saveSeasonResult();
+      return;
+    }
+    if (restartCountdown) {
+      this.countdownLeft = 3000;
+      this.nitroFuel = 100;
+      this.toast(restartCountdown);
+      this.updateCountdown();
+      this.updateHud();
+    }
+    if (restartCountdown || competition.nextGate !== previousGate) this.updateSeasonDestination();
+    this.audio.updateEngine(Math.min(1, Math.abs(car.speed) / car.spec.topSpeed), input.throttle, 0);
+    this.tickHud(dt);
+  }
+
+  private updateSeasonHud(run: SeasonRun): void {
+    const target = this.seasonMarker()?.point;
+    const route = this.seasonCard?.route.crossingAlternatives;
+    const activeCrossing = route && this.seasonGates?.nextGateIds.includes(route.level) ? this.world.crossing?.status : undefined;
+    this.paintSeasonHud({
+      attempt: run.state, title: this.seasonCard?.title ?? "",
+      gatesComplete: currentStopGatesCleared(run.state) || this.seasonGates?.complete, competition: this.seasonCompetition,
+      speed: this.car.speed, cargo: this.car.cargo, nitro: this.nitroFuel,
+      reverseGate: this.seasonCard?.route.gates?.some(gate => gate.gear === "reverse"
+        && this.seasonGates?.nextGateIds.includes(gate.id)),
+      balance: this.profile.money, hasTarget: !!target,
+      crossing: activeCrossing && {
+        ...activeCrossing,
+        kind: this.world.crossing?.kind,
+        canBypass: !!(route && this.seasonGates?.nextGateIds.includes(route.bypass)),
+        onApproach: this.onLevelCrossingApproach(),
+      },
+    });
+    if (target) this.updateNavigation(target);
+    this.drawMinimap();
+  }
+
   private tickHud(dt: number): void {
     this.hudTimer -= dt;
     if (this.hudTimer <= 0) {
@@ -3198,12 +4250,25 @@ export class Game {
   }
 
   private stepPractice(practice: DriftPractice, input: InputState, dt: number): void {
+    const school = this.schoolLesson && TIMUR_LESSONS[this.schoolLesson];
+    const lead = this.schoolLead;
+    const tick = this.schoolTicks++;
+    if (lead && this.schoolLeadPilot) {
+      lead.step(dt, this.schoolLeadPilot.command(lead, this.car, tick, SCHOOL_FINISH, false, 1), this.world);
+    }
+    if (this.schoolAutopilot) input = this.schoolAutopilot.command(this.car, lead ?? this.car, tick, SCHOOL_FINISH, false, 1);
     const from = { x: this.car.pos.x, z: this.car.pos.z };
     const result = this.car.step(dt, { ...input, nitro: false }, this.world);
     const clean = !result.airborne && !result.offRoad && !result.rolled && !this.car.isFlipping && result.impact === 0;
     const controlled = isControlledDrift(input.handbrake, input.steer, result.drift, result.speed, clean);
     this.timeLeft -= dt;
-    const outcome = practice.update(from, this.car.pos, { clean, controlled, dt });
+    const dx = lead ? lead.pos.x - this.car.pos.x : 0;
+    const dz = lead ? lead.pos.z - this.car.pos.z : 0;
+    const gap = Math.hypot(dx, dz);
+    const following = !!lead && clean && gap >= 5 && gap <= 15
+      && dx * Math.sin(this.car.heading) + dz * Math.cos(this.car.heading) >= gap * 0.53;
+    const direction = Math.sign(this.car.vel.x * Math.cos(this.car.heading) - this.car.vel.z * Math.sin(this.car.heading));
+    const outcome = practice.update(from, this.car.pos, { clean, controlled, dt, direction, following });
     this.audio.updateEngine(Math.min(1, Math.abs(result.speed) / this.car.spec.topSpeed), input.throttle, Math.min(1, result.drift / 14));
     if (!outcome && this.timeLeft > 0) {
       this.tickHud(dt);
@@ -3215,9 +4280,12 @@ export class Game {
     const seconds = practice.driftSeconds;
     this.practiceAttempts = [...this.practiceAttempts.slice(-2),
       { number: ++this.practiceAttemptNumber, phase: practice.phase, seconds, ok }];
-    this.lastResult = { ok, mode: "drift-trial", title: ok ? "ДУГА ПРОЙДЕНА" : "ЕЩЁ ПОПЫТКА", lines: [description.message],
+    const demo = !!school && this.schoolDemo;
+    const title = demo ? ok ? "ПОКАЗ ЗАВЕРШЁН" : "ПОКАЗ ПРЕРВАН" : ok ? "УПРАЖНЕНИЕ ПРОЙДЕНО" : "ЕЩЁ ПОПЫТКА";
+    const hint = school && (demo || !outcome) ? school.cue : description.message;
+    this.lastResult = { ok, mode: "drift-trial", title: school ? title : ok ? "ДУГА ПРОЙДЕНА" : "ЕЩЁ ПОПЫТКА", lines: [hint],
       practice: { steps: description.steps, attempts: this.practiceAttempts },
-      metric: { label: "Чистый занос", value: `${shortSeconds(seconds)} с` } };
+      metric: { label: this.schoolLesson === "follow" ? "На линии лидера" : "Чистый занос", value: `${shortSeconds(seconds)} с` } };
     this.order = null;
     this.audio.stopMusic();
     this.audio.updateEngine(0, 0, 0);
@@ -3241,8 +4309,8 @@ export class Game {
     return dx * Math.sin(heading) + dz * Math.cos(heading) > Math.hypot(dx, dz) * 0.7;
   };
 
-  private checkRedLight(prevX: number, prevZ: number): void {
-    if (this.mode !== "delivery" || this.nevaRun || !this.order || this.car.isFlipping) return;
+  private checkRedLight(prevX: number, prevZ: number, onViolation?: (source: string) => void): void {
+    if ((!onViolation && (this.mode !== "delivery" || this.nevaRun || !this.order)) || this.car.isFlipping) return;
     const x = this.car.pos.x;
     const z = this.car.pos.z;
     const spd = Math.abs(this.car.speed);
@@ -3256,12 +4324,15 @@ export class Game {
         if (!crossedIn) return;
         if (isRed) {
           this.redFinedX.set(l, l.phaseId);
-          this.redLightRuns += 1;
-          this.profile.stats.redLights += 1;
-          this.grantAchievements();
-          this.applyFine("Проезд на красный!");
+          if (onViolation) onViolation(`signal:${l.cx},${l.cz}:${l.phaseId}`);
+          else {
+            this.redLightRuns += 1;
+            this.profile.stats.redLights += 1;
+            this.grantAchievements();
+            this.applyFine("Проезд на красный!");
+          }
         } else if (
-          spd > 12 &&
+          !onViolation && spd > 12 &&
           this.elapsed - (this.greenCooldown.get(l) ?? -10) > 4
         ) {
           this.greenCooldown.set(l, this.elapsed);
@@ -3522,7 +4593,7 @@ export class Game {
       p.bestEarn = Math.max(p.bestEarn, reward);
 
       this.grantAchievements(false);
-      this.persistProfile();
+      void this.persistProfile(this.captureCareerBody());
       this.lastResult = { ok: stagePassed, lines:[...careerLines,...lines], mode: this.mode, record:recordLabel, rewards:[{label:"За заезд",amount:reward}], metric: careerMetric ?? (this.mode === "drift-trial"
         ? { label: "Очки за дрифт", value: String(driftScore) }
         : { label: ok ? "Время на финише" : "Время в заезде", value: `${lapSeconds(elapsed)} с` }), title: event ? (stagePassed ? "ЭТАП ПРОЙДЕН" : "ЦЕЛЬ НЕ ВЫПОЛНЕНА") : title };
@@ -3588,7 +4659,7 @@ export class Game {
       this.audio.fail();
     }
     this.grantAchievements(false);
-    this.persistProfile();
+    void this.persistProfile(this.captureCareerBody());
     this.lastResult = { ok:stagePassed, lines:[...careerLines,...lines], record:recordLabel, rewards,
       gauges: ok || event ? [{kind:"cargo",value:this.car.cargo},{kind:"body",value:this.car.hp}] : [{kind:"body",value:this.car.hp}],
       metric:careerMetric ?? (ok
@@ -3612,7 +4683,7 @@ export class Game {
       const score = radioScore(run.packets, timeLeft, this.car.hp);
       metric = { label: "Очки за операцию", value: String(score) };
       const medal = radioMedal(score);
-      const best = saveRecord(p.records, this.world.mapId, "radio-silence", p.carId, score);
+      const best = saveRecord(p.records, this.legacyWorldMapId, "radio-silence", p.carId, score);
       const reward = modeReward("radio-silence", medal, score);
       p.money += reward;
       p.totalEarn += reward;
@@ -3691,9 +4762,10 @@ export class Game {
     this.hNavigation.setAttribute("aria-label", `Направление к цели, ${distance} м по прямой`);
     let point = this.markedDeliveryGuide?.(this.car.pos, dest);
     if (!point) {
+      const layout = this.world.navigationLayout;
       let guide = this.routeGuide;
-      if (!guide || guide.world !== this.world || guide.x !== dest.x || guide.z !== dest.z) {
-        guide = { world: this.world, ...dest, aim: guideAlongRoads(this.world.layout, dest) };
+      if (!guide || guide.layout !== layout || guide.x !== dest.x || guide.z !== dest.z) {
+        guide = { layout, ...dest, aim: guideAlongRoads(layout, dest) };
         this.routeGuide = guide;
       }
       point = guide.aim(this.car.pos);
@@ -3713,13 +4785,14 @@ export class Game {
     if (this.hCombo.hidden) return;
     if (this.practiceRun) {
       const time = this.practiceRun.driftSeconds;
-      const reached = time + 1e-9 >= PRACTICE_MIN_SECONDS;
+      const target = this.practiceRun.minimumSeconds;
+      const reached = time + 1e-9 >= target;
       this.hCombo.setAttribute("aria-label", "Подсказка тренировки дрифта");
       this.hComboTotal.textContent = `${(Math.floor(time * 10 + 1e-6) / 10).toFixed(1).replace(".", ",")} с`;
-      this.hComboMultiplier.textContent = reached ? "✓" : "/ 0,6 с";
-      this.hComboStatus.textContent = PRACTICE_PHASES[this.practiceRun.phase];
+      this.hComboMultiplier.textContent = reached ? "✓" : `/ ${shortSeconds(target)} с`;
+      this.hComboStatus.textContent = this.schoolLesson === "follow" ? "Держи 5–15 м за Тимуром" : PRACTICE_PHASES[this.practiceRun.phase];
       this.hCombo.dataset.state = reached ? "banked" : this.practiceRun.phase === "hold" ? "live" : "ready";
-      this.hCombo.style.setProperty("--combo-progress", String(Math.min(1, time / PRACTICE_MIN_SECONDS)));
+      this.hCombo.style.setProperty("--combo-progress", String(Math.min(1, time / target)));
       return;
     }
     if (isTokyoCareerDrift(this.activeEvent)) {
@@ -3765,6 +4838,7 @@ export class Game {
   }
 
   private updateHud(): void {
+    if (this.seasonRun) return this.updateSeasonHud(this.seasonRun);
     if (!this.order) return;
     const o = this.order;
     const radio = this.radioRun;
@@ -3842,7 +4916,8 @@ export class Game {
       this.readyFlagged = true;
       (window as unknown as { __GAME_READY__: boolean }).__GAME_READY__ = true;
     }
-    // menu screens show the showroom turntable instead of the city
+    // Season menus and scenes already draw their own backgrounds.
+    if (PRODUCTION_SEASON && this.screen.startsWith("season") && !this.showroomStage) return;
     if (SHOWROOM_SCREENS.has(this.screen)) {
       this.renderShowroom(dt);
       return;
@@ -3859,8 +4934,12 @@ export class Game {
     // camera follow
     const fwd = this.car.forward(this.camForward);
     const portrait = window.innerHeight > window.innerWidth;
-    const dist = portrait ? 11.5 : 9;
-    const height = portrait ? 5.6 : 4.2;
+    const pairStart = Boolean(this.seasonCompetition && this.countdownLeft > 0);
+    const tandem = this.seasonCompetition?.scenario.family === "tandem" ? this.seasonCompetition.rival : undefined;
+    const behind = tandem ? (this.car.pos.x - tandem.pos.x) * fwd.x + (this.car.pos.z - tandem.pos.z) * fwd.z : 0;
+    const room = Math.max(pairStart ? 4 : 0, Math.min(8, Math.max(0, behind - (pairStart ? 0 : 2))));
+    const dist = (portrait ? 11.5 : 9) + room;
+    const height = (portrait ? 5.6 : 4.2) + room * 0.45;
     const desired = this.camDesired.set(
       this.car.pos.x - fwd.x * dist,
       height,
@@ -3962,15 +5041,22 @@ export class Game {
     this.rewardDialog?.close();
     this.stop();
     document.removeEventListener("visibilitychange", this.visibilityChanged);
-    window.removeEventListener("storage", this.storageChanged);
+    if (PRODUCTION_SEASON) {
+      window.removeEventListener("blur", this.pauseForBackground);
+      this.portraitOrientation.removeEventListener("change", this.pauseOnRotation);
+    }
+    window.removeEventListener("focus", this.refreshProfile);
+    this.profileStore.dispose();
     window.removeEventListener("resize", this.resize);
     this.showroomObserver.disconnect();
     this.audio.dispose();
     this.input.dispose();
+    this.seasonCompetition?.rival.dispose();
     this.careerCar.dispose();
     this.nevaCar?.dispose();
     this.radioCar?.dispose();
     this.practiceCar?.dispose();
+    this.schoolLead?.dispose();
     this.roadside.dispose();
     this.showroom.dispose();
     for (const model of this.heroModels.values()) {

@@ -6,7 +6,7 @@ export const PRACTICE_MIN_SECONDS = 0.6;
 const GATE_HALF_WIDTH = 6;
 
 export type PracticePhase = "approach" | "hold" | "exit";
-export type PracticeOutcome = "passed" | "short-drift" | "unclean" | "missed-middle";
+export type PracticeOutcome = "passed" | "short-drift" | "unclean" | "missed-middle" | "no-transition" | "lead-gap";
 type PracticeFault = "contact" | "off-road" | "flight";
 type PracticeStep = "done" | "retry" | "waiting";
 const PRACTICE_STEPS = ["approach", "hold", "exit"] as const;
@@ -29,6 +29,8 @@ export function describePracticeAttempt(
   const hints = {
     unclean: FAULT_HINT[fault],
     "short-drift": "Нужно 0,6 с чистого заноса. Удерживай руль и ручник чуть дольше в дуге.",
+    "no-transition": "На прямой отпусти ручник, затем наведи машину в противоположную дугу.",
+    "lead-gap": "Оставь между машинами 5–15 м и заходи в поворот следом за Тимуром.",
     "missed-middle": "Пропущена середина дуги. Следуй по розовым штрихам до жёлтой линии.",
     passed: "Чистый занос и выход через жёлтую линию.",
     timeout: TIMEOUT_HINT[phase],
@@ -41,7 +43,18 @@ export function describePracticeAttempt(
   };
 }
 
-interface PracticeFrame { dt: number; controlled: boolean; clean: boolean }
+interface PracticeFrame {
+  dt: number;
+  controlled: boolean;
+  clean: boolean;
+  direction?: number;
+  following?: boolean;
+}
+interface PracticeOptions {
+  minimumSeconds?: number;
+  oppositeDirections?: boolean;
+  followLead?: boolean;
+}
 interface Gate extends CityPoint { dx: number; dz: number }
 
 function gateAt(line: readonly CityPoint[], index: number): Gate {
@@ -70,10 +83,11 @@ export class DriftPractice {
   private readonly exitGate: Gate;
   private currentPhase: PracticePhase = "approach";
   private controlledTime = 0;
+  private directionMask = 0;
   private passedMiddle = false;
   private finished = false;
 
-  constructor(line: readonly CityPoint[]) {
+  constructor(line: readonly CityPoint[], private readonly options: PracticeOptions = {}) {
     if (line.length < 3) throw new Error("Drift practice needs an entry, a midpoint, and an exit");
     this.entryGate = gateAt(line, 0);
     this.middleGate = gateAt(line, Math.floor(line.length / 2));
@@ -82,6 +96,7 @@ export class DriftPractice {
 
   get phase(): PracticePhase { return this.currentPhase; }
   get driftSeconds(): number { return this.controlledTime; }
+  get minimumSeconds(): number { return this.options.minimumSeconds ?? PRACTICE_MIN_SECONDS; }
 
   update(from: CityPoint, to: CityPoint, frame: PracticeFrame): PracticeOutcome | null {
     if (this.finished) return null;
@@ -104,14 +119,19 @@ export class DriftPractice {
     const end = crossedExit ? exit : 1;
     const middle = crossingFraction(this.middleGate, from, to);
     if (middle !== null && middle >= start && middle <= end) this.passedMiddle = true;
-    if (frame.controlled) this.controlledTime += frame.dt * (end - start);
+    if (this.options.followLead ? frame.following : frame.controlled) {
+      this.controlledTime += frame.dt * (end - start);
+      if (frame.direction) this.directionMask |= frame.direction > 0 ? 1 : 2;
+    }
 
-    const hasDrift = this.controlledTime + 1e-9 >= PRACTICE_MIN_SECONDS;
+    const hasDrift = this.controlledTime + 1e-9 >= this.minimumSeconds;
     if (this.passedMiddle && hasDrift) this.currentPhase = "exit";
     if (!crossedExit) return null;
 
     this.finished = true;
     if (!this.passedMiddle) return "missed-middle";
+    if (this.options.followLead && !hasDrift) return "lead-gap";
+    if (this.options.oppositeDirections && this.directionMask !== 3) return "no-transition";
     return hasDrift ? "passed" : "short-drift";
   }
 }

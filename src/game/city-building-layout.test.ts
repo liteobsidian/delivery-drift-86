@@ -119,14 +119,16 @@ describe("generated city infill", () => {
     for (const id of ["tokyo", "yokohama"] as const) {
       const layout = cityLayoutFor(id);
       const sites = generateCityBuildingSites(layout);
-      for (let i = 0; i < sites.length; i++) {
-        for (let j = i + 1; j < sites.length; j++) {
-          expect(rectsOverlap(sites[i], sites[j]), `${id} buildings overlap at ${sites[i].x},${sites[i].z}`).toBe(false);
+      const overlaps: string[] = [];
+      for (const [index, site] of sites.entries()) {
+        for (let other = index + 1; other < sites.length; other++) {
+          if (rectsOverlap(site, sites[other])) overlaps.push(`buildings ${index} and ${other} at ${site.x},${site.z}`);
         }
         for (const authored of layout.portSites) {
-          expect(rectsOverlap(sites[i], authored), `${id} building overlaps an authored facility`).toBe(false);
+          if (rectsOverlap(site, authored)) overlaps.push(`building ${index} and port facility at ${authored.x},${authored.z}`);
         }
       }
+      expect(overlaps, `${id} overlapping footprints`).toEqual([]);
     }
   });
 

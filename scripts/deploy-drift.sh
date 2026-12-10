@@ -14,6 +14,10 @@ test -s "$dist_dir/index.html"
 test -s "$dist_dir/asset-worker.js"
 shopt -s nullglob
 assets=("$dist_dir"/assets/*)
+root_files=(asset-worker.js)
+for name in ASSET-CREDITS.txt Rubik-OFL.txt dependency-licenses.md delivery-drift.svg SHA256SUMS; do
+  if [[ -s "$dist_dir/$name" ]]; then root_files+=("$name"); fi
+done
 if (( ${#assets[@]} == 0 )); then
   echo "No Vite assets in $dist_dir." >&2
   exit 1
@@ -38,8 +42,10 @@ HOST_KEY
     printf 'put "%s" "assets/.%s.upload"\n' "$asset" "$name"
     printf 'rename "assets/.%s.upload" "assets/%s"\n' "$name" "$name"
   done
-  printf 'put "%s/asset-worker.js" ".asset-worker.js.upload"\n' "$dist_dir"
-  printf '%s\n' 'rename ".asset-worker.js.upload" asset-worker.js'
+  for name in "${root_files[@]}"; do
+    printf 'put "%s/%s" ".%s.upload"\n' "$dist_dir" "$name" "$name"
+    printf 'rename ".%s.upload" "%s"\n' "$name" "$name"
+  done
   printf 'put "%s/index.html" ".index.html.upload"\n' "$dist_dir"
   printf '%s\n' 'rename ".index.html.upload" index.html'
 } > "$temp_dir/upload.sftp"
@@ -61,7 +67,7 @@ verify_file() {
 }
 
 verify_file "$dist_dir/index.html" "$site/"
-verify_file "$dist_dir/asset-worker.js" "$site/asset-worker.js"
+for name in "${root_files[@]}"; do verify_file "$dist_dir/$name" "$site/$name"; done
 pending=()
 wait_pending() {
   local pid

@@ -77,8 +77,17 @@ try {
 
   await page.reload();
   await garage();
-  assert.deepEqual(await page.evaluate(key => JSON.parse(localStorage.getItem(key)).vehicleLooks.ae86, key),
-    { paint: "red", wrap: "six-seven", rims: "te37" });
+  const savedLook = await page.evaluate(() => new Promise((resolve, reject) => {
+    const opening = indexedDB.open("delivery-drift-profile");
+    opening.onerror = () => reject(opening.error);
+    opening.onsuccess = () => {
+      const db = opening.result;
+      const reading = db.transaction("profiles").objectStore("profiles").get("local");
+      reading.onsuccess = () => { db.close(); resolve(reading.result.garage.looks.ae86); };
+      reading.onerror = () => { db.close(); reject(reading.error); };
+    };
+  }));
+  assert.deepEqual(savedLook, { paint: "red", wrap: "six-seven", rims: "te37" });
   await page.setViewportSize({ width: 568, height: 320 });
   await control("livery-open").tap();
   assert(await fit(), "568px style gallery must fit");

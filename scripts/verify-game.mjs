@@ -20,6 +20,7 @@ import { createServer } from "node:http";
 import { readdir, readFile } from "node:fs/promises";
 import { mkdirSync } from "node:fs";
 import { buildForVerification } from "./verification-build.mjs";
+import { graphicsArgs } from "./verification-graphics.mjs";
 import { scaleMoney } from "../src/game/economy.ts";
 import { formatCompactNumber } from "../src/game/number-format.ts";
 import { extname, join, resolve, sep } from "node:path";
@@ -93,8 +94,8 @@ let browser;
 for (const exe of [null, ...CANDIDATES]) {
   try {
     browser = await chromium.launch(exe
-      ? { executablePath: exe, args: ["--no-sandbox", "--disable-gpu-sandbox", "--use-gl=swiftshader"] }
-      : {});
+      ? { executablePath: exe, args: ["--no-sandbox", "--disable-gpu-sandbox", ...graphicsArgs] }
+      : { args: graphicsArgs });
     break;
   } catch { /* try the next one */ }
 }
@@ -163,34 +164,24 @@ if (await page.locator('[data-a="event-dismiss"]').count()) fail("Weekly event p
 await page.evaluate(() => window.__gameDebug?.exitMode?.());
 if (await page.locator('[data-a="event-dismiss"]').count()) fail("Dismissed weekly event reappeared in the same week");
 await page.waitForFunction(() => window.__gameDebug.showroom().state === "ready");
-const beforeCover = carsRequested().length;
 await page.locator('[data-a="cars"]').click();
-const coverButton = page.locator('[data-a="inspect-next-car"]');
-const rosterSize = Number((await page.locator(".car-counter").innerText()).split("/").at(-1));
 const openCars = page.locator(".garage-roster button[data-a^='inspect:']");
-if (await coverButton.count() !== 1 || await openCars.count() !== 1 ||
-    await openCars.first().getAttribute("data-a") !== "inspect:ae86" ||
-    await page.locator(".garage-tab-obscured").count() !== rosterSize - 2) {
-  fail("The starter garage did not expose exactly one covered car");
+if (await openCars.count() !== 13 || await openCars.first().getAttribute("data-a") !== "inspect:vaz2107turbo") {
+  fail("The garage did not list the 13 cars in purchase order");
 }
 const cardWidths = await page.locator(".garage-roster .garage-tab")
   .evaluateAll(cards => cards.map(card => card.getBoundingClientRect().width));
 if (Math.max(...cardWidths) - Math.min(...cardWidths) > 1) {
-  fail("The starter garage cards do not share the same width");
+  fail("The garage cards do not share the same width");
 }
-await coverButton.press("Enter");
-await page.locator('[data-showroom-stage][data-car="covered"][data-model="covered"]').waitFor();
-const coverArt = page.locator(".garage-cover-art");
-if (!(await coverArt.isVisible()) || !(await coverArt.evaluate(image => image.decode().then(() => image.naturalWidth > 0)))) {
-  fail("The covered car artwork did not render");
+await page.locator('[data-a="inspect:350z"]').press("Enter");
+await page.locator('[data-showroom-stage][data-car="350z"][data-model="ready"]').waitFor();
+if (!(await page.locator('[data-a="buy:350z"]').isDisabled()) ||
+    !(await page.locator(".garage-detail").getByText(/Предыдущая машина · Nissan Silvia/).isVisible())) {
+  fail("The garage let an AE86 owner skip the Silvia or omitted the required car");
 }
-if (await page.locator(".garage-specs, [data-a^='buy:'], [data-a='inspect:supra']").count()) {
-  fail("The covered car exposed its specs, purchase or identity");
-}
-if (carsRequested().length !== beforeCover) fail("The covered car fetched an unrevealed GLB");
-await page.locator('[data-a="car-next"]').click();
+await page.locator('[data-a="inspect:ae86"]').click();
 await page.locator('[data-showroom-stage][data-car="ae86"][data-model="ready"]').waitFor();
-if (await coverArt.isVisible()) fail("Covered car artwork obscured an unlocked car");
 await page.locator('[data-a="back"]').click();
 await page.locator('[data-a="play"]').click();
 await page.locator('[data-a="back"]').click();
@@ -228,20 +219,12 @@ await eventPage.locator('[data-a="event-start"]').click();
 await eventPage.locator('[data-a="tut-ok"]').click();
 if (await eventPage.evaluate(() => window.__gameDebug?.screen?.()) !== "playing") fail("Weekly event start action did not start its route");
 if (!(await eventPage.evaluate(() => window.__gameDebug?.weeklyEventSeen?.()))) fail("Starting the weekly event did not record it as seen");
-await eventPage.evaluate(() => {
-  const key = "delivery-drift-86-save-v2";
-  const profile = JSON.parse(localStorage.getItem(key));
-  profile.weeklyCompletions[window.__gameDebug.weekKey()] = window.__gameDebug.weekly();
-  profile.weeklyEventWeek = null;
-  localStorage.setItem(key, JSON.stringify(profile));
-});
+await eventPage.evaluate(() => window.__gameDebug.completeWeeklyBoardForTest());
 await eventPage.reload({ waitUntil: "networkidle" });
 if (await eventPage.locator('[data-a="event-start"]').count()) fail("Weekly event offered a replay after all routes were completed");
 await eventPage.evaluate(() => window.__gameDebug.setDeliveriesForTest(8));
-const beforeTestDrive = await eventPage.evaluate(() => localStorage.getItem("delivery-drift-86-save-v2"));
+const beforeTestDrive = await eventPage.evaluate(async () => JSON.stringify(await window.__gameDebug.savedProfile()));
 await eventPage.locator('[data-a="cars"]').click();
-await eventPage.locator('[data-a="inspect-next-car"]').click();
-if (await eventPage.locator('[data-a="test-drive"]').count()) fail("The showroom offered a test drive under a cover");
 await eventPage.locator('[data-a="inspect:supra"]').click();
 await eventPage.locator('[data-a="test-drive"]').click();
 const testDriveHelp = eventPage.locator('dialog[open] [data-a="tut-ok"]');
@@ -251,7 +234,7 @@ if (await eventPage.evaluate(() => window.__gameDebug.practice()?.car) !== "supr
 await eventPage.evaluate(() => window.__gameDebug.setElapsedForTest(19.99));
 await eventPage.locator('[data-a="test-drive-return"]').click();
 if (await eventPage.locator('[data-a="inspect:supra"]').getAttribute("aria-pressed") !== "true" ||
-    await eventPage.evaluate(() => localStorage.getItem("delivery-drift-86-save-v2")) !== beforeTestDrive) {
+    await eventPage.evaluate(async () => JSON.stringify(await window.__gameDebug.savedProfile())) !== beforeTestDrive) {
   fail("Test drive lost the showroom selection or changed the save");
 }
 await eventPage.close();
@@ -423,7 +406,7 @@ await page.screenshot({ path: join(SHOTS, "07-yokohama-network.png") });
 await page.evaluate(() => window.__gameDebug.teleport(45, 47, 0));
 await page.waitForTimeout(900);
 await page.screenshot({ path: join(SHOTS, "08-yokohama-quay.png") });
-const savedMap = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2") ?? "{}").mapId);
+const savedMap = await page.evaluate(async () => (await window.__gameDebug.savedProfile() ?? {}).mapId);
 if (savedMap !== "yokohama") fail("The selected map was not saved to the player profile");
 await page.evaluate(() => window.__gameDebug?.exitMode?.());
 await page.locator('[data-a="play"]').click();
@@ -482,7 +465,7 @@ if ((await page.evaluate(() => window.__gameDebug?.weeklyProgress?.()?.completed
 if (await page.locator('.finish-puzzle').count()) fail("The puzzle appeared after the second race");
 await page.locator('[data-a="menu"]').click();
 await page.locator('[data-a="profile"]').click();
-if (!(await page.evaluate(() => Object.keys((JSON.parse(localStorage.getItem("delivery-drift-86-save-v2") ?? "{}").records ?? {})).some((key) => key.includes(":delivery:"))))) fail("Delivery personal records were not saved");
+if (!(await page.evaluate(async () => Object.keys(((await window.__gameDebug.savedProfile() ?? {}).records ?? {})).some((key) => key.includes(":delivery:"))))) fail("Delivery personal records were not saved");
 await page.locator('[data-a="back"]').click();
 await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
 if (Math.abs(await page.evaluate(() => window.__gameDebug.showroom().angle) - restoredTitle.angle) > .0001)
@@ -492,7 +475,7 @@ if (Math.abs(await page.evaluate(() => window.__gameDebug.showroom().angle) - re
 // Both short modes can start, complete, and be replayed without counting as deliveries.
 await page.evaluate(() => window.__gameDebug?.setDeliveriesForTest?.(0));
 for (const [mode, label] of [["drift-trial", "DRIFT TRIAL"], ["time-attack", "TIME ATTACK"]]) {
-  const before = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2") ?? "{}"));
+  const before = await page.evaluate(async () => (await window.__gameDebug.savedProfile() ?? {}));
   await page.locator('[data-a="play"]').click();
   if (mode === "drift-trial") await page.screenshot({ path: join(SHOTS, "mode-picker.png") });
   await page.locator(`[data-a="activity:${mode}"]`).click();
@@ -554,7 +537,7 @@ for (const [mode, label] of [["drift-trial", "DRIFT TRIAL"], ["time-attack", "TI
   }
   if (!(await page.getByText(label, { exact: true }).count())) fail(`${label} did not show its result`);
   if (!(await page.locator(".result.ok").count())) fail(`${label} did not finish successfully`);
-  const after = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2") ?? "{}"));
+  const after = await page.evaluate(async () => (await window.__gameDebug.savedProfile() ?? {}));
   const expectedReward = scaleMoney(mode === "drift-trial" ? 450 : 1100);
   if (after.deliveries !== before.deliveries) fail(`${label} incorrectly counted as a delivery`);
   if (after.money < before.money + expectedReward) fail(`${label} did not pay its medal reward`);
@@ -585,12 +568,12 @@ for (const [mode, label] of [["drift-trial", "DRIFT TRIAL"], ["time-attack", "TI
     await puzzle.getByText('Открыта ливрея «Янтарь порта»!').waitFor();
     await puzzle.getByRole("button", {name:"Готово"}).click();
     await offer.waitFor({state:"hidden"});
-    const claimed = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")).rewardPuzzle);
+    const claimed = await page.evaluate(async () => (await window.__gameDebug.savedProfile()).rewardPuzzle);
     if (claimed.fragments !== 1 || claimed.available) fail("Solving the puzzle did not consume the offer and save its reward");
     await page.setViewportSize({ width: 1280, height: 720 });
   }
   await page.screenshot({ path: join(SHOTS, `mode-${mode}-result.png`) });
-  const hasRecord = await page.evaluate((mode) => Object.keys((JSON.parse(localStorage.getItem("delivery-drift-86-save-v2") ?? "{}").records ?? {})).some((key) => key.includes(mode === "time-attack" ? ":time-attack-course-v1:" : `:${mode}:`)), mode);
+  const hasRecord = await page.evaluate(async (mode) => Object.keys(((await window.__gameDebug.savedProfile() ?? {}).records ?? {})).some((key) => key.includes(mode === "time-attack" ? ":time-attack-course-v1:" : `:${mode}:`)), mode);
   if (!hasRecord) fail(`${label} personal record was not saved`);
   if (mode === "time-attack") {
     await page.locator('[data-a="replay"]').press("Enter");
@@ -618,15 +601,16 @@ await page.locator('[data-a="cars"]').click();
 for (const [carId, name] of [["silvia", "Nissan Silvia S15"], ["evo", "Mitsubishi Lancer Evo IX"]]) {
   await page.locator(`[data-a="inspect:${carId}"]`).click();
   const car = page.locator(".garage-detail").filter({ hasText: name });
-  if (await car.locator(`[data-a="buy:${carId}"]`).count() !== 1 || !/^Доступна(?: · .+)?$/.test(await car.locator(".garage-status").textContent() ?? "")) {
-    fail(`${name} did not unlock from its mode medal`);
+  const button = car.locator(`[data-a="buy:${carId}"]`);
+  if (await button.count() !== 1 || await button.isDisabled() !== (carId === "evo")) {
+    fail(`${name} did not require ownership of its immediate predecessor`);
   }
 }
 await page.locator('[data-showroom-stage][data-car="evo"][data-model="ready"]').waitFor();
 if (await page.getByText("Перетащи, чтобы повернуть", { exact: false }).count()) fail("The showroom still explains the rotation gesture");
 await page.screenshot({ path: join(SHOTS, "mode-unlocked-cars.png") });
 await page.locator('[data-a="back"]').click();
-const beforeUnlimited = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2") ?? "{}").deliveries);
+const beforeUnlimited = await page.evaluate(async () => (await window.__gameDebug.savedProfile() ?? {}).deliveries);
 for (let i = 0; i < 2; i++) {
   await page.locator('[data-a="play"]').click();
   await page.locator('[data-a="activity:delivery"]').click();
@@ -637,7 +621,7 @@ for (let i = 0; i < 2; i++) {
   await page.evaluate(() => window.__gameDebug?.finishDelivery?.());
   await page.locator('[data-a="menu"]').click();
 }
-const afterUnlimited = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2") ?? "{}").deliveries);
+const afterUnlimited = await page.evaluate(async () => (await window.__gameDebug.savedProfile() ?? {}).deliveries);
 if (afterUnlimited !== beforeUnlimited + 2) fail("Ordinary deliveries were not available repeatedly");
 
 // 1) The canvas must actually render content (not a black screen). Judge by reading the drawing
@@ -915,7 +899,7 @@ await page.evaluate(() => window.__gameDebug.teleport(58, -116));
 await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
 await page.locator(".finish-gauge").filter({hasText:"Груз"}).getByText("95%", {exact:true}).waitFor();
 await page.locator(".result-lines").getByText("Следующая звезда · Сохранить 96% груза", {exact:true}).waitFor();
-if (await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")).career["tokyo-delivery"]) !== 2) {
+if (await page.evaluate(async () => (await window.__gameDebug.savedProfile()).career["tokyo-delivery"]) !== 2) {
   fail("Cargo display and career stars disagreed at the third-star threshold");
 }
 await page.locator('[data-a="career-next"]').click();
@@ -962,16 +946,16 @@ const finalTutorial = page.locator('dialog.tutorial[open] [data-a="tut-ok"]');
 if (await finalTutorial.isVisible()) await finalTutorial.click();
 await waitForRaceStart(page);
 await page.locator(".hud-order").filter({hasText: "Восточный поворот"}).waitFor();
-const freeLapRecord = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")).records["tokyo:time-attack-course-v1:ae86"]);
+const freeLapRecord = await page.evaluate(async () => (await window.__gameDebug.savedProfile()).records["tokyo:time-attack-course-v1:ae86"]);
 for (const [index, gate] of careerFinal.course.checkpoints.entries()) {
   await page.evaluate(({x,z}) => window.__gameDebug.teleport(x,z), gate);
   await page.waitForFunction(expected => window.__gameDebug.modeState().checkpoint === expected, index + 1);
 }
 await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
-const careerSave = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
+const careerSave = await page.evaluate(async () => (await window.__gameDebug.savedProfile()));
 if (!careerSave.career["tokyo-time-attack"] || !careerSave.records["tokyo:career-outer-ring-v1:ae86"] ||
   careerSave.records["tokyo:time-attack-course-v1:ae86"] !== freeLapRecord) fail("Career final did not preserve independent lap records");
-const profileBeforePractice = await page.evaluate(() => localStorage.getItem("delivery-drift-86-save-v2"));
+const profileBeforePractice = await page.evaluate(async () => JSON.stringify(await window.__gameDebug.savedProfile()));
 await page.locator('[data-a="menu"]').click();
 await page.locator('[data-a="play"]').click();
 await page.locator('[data-a="drift-practice"]').click();
@@ -998,7 +982,7 @@ const practiceRetry = await page.evaluate(() => ({...window.__gameProbe(), ...wi
 if (JSON.stringify(practiceStart) !== JSON.stringify(practiceRetry)) fail("A practice retry did not reset the same position and phase");
 await page.keyboard.press("Escape");
 await page.locator('[data-a="quit"]').click();
-if (await page.evaluate(() => localStorage.getItem("delivery-drift-86-save-v2")) !== profileBeforePractice) fail("Practice modified the saved profile");
+if (await page.evaluate(async () => JSON.stringify(await window.__gameDebug.savedProfile())) !== profileBeforePractice) fail("Practice modified the saved profile");
 
 await page.setViewportSize({ width: 960, height: 540 });
 await page.locator('[data-a="play"]').click();
@@ -1095,7 +1079,7 @@ await page.evaluate(() => {
 });
 await page.waitForFunction(() => window.__gameDebug.carVisualHeight() < -0.5);
 await page.locator(".result.bad").getByText("Машина затонула.").waitFor();
-const drownedSave = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
+const drownedSave = await page.evaluate(async () => (await window.__gameDebug.savedProfile()));
 if (drownedSave.career["spb-delivery"]) fail("A run that ended in open water awarded career stars");
 await page.locator('[data-a="career-next"]').click();
 await waitForRaceStart(page);
@@ -1127,7 +1111,7 @@ await page.evaluate(() => window.__gameDebug.teleport(44, 145));
 await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
 await page.locator(".finish-reward").filter({hasText:"Чистый съезд с моста"}).getByText(`₽${formatCompactNumber(scaleMoney(160))}`, {exact:true}).waitFor();
 await page.locator(".result-lines").getByText("Получен комплект AE86 · Ледорез", {exact:true}).waitFor();
-if (!(await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")).neva.bridgeRim))) {
+if (!(await page.evaluate(async () => (await window.__gameDebug.savedProfile()).neva.bridgeRim))) {
   fail("A clean West Bridge delivery did not save its AE86 rim reward");
 }
 
@@ -1207,7 +1191,7 @@ for (const chapter of laterChapters) {
   }
   await page.getByText("ЭТАП ПРОЙДЕН", {exact:true}).waitFor();
 }
-const completedCareer = await page.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
+const completedCareer = await page.evaluate(async () => (await window.__gameDebug.savedProfile()));
 if (Object.keys(completedCareer.career).length !== 15 || !completedCareer.records["sochi:career-black-sea-loop-v1:ae86"]) {
   fail("The coast final did not persist completion of all career stages");
 }
@@ -1224,12 +1208,13 @@ await mobile.addInitScript(() => {
     "tokyo:time-attack-course-v1:ae86": "invalid",
     "tokyo:drift-trial:ae86": 260,
   }));
-  const set = Storage.prototype.setItem;
-  Storage.prototype.setItem = function (key, value) {
-    if (key === "delivery-drift-86-save-v2" && window.denyProfileWrite) {
-      throw new DOMException("Temporarily blocked", "QuotaExceededError");
+  const put = IDBObjectStore.prototype.put;
+  IDBObjectStore.prototype.put = function (...args) {
+    const writing = put.apply(this, args);
+    if (this.name === "profiles" && window.denyProfileWrite) {
+      writing.addEventListener("success", () => this.transaction.abort(), { once: true });
     }
-    return set.call(this, key, value);
+    return writing;
   };
 });
 await mobile.goto(`http://127.0.0.1:${port}/`);
@@ -1309,6 +1294,7 @@ await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: 
 if (!(await handbrake.evaluate((button) => button.classList.contains("on")))) fail("The handbrake did not accept a new touch after rotation");
 await touch.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
 await touch.detach();
+const beforeWeeklySave = await mobile.evaluate(() => window.__gameDebug.savedProfile());
 await mobile.clock.setFixedTime(new Date("2026-11-23T00:00:02Z"));
 await mobile.evaluate(() => {
   window.denyProfileWrite = true;
@@ -1317,11 +1303,13 @@ await mobile.evaluate(() => {
 await mobile.locator(".result.ok").waitFor();
 if (!(await mobile.getByText("Маршруты недели от 2026-11-16: 1/3", { exact: true }).isVisible())) fail("Weekly finish was credited to the wrong week");
 const notice = mobile.locator(".save-notice");
-if (!(await notice.isVisible())) fail("Write failure did not show the persistent save warning");
+await notice.waitFor({ state: "visible" });
+const afterAbort = await mobile.evaluate(() => window.__gameDebug.savedProfile());
+if (JSON.stringify(afterAbort) !== JSON.stringify(beforeWeeklySave)) fail("An aborted weekly transaction changed the saved profile");
 await mobile.evaluate(() => { window.denyProfileWrite = false; });
 await notice.getByRole("button").tap();
-if (await notice.isVisible()) fail("Save warning remained after a successful retry");
-const saved = await mobile.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
+await notice.waitFor({ state: "hidden" });
+const saved = await mobile.evaluate(async () => (await window.__gameDebug.savedProfile()));
 if (saved.money <= scaleMoney(21000) || saved.deliveries !== 8 || saved.weeklyCompletions["2026-11-16"]?.length !== 1 ||
     saved.weeklyCompletions["2026-11-23"]?.length || saved.mapId !== "tokyo") fail("Retry failed to retain the career and old weekly result");
 
@@ -1364,6 +1352,9 @@ await mobileContext.close();
 
 // A fresh career can lose three separate patrols, submit a record and retry.
 const radioPage = await browser.newPage({ viewport: { width: 1000, height: 620 } });
+await radioPage.addInitScript(() => {
+  localStorage.setItem("delivery-drift-86-save-v2", '{"economyVersion":1,"money":76074,"carId":"ae86","ownedCars":["ae86"]}');
+});
 radioPage.on("pageerror", (error) => consoleErrors.push(String(error)));
 await radioPage.goto(`http://127.0.0.1:${port}/`);
 await radioPage.locator('[data-a="event-dismiss"]').click();
@@ -1409,7 +1400,7 @@ for (let wave = 0; wave < 3; wave++) {
 }
 await radioPage.locator(".result.ok").waitFor();
 await radioPage.screenshot({ path: join(SHOTS, "mode-radio-silence-result.png") });
-const radioSave = await radioPage.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
+const radioSave = await radioPage.evaluate(async () => (await window.__gameDebug.savedProfile()));
 if (radioSave.stats.escapes !== 3 || radioSave.deliveries !== 0 || !radioSave.unlockedAch.includes("escapee") ||
   radioSave.totalEarn !== scaleMoney(1300) || !(radioSave.records["tokyo:radio-silence:ae86"] >= 1250)) {
   fail("Radio Silence did not persist three escapes, the gold payout and the record");
@@ -1430,6 +1421,9 @@ await radioPage.close();
 
 // A fresh career can play the authored contract, share it, and return to its own car.
 const nevaPage = await browser.newPage({ viewport: { width: 1000, height: 650 } });
+await nevaPage.addInitScript(() => {
+  localStorage.setItem("delivery-drift-86-save-v2", '{"economyVersion":1,"money":76074,"carId":"ae86","ownedCars":["ae86"]}');
+});
 nevaPage.on("pageerror", (error) => consoleErrors.push(String(error)));
 await nevaPage.goto(`http://127.0.0.1:${port}/`);
 await nevaPage.locator('[data-a="event-dismiss"]').click();
@@ -1439,9 +1433,9 @@ await nevaPage.locator(".neva-brief").waitFor();
 await nevaPage.screenshot({ path: join(SHOTS, "neva-briefing.png") });
 await nevaPage.locator('[data-a="start-neva"]').click();
 await nevaPage.locator("dialog.tutorial[open]").waitFor();
-const trial = await nevaPage.evaluate(() => {
+const trial = await nevaPage.evaluate(async () => {
   const debug = window.__gameDebug;
-  const save = JSON.parse(localStorage.getItem("delivery-drift-86-save-v2"));
+  const save = (await window.__gameDebug.savedProfile());
   return { map: debug.mapId(), car: debug.neva()?.car, selected: save.mapId, elapsed: debug.modeState().elapsed };
 });
 if (trial.map !== "spb" || trial.car !== "vaz2107turbo" || trial.selected !== "tokyo" || trial.elapsed !== 0) {
@@ -1488,9 +1482,9 @@ await nevaPage.evaluate(() => {
 });
 await nevaPage.locator(".result.ok").waitFor();
 if (!(await nevaPage.getByText(`за занос +₽${formatCompactNumber(2 * scaleMoney(160))}`, {exact:false}).isVisible())) fail("Both clean sectors did not pay their bonus");
-const resultSave = await nevaPage.evaluate(() => JSON.parse(localStorage.getItem("delivery-drift-86-save-v2")));
+const resultSave = await nevaPage.evaluate(async () => (await window.__gameDebug.savedProfile()));
 if (resultSave.deliveries !== 1 || !resultSave.neva.mastered || !resultSave.unlockedAch.includes("neva-master") ||
-    resultSave.carId !== "ae86" || resultSave.ownedCars.includes("vaz2107turbo")) fail("The contract did not save its reward and preserve the original garage");
+    resultSave.carId !== "ae86" || resultSave.ownedCars.length !== 2) fail("The contract did not save its reward and preserve the original garage");
 await nevaPage.locator('[data-a="share-neva"]').click();
 const shared = await nevaPage.getByRole("textbox", { name: "Ссылка на вызов" }).inputValue();
 const link = new URL(shared);
@@ -1510,6 +1504,9 @@ if ((await nevaPage.evaluate(() => window.__gameDebug.mapId())) !== "tokyo" ||
 await nevaPage.close();
 
 const rival = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
+await rival.addInitScript(() => {
+  localStorage.setItem("delivery-drift-86-save-v2", '{"economyVersion":1,"money":76074,"carId":"ae86","ownedCars":["ae86"]}');
+});
 rival.on("pageerror", (error) => consoleErrors.push(String(error)));
 await rival.goto(link.href);
 await rival.getByText(`Результат друга · ${resultSave.neva.bestScore} очк.`).waitFor();

@@ -1,6 +1,8 @@
+import type { BodyState } from "./profile/model";
 import * as THREE from "three";
 import type { CarSpec } from "./types";
-import type { InputState } from "./input";
+import { COAST, type DriveCommand } from "./vehicle/drive-command";
+import type { GateProbes } from "./missions/gates";
 import type { ReplayPose } from "./race-replay";
 import type { TrafficPlayerFootprint } from "./traffic";
 import type { World } from "./world";
@@ -20,10 +22,12 @@ export interface CarStepResult {
   impact: number; // building collision impact speed this step
   rolled: boolean; // rollover finished this step
   airborne: boolean;
+  motion?: { from: GateProbes; to: GateProbes };
   landing: number; // vertical impact speed at touchdown (0 = none)
 }
 
-type CarTerrain = Pick<World, "collideBuildings" | "isOnRoad" | "isCobble" | "puddleAt" | "rampHeightAt" | "rampLaunchAt">;
+type CarTerrain = Pick<World, "collideBuildings" | "isOnRoad" | "isCobble" | "puddleAt" | "rampHeightAt" | "rampLaunchAt">
+  & Partial<Pick<World, "surfaceHeightAt" | "shadowHeightAt" | "moveAgainstBuildings">>;
 
 const tmpF = new THREE.Vector3();
 const tmpLat = new THREE.Vector3();
@@ -61,6 +65,10 @@ export class Car {
   onPartLost: ((x: number, z: number, kind: "spoiler" | "bumper") => void) | null =
     null;
   private inFlight = false;
+  private shadowY = 0;
+  private yawRate = 0;
+  private wallEpisode = false;
+  readonly wheelSupports = [0, 0, 0, 0];
   private parts: CarParts | null = null;
   private flipT = -1; // >=0 while rolling over
   private flipDir = 1;
@@ -152,12 +160,27 @@ export class Car {
     return 0;
   }
 
-  resetPose(x: number, z: number, heading: number): void {
+  restoreBody(state: BodyState): void {
+    if (this.hp === state.hp && this.wrecked === state.wrecked && this.wheelLost === state.wheelLost
+      && this.spoilerLost === state.spoilerLost && this.bumperLost === state.bumperLost) return;
+    this.hp = state.hp;
+    this.wrecked = state.wrecked;
+    this.wheelLost = state.wheelLost;
+    this.spoilerLost = state.spoilerLost;
+    this.bumperLost = state.bumperLost;
+    this.gripPenalty = state.wheelLost;
+    this.rebuildMesh();
+  }
+
+  resetPose(x: number, z: number, heading: number, elevation = 0): void {
     this.pos.set(x, 0, z);
     this.vel.set(0, 0, 0);
     this.heading = heading;
-    this.airY = 0;
+    this.airY = this.shadowY = elevation;
     this.airV = 0;
+    this.yawRate = 0;
+    this.wallEpisode = false;
+    this.wheelSupports.fill(elevation);
     this.inFlight = false;
     this.flipT = -1;
     this.curbBump = 0;
@@ -273,6 +296,7 @@ export class Car {
       offsetZ: this.heroBoundsCenter.z,
       heading: this.heading,
       baseY: this.airY,
+      height: size?.y ?? 1.5,
     };
   }
 
@@ -292,7 +316,19 @@ export class Car {
     return this.flipT >= 0;
   }
 
-  step(dt: number, input: InputState, world: CarTerrain): CarStepResult {
+  gateProbes(): GateProbes {
+    const { halfLength, offsetZ } = this.trafficFootprint;
+    const distance = halfLength - offsetZ;
+    const center = { x: this.pos.x, y: this.airY, z: this.pos.z };
+    const nose = { x: center.x + Math.sin(this.heading) * distance, y: center.y, z: center.z + Math.cos(this.heading) * distance };
+    return { center, nose };
+  }
+
+  alignToSimulation(): void {
+    this.group.position.set(this.pos.x, this.airY, this.pos.z);
+  }
+
+  step(dt: number, input: Readonly<DriveCommand>, world: CarTerrain): CarStepResult {
     const res: CarStepResult = {
       speed: 0,
       drift: 0,
@@ -313,7 +349,7 @@ export class Car {
       this.body.position.y = Math.sin(p * Math.PI) * 0.8;
       this.vel.multiplyScalar(1 - 2.2 * dt);
       this.pos.addScaledVector(this.vel, dt);
-      world.collideBuildings(this.pos, 1.5, this.vel);
+      world.collideBuildings(this.pos, 1.5, this.vel, this.airY);
       if (p >= 1) {
         this.flipT = -1;
         this.body.rotation.z = 0;
@@ -327,9 +363,10 @@ export class Car {
 
     if (this.wrecked) {
       // coasting wreck: no throttle, no steering, heavy scrub
-      input = { steer: 0, throttle: 0, brake: 0, reverse: 0, handbrake: false, nitro: false };
+      input = COAST;
     }
 
+    const initialPose = this.gateProbes();
     const fwd = this.forward(tmpF);
     let speed = this.vel.dot(fwd);
 
@@ -337,14 +374,20 @@ export class Car {
     const speedFactor = THREE.MathUtils.clamp(speed / 8, -1, 1);
     const highSpeedDamp = 1 / (1 + Math.abs(speed) * 0.028 * this.spec.massFeel);
     const steerInput = -input.steer; // D (right) => heading decreases => +x travel
-    this.heading += steerInput * this.spec.steerRate * speedFactor * highSpeedDamp * dt;
+    const desiredYaw = steerInput * this.spec.steerRate * speedFactor * highSpeedDamp;
+    this.yawRate += (desiredYaw - this.yawRate) * Math.min(1, (this.inFlight ? 3 : 24) * dt);
+    this.heading += this.yawRate * dt;
 
+    const onRoad = world.isOnRoad(this.pos.x, this.pos.z, this.airY);
+    const puddle = this.inFlight ? null : world.puddleAt(this.pos.x, this.pos.z, this.airY);
+    const onCobble = !this.inFlight && world.isCobble(this.pos.x, this.pos.z);
+    const brakingGrip = this.inFlight ? 0 : puddle ? 0.79 : onCobble ? 0.88 : onRoad ? 1 : 0.68;
     // --- engine / brake ---
     const boosting = input.nitro && input.throttle > 0 && speed >= -0.1;
     const topSpeed = this.spec.topSpeed * (this.gripPenalty ? 0.85 : 1) * (boosting ? 1.32 : 1);
-    const drag = 0.28 + Math.abs(speed) * 0.006;
+    const drag = (this.inFlight ? 0.09 : onRoad ? 0.28 : 0.46) + Math.abs(speed) * 0.006;
     const dragFactor = Math.max(0, 1 - drag * dt);
-    if (input.throttle > 0 && speed <= topSpeed) {
+    if (!this.inFlight && input.throttle > 0 && speed <= topSpeed) {
       const forwardSpeed = Math.max(0, speed);
       const fade = 1 - forwardSpeed / topSpeed;
       const push = this.spec.accel * (boosting ? 1.28 : 1) * fade * dt;
@@ -354,15 +397,15 @@ export class Car {
     }
     // DO NOT BREAK REVERSE: never apply service-brake force while reverse is
     // engaged; the opposing forces cancel and make the car crawl backwards.
-    if (input.reverse > 0) {
+    if (!this.inFlight && input.reverse > 0) {
       if (speed > 0.8) {
-        this.vel.addScaledVector(fwd, -this.spec.brake * input.reverse * dt);
+        this.vel.addScaledVector(fwd, -this.spec.brake * brakingGrip * input.reverse * dt);
       } else if (speed > -topSpeed * 0.5) {
         this.vel.addScaledVector(fwd, -this.spec.accel * 0.78 * input.reverse * dt);
       }
     } else if (input.brake > 0) {
       const longitudinalSpeed = this.vel.dot(fwd);
-      const brakeStep = this.spec.brake * input.brake * dt;
+      const brakeStep = this.spec.brake * brakingGrip * input.brake * dt;
       const speedChange = THREE.MathUtils.clamp(longitudinalSpeed, -brakeStep, brakeStep);
       this.vel.addScaledVector(fwd, -speedChange);
     }
@@ -374,10 +417,8 @@ export class Car {
     }
 
     // --- surface (ignored while airborne) ---
-    const onRoad = world.isOnRoad(this.pos.x, this.pos.z);
     res.offRoad = !onRoad && !this.inFlight;
-    res.onCobble = !this.inFlight && world.isCobble(this.pos.x, this.pos.z);
-    const puddle = this.inFlight ? null : world.puddleAt(this.pos.x, this.pos.z);
+    res.onCobble = onCobble;
     res.inPuddle = puddle !== null;
     let surfaceGrip = 1;
     if (res.inPuddle) surfaceGrip = 0.55;
@@ -395,7 +436,7 @@ export class Car {
       surfaceGrip *
       (this.gripPenalty ? 0.72 : 1) *
       this.lateralGripScale;
-    const kill = Math.min(1, gripRate * dt);
+    const kill = this.inFlight ? 0 : Math.min(1, gripRate * dt);
     this.vel.addScaledVector(tmpLat, -kill);
     res.drift = latMag;
     res.speed = speed;
@@ -405,13 +446,19 @@ export class Car {
     res.latG = latAccel;
 
     // --- collisions ---
-    res.impact = world.collideBuildings(this.pos, 1.5, this.vel);
+    let wallImpact = world.collideBuildings(this.pos, 1.5, this.vel, this.airY);
 
     // Cross the crest at the actual point of takeoff, then integrate the remaining step in the air.
     const fromX = this.pos.x;
     const fromZ = this.pos.z;
-    this.pos.addScaledVector(this.vel, dt);
-    const ground = world.rampHeightAt(this.pos.x, this.pos.z);
+    if (world.moveAgainstBuildings) {
+      wallImpact = Math.max(wallImpact, world.moveAgainstBuildings(this.pos, this.vel, 1.5, this.airY, this.airV, dt));
+    } else {
+      this.pos.addScaledVector(this.vel, dt);
+    }
+    res.impact = this.wallEpisode ? 0 : wallImpact;
+    this.wallEpisode = wallImpact > 0;
+    const ground = world.surfaceHeightAt?.(this.pos.x, this.pos.z, this.airY) ?? world.rampHeightAt(this.pos.x, this.pos.z);
     let airStep = dt;
     let pitch = 0;
     if (!this.inFlight) {
@@ -421,17 +468,27 @@ export class Car {
         this.airY = jump.height;
         this.airV = jump.alongSpeed * 0.42 + 4;
         airStep *= 1 - jump.fraction;
+      } else if (this.airY - ground > 0.65 && world.surfaceHeightAt && world.rampHeightAt(fromX, fromZ) === 0) {
+        this.inFlight = true;
       } else {
         this.airY = ground;
-        if (ground > 0) {
-          const front = world.rampHeightAt(this.pos.x + 1.15 * fwd2.x, this.pos.z + 1.15 * fwd2.z);
-          const rear = world.rampHeightAt(this.pos.x - 1.15 * fwd2.x, this.pos.z - 1.15 * fwd2.z);
-          pitch = Math.atan2(front - rear, 2.3);
+        if (ground > 0 || this.wheelSupports.some(height => height !== 0)) {
+          for (let i = 0; i < this.wheelSupports.length; i++) {
+            const axle = i < 2 ? 1.15 : -1.15;
+            const side = i % 2 ? 0.7 : -0.7;
+            const x = this.pos.x + axle * fwd2.x + side * fwd2.z;
+            const z = this.pos.z + axle * fwd2.z - side * fwd2.x;
+            this.wheelSupports[i] = world.surfaceHeightAt?.(x, z, ground) ?? world.rampHeightAt(x, z);
+          }
+          const rise = (this.wheelSupports[0] + this.wheelSupports[1] - this.wheelSupports[2] - this.wheelSupports[3]) / 2;
+          pitch = Math.atan2(rise, 2.3);
+          this.vel.addScaledVector(fwd2, -9.81 * Math.sin(pitch) * dt);
         }
       }
     }
     if (this.inFlight) {
       res.airborne = true;
+      this.wheelSupports.fill(0);
       res.offRoad = res.onCobble = res.inPuddle = false;
       this.airY += (this.airV - 15 * airStep) * airStep;
       this.airV -= 30 * airStep;
@@ -457,6 +514,12 @@ export class Car {
       );
     }
 
+    this.shadowY = world.shadowHeightAt?.(this.pos.x, this.pos.z, this.airY)
+      ?? Math.min(this.airY, world.rampHeightAt(this.pos.x, this.pos.z));
+    if (initialPose.center.x === fromX && initialPose.center.z === fromZ && wallImpact === 0
+      && (fromX !== this.pos.x || fromZ !== this.pos.z)) {
+      res.motion = { from: initialPose, to: this.gateProbes() };
+    }
     this.syncMesh(dt, latMag, steerInput, onRoad || res.airborne, pitch);
     return res;
   }
@@ -477,6 +540,15 @@ export class Car {
     this.animT += dt;
     this.group.position.copy(this.pos);
     this.group.position.y = this.airY;
+    const shadow = this.group.getObjectByName("blob-shadow");
+    if (shadow) {
+      const height = this.airY - this.shadowY;
+      shadow.position.y = -height + 0.02;
+      shadow.scale.setScalar(1 + height * 0.035);
+      if (shadow instanceof THREE.Mesh && shadow.material instanceof THREE.MeshBasicMaterial) {
+        shadow.material.opacity = 0.42 / (1 + height * 0.24);
+      }
+    }
     // model nose is local -z; heading's forward is (sinθ, cosθ), so offset by π
     this.group.rotation.y = this.heading + Math.PI;
 

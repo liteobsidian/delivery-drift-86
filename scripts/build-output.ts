@@ -53,7 +53,9 @@ export default function gameBuildOutput(): Plugin {
         inside(outDir, output.fileName);
         files[output.fileName] = digest(output.type === 'chunk' ? output.code : output.source);
       }
-      const assets = Object.fromEntries(Object.entries(files).filter(([name]) => name.startsWith("assets/")));
+      // Rollup can finish unrelated assets in a different order between builds.
+      const assetNames = Object.keys(files).filter(name => name.startsWith("assets/")).sort();
+      const assets = Object.fromEntries(assetNames.map(name => [name, files[name]]));
       const template = await readFile(path.join(config.root, "scripts/asset-worker.js"), "utf8");
       const worker = template.replace("__BUILD_ASSETS__", JSON.stringify(assets));
       await writeFile(path.join(outDir, "asset-worker.js"), worker);

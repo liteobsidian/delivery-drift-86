@@ -316,3 +316,11 @@
 .career-arrow::before {width:14px;height:2px;background:currentColor;transform:rotate(-45deg)}
 .career-arrow::after {width:8px;height:8px;border:solid currentColor;border-width:2px 2px 0 0;transform:translate(2.5px,-2.5px)}
 .career-launch:disabled .career-arrow {visibility:hidden}
+
+.pit-car [data-a="school"]{margin-inline-start:.85rem}
+.pit-part-role{margin:4px 0 0;color:#d4c9e5;font-size:.79rem;line-height:1.28}
+.garage-role{margin:.35rem 0;color:#e4d7f0;font-size:.83rem}
+.garage-test-table{width:100%;margin:.5rem 0 1rem;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.garage-test-table th,.garage-test-table td{text-align:left;padding:.45rem;border-bottom:1px solid #63547c}
+.garage-test-table td{color:#d7f1f3}
+.garage-purchase[data-test-drive] .garage-compare{grid-column:1/-1}

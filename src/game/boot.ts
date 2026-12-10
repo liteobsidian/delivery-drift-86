@@ -1,4 +1,7 @@
 import { Game } from "./game";
+import { PRODUCTION_SEASON } from "./ui/models";
+import { ProfileStore } from "./storage";
+import { ProfileRepository, type ProfileEnvelope, type ProfileLoad } from "./profile/repository";
 import { scopedGameName } from "../staging";
 
 const SESSION_LOCK = scopedGameName("delivery-drift-86-career");
@@ -18,12 +21,17 @@ export function startGame(canvas: HTMLCanvasElement): void {
   const progress = document.querySelector<HTMLProgressElement>("#startup-progress")!;
   const action = document.querySelector<HTMLButtonElement>("#startup-action")!;
   let game: Game | undefined;
+  let repository: ProfileRepository | undefined;
+  const recovery = document.createElement("section");
+  recovery.className = "startup-recovery";
+  recovery.hidden = true;
+  status.closest(".startup-panel")?.append(recovery);
   let slowTimer: number | undefined;
 
   const portrait = matchMedia("(orientation: portrait)");
   const turn = document.querySelector<HTMLDialogElement>("#turn-phone")!;
   const syncOrientation = () => {
-    const blocked = portrait.matches && loading.hidden;
+    const blocked = !PRODUCTION_SEASON && portrait.matches && loading.hidden;
     if (blocked && !turn.open) {
       game?.suspendForRotation();
       turn.showModal();
@@ -59,8 +67,61 @@ export function startGame(canvas: HTMLCanvasElement): void {
     action.onclick = () => window.location.reload();
   };
 
-  const launch = async () => {
+  const showRecovery = (state: Exclude<ProfileLoad, { kind: "ready" }>) => {
+    root.inert = true;
+    progress.hidden = true;
+    percent.textContent = "";
+    action.hidden = true;
+    status.textContent = {
+      recoverable: "Выбери копию профиля",
+      corrupt: "Профиль повреждён",
+      unsupported: "Профиль создан в другой версии игры",
+      unavailable: "Сохранение недоступно",
+      new: "Профиль ещё не создан",
+    }[state.kind];
+    recovery.replaceChildren();
+    recovery.hidden = false;
+    const addButton = (label: string, handler: () => void) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "btn small";
+      button.textContent = label;
+      button.onclick = handler;
+      recovery.append(button);
+    };
+    if (state.kind === "recoverable") {
+      for (const source of state.sources) {
+        const label = source.warnings.includes("invalidMoney") ? "Восстановить гараж и архив без остатка"
+          : source.key.endsWith("-backup") ? "Восстановить резервную копию"
+            : source.key.endsWith("-v1") ? "Восстановить раннее сохранение" : "Перенести архив";
+        addButton(label, () => { void launch(source.id); });
+      }
+    }
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json,application/json";
+    input.hidden = true;
+    input.onchange = async () => {
+      const file = input.files?.[0];
+      if (!file || !repository) return;
+      try {
+        const envelope: ProfileEnvelope = JSON.parse(await file.text());
+        const imported = await repository.importSnapshot(envelope);
+        if (imported.kind === "saved") void launch();
+        else status.textContent = imported.kind === "conflict" ? "В базе уже есть другой профиль" : "Не удалось восстановить профиль";
+      } catch {
+        status.textContent = "Не удалось прочитать файл профиля";
+      }
+    };
+    addButton("Восстановить из файла", () => input.click());
+    recovery.append(input);
+    addButton("Повторить чтение", () => { void launch(); });
+    recovery.querySelector("button")?.focus();
+  };
+
+  const launch = async (recoverySource?: string) => {
     waiting.remove();
+    recovery.hidden = true;
     loading.hidden = false;
     syncOrientation();
     root.inert = true;
@@ -72,13 +133,24 @@ export function startGame(canvas: HTMLCanvasElement): void {
     action.textContent = "Играть сейчас";
 
     try {
+      repository ??= new ProfileRepository();
+      let loaded = recoverySource ? await repository.initializeFromLegacy(recoverySource) : await repository.load();
+      if (loaded.kind === "new") loaded = await repository.createProfile();
+      if (signal.aborted) return;
+      if (loaded.kind !== "ready") {
+        showRecovery(loaded);
+        await released;
+        return;
+      }
+      const store = new ProfileStore(repository, loaded.snapshot);
       game = new Game(canvas, (finished, total) => {
         if (signal.aborted || loading.hidden) return;
         if (finished === 0) status.textContent = "Загружаем модели…";
         progress.max = total;
         progress.value = finished;
         percent.textContent = `${Math.floor(100 * finished / total)}%`;
-      });
+      }, store);
+      if (loaded.migrated) game.notifyLegacyImport();
       const skip = new Promise<void>((resolve) => { action.onclick = () => resolve(); });
       slowTimer = window.setTimeout(() => {
         status.textContent = "Модели ещё загружаются…";
@@ -94,7 +166,7 @@ export function startGame(canvas: HTMLCanvasElement): void {
       game.start();
       loading.hidden = true;
       root.inert = false;
-      overlay.querySelector<HTMLButtonElement>('[data-a="event-dismiss"]')?.focus({ preventScroll: true });
+      overlay.querySelector<HTMLButtonElement>(PRODUCTION_SEASON ? ".shift-actions .is-primary" : '[data-a="event-dismiss"]')?.focus({ preventScroll: true });
       syncOrientation();
       await released;
     } catch (error) {
@@ -138,7 +210,10 @@ export function startGame(canvas: HTMLCanvasElement): void {
     turn.close();
     window.clearTimeout(slowTimer);
     game?.dispose();
+    repository?.close();
+    recovery.remove();
     waiting.remove();
+    recovery.hidden = true;
     loading.hidden = true;
     root.inert = false;
     action.onclick = null;

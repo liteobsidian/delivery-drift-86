@@ -1,233 +1,136 @@
-import { scopedGameName } from "../staging";
-import { ECONOMY_VERSION, scaleMoney } from "./economy";
-import { isBlueprintPartId, isBlueprintUnlocked, readBlueprintProgress } from "./blueprints";
-import { CARS, UPGRADE_DEFS, UPGRADE_MAX } from "./config";
-import { NEVA_CONTRACT } from "./neva-contract";
-import { BRIDGE_RIM } from "./peterburg-career";
-import { EVENTS, mapOpen } from "./career";
-import { careerTimeAttackCourse } from "./career-routes";
-import { sanitizeLapSplits } from "./lap-splits";
-import { timeAttackCourse } from "./modes";
-import { careerMedalPoints, mapAccessFor, recordDetails, weeklyRouteIds } from "./retention";
-import { ACTIVITY_MODES, MAP_IDS, type Profile } from "./types";
-import { readRewardProgress } from "./reward-puzzle";
-import { FACTORY_LOOK, readVehicleLooks } from "./vehicle-customization";
+import { catalogCar } from "./garage/catalog";
+import type { GarageCommand } from "./garage/commands";
+import { defaultProfile } from "./profile/legacy-data";
+import { balance, spend, type BodyState, type SeasonProfile } from "./profile/model";
+import type { ProfileRepository, ProfileWrite } from "./profile/repository";
+import type { Profile } from "./types";
 
-export const PROFILE_KEY = scopedGameName("delivery-drift-86-save-v2");
-const LEGACY_PROFILE_KEY = scopedGameName("delivery-drift-86-save-v1");
-const BACKUP_KEY = scopedGameName("delivery-drift-86-save-v2-backup");
-const LEGACY_RECORDS_KEY = scopedGameName("delivery-drift-86-records-v1");
-const LEGACY_WEEK_KEY = scopedGameName("delivery-drift-86-weekly-v1");
-const LEGACY_EVENT_KEY = scopedGameName("delivery-drift-86-weekly-event-v1");
+export { defaultProfile, mergeProfileData } from "./profile/legacy-data";
 
 export type SaveStatus = "saved" | "unavailable" | "conflict";
 
-function object(value: unknown): Record<string, unknown> {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? value as Record<string, unknown> : {};
+function projectProfile(snapshot: SeasonProfile): Profile {
+  const view = { ...defaultProfile(), ...structuredClone(snapshot.legacy) };
+  view.money = balance(snapshot.wallet);
+  view.carId = snapshot.garage.selectedCarId;
+  view.ownedCars = Object.keys(snapshot.garage.ownedById);
+  for (const [id, car] of Object.entries(snapshot.garage.ownedById)) {
+    if (!car) continue;
+    const { engine, tires, suspension, legacyTurbo } = car.tuning;
+    view.upgrades[id] = { engine, tires, suspension, turbo: legacyTurbo };
+  }
+  view.vehicleLooks = structuredClone(snapshot.garage.looks);
+  view.muted = snapshot.settings.muted;
+  view.volume = snapshot.settings.volume;
+  return view;
 }
 
-function parse(value: string | null): unknown {
-  try { return value === null ? undefined : JSON.parse(value); }
-  catch { return undefined; }
+function archive(profile: Profile): NonNullable<SeasonProfile["legacy"]> {
+  const { money, carId, ownedCars, upgrades, vehicleLooks, muted, volume, ...fields } = profile;
+  return fields;
 }
 
-function number(value: unknown, fallback: number, max = Number.MAX_SAFE_INTEGER): number {
-  return typeof value === "number" && Number.isFinite(value) && value >= 0 ? Math.min(value, max) : fallback;
+function changed(previous: unknown, next: unknown): boolean {
+  return JSON.stringify(previous) !== JSON.stringify(next);
 }
 
-function strings(value: unknown): string[] {
-  return Array.isArray(value) ? [...new Set(value.filter((item): item is string => typeof item === "string"))] : [];
+function legacyPatch(base: Profile, current: Profile, snapshot: SeasonProfile, body?: BodyState): boolean {
+  const delta = current.money - base.money;
+  if (!Number.isSafeInteger(delta) || !Number.isSafeInteger(balance(snapshot.wallet) + delta)
+    || balance(snapshot.wallet) + delta < 0) return false;
+  if (delta < 0) spend(snapshot.wallet, -delta);
+  else snapshot.wallet.earnedRub += delta;
+
+  const old = archive(base);
+  const next = archive(current);
+  const existing = snapshot.legacy ?? { ...old };
+  for (const key of Object.keys(old) as (keyof typeof old)[]) {
+    if (changed(old[key], next[key])) Object.assign(existing, { [key]: next[key] });
+  }
+  snapshot.legacy = existing;
+  if (base.muted !== current.muted) snapshot.settings.muted = current.muted;
+  if (base.volume !== current.volume) snapshot.settings.volume = current.volume;
+  if (changed(base.vehicleLooks, current.vehicleLooks)) snapshot.garage.looks = current.vehicleLooks;
+  const entry = catalogCar(current.carId);
+  const car = entry && snapshot.garage.ownedById[entry.id];
+  if (body && car) car.body = body;
+  return true;
 }
 
-function weekKey(value: unknown): value is string {
-  return typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value);
-}
-
-export function defaultProfile(): Profile {
-  return {
-    career: {}, legacyMaps: [],
-    economyVersion: ECONOMY_VERSION,
-    money: scaleMoney(500),
-    deliveries: 0,
-    carId: "ae86",
-    mapId: "tokyo",
-    ownedCars: ["ae86"],
-    upgrades: Object.fromEntries(CARS.map(({ id }) => [id, { engine: 0, tires: 0, suspension: 0, turbo: 0 }])),
-    bestEarn: 0,
-    totalEarn: 0,
-    driftBest: 0,
-    muted: false,
-    volume: 0.8,
-    stats: {
-      scraps: 0,
-      jumps: 0,
-      escapes: 0,
-      rolls: 0,
-      redLights: 0,
-      maxSpeedKmh: 0,
-      perfectDeliveries: 0,
-      timeAttackMedal: 0,
-    },
-    unlockedAch: [],
-    seenTutorials: {},
-    records: {},
-    lapSplits: {},
-    weeklyCompletions: {},
-    weeklyEventWeek: null,
-    rewardPuzzle: readRewardProgress(undefined),
-    blueprints: readBlueprintProgress(undefined),
-    vehicleLooks: {},
-    neva: { bestScore: 0, mastered: false, seenHelp: false, bridgeRim: false },
-  };
-}
-
-/** Recover valid fields independently. A bad map or record must not reset the garage. */
-export function mergeProfileData(input: unknown): Profile {
-  const saved = object(input);
-  const profile = defaultProfile();
-  const legacyEconomy = saved.economyVersion !== ECONOMY_VERSION;
-  const carId = CARS.find((car) => car.id === saved.carId)?.id;
-  const owned = strings(saved.ownedCars);
-  profile.ownedCars = ["ae86", ...owned.filter((id) => id !== "ae86" && CARS.some((car) => car.id === id))];
-  if (carId && !Array.isArray(saved.ownedCars) && !profile.ownedCars.includes(carId)) profile.ownedCars.push(carId);
-  if (carId && profile.ownedCars.includes(carId)) profile.carId = carId;
-  profile.mapId = MAP_IDS.find((id) => id === saved.mapId) ?? profile.mapId;
-
-  for (const key of ["money", "bestEarn", "totalEarn"] as const) {
-    const value = number(saved[key], -1);
-    if (value >= 0) profile[key] = legacyEconomy ? scaleMoney(value) : Math.floor(value);
-  }
-  profile.deliveries = Math.floor(number(saved.deliveries, 0));
-  profile.driftBest = Math.floor(number(saved.driftBest, 0));
-  profile.muted = saved.muted === true;
-  profile.volume = number(saved.volume, profile.volume, 1);
-  const stats = object(saved.stats);
-  for (const key of Object.keys(profile.stats) as (keyof Profile["stats"])[]) {
-    profile.stats[key] = Math.floor(number(stats[key], 0, key === "timeAttackMedal" ? 3 : Number.MAX_SAFE_INTEGER));
-  }
-  const upgrades = object(saved.upgrades);
-  for (const [id, levels] of Object.entries(profile.upgrades)) {
-    const savedLevels = object(upgrades[id]);
-    for (const { key } of UPGRADE_DEFS) {
-      levels[key] = Math.floor(number(savedLevels[key], 0, UPGRADE_MAX));
-    }
-  }
-
-  profile.unlockedAch = strings(saved.unlockedAch);
-  const seen = object(saved.seenTutorials);
-  for (const mode of ACTIVITY_MODES) {
-    if (seen[mode] === true || (mode === "delivery" && saved.seenTutorial === true)) profile.seenTutorials[mode] = true;
-  }
-  for (const [key, value] of Object.entries(object(saved.records))) {
-    const entry = recordDetails(key);
-    if (entry && typeof value === "number" && Number.isFinite(value) && value >= 0 &&
-      (entry.mode !== "time-attack" || value > 0)) profile.records[key] = legacyEconomy && entry.mode === "delivery" ? scaleMoney(value) : value;
-  }
-  for (const [key, splits] of Object.entries(object(saved.lapSplits))) {
-    const entry = recordDetails(key);
-    const total = profile.records[key];
-    if (entry?.mode !== "time-attack" || total === undefined) continue;
-    const course = entry.courseName ? careerTimeAttackCourse(entry.mapId) : timeAttackCourse(entry.mapId);
-    const valid = sanitizeLapSplits(splits, total, course.checkpoints.length);
-    if (valid) profile.lapSplits[key] = valid;
-  }
-  if (!Object.hasOwn(saved, "career")) {
-    const points = careerMedalPoints(profile.records);
-    profile.legacyMaps = MAP_IDS.filter(id => mapAccessFor(id, profile.deliveries, profile.mapId, points).unlocked);
-  } else {
-    profile.legacyMaps = MAP_IDS.filter(id => strings(saved.legacyMaps).includes(id));
-    const stars = object(saved.career);
-    for (const event of EVENTS) {
-      const count = Math.floor(number(stars[event.id], 0, 3));
-      if (!count) break;
-      profile.career[event.id] = count;
-    }
-  }
-  if (!mapOpen(profile.mapId, profile)) profile.mapId = "tokyo";
-  const completions = object(saved.weeklyCompletions);
-  for (const week of Object.keys(completions).filter(weekKey).sort().slice(-3)) {
-    const validIds = new Set(MAP_IDS.flatMap((id) => weeklyRouteIds(week, id)));
-    profile.weeklyCompletions[week] = strings(completions[week]).filter((id) => validIds.has(id));
-  }
-  if (weekKey(saved.weeklyEventWeek)) profile.weeklyEventWeek = saved.weeklyEventWeek;
-  profile.rewardPuzzle = readRewardProgress(saved.rewardPuzzle);
-  profile.blueprints = readBlueprintProgress(saved.blueprints);
-  profile.vehicleLooks = readVehicleLooks(object(saved.vehicleLooks));
-  const neva = object(saved.neva);
-  profile.neva.bridgeRim = neva.bridgeRim === true;
-  const ae86 = profile.vehicleLooks.ae86;
-  if (ae86 && isBlueprintPartId(ae86.rims) && !isBlueprintUnlocked(profile.blueprints, ae86.rims)) {
-    ae86.rims = FACTORY_LOOK.rims;
-  }
-  if (ae86?.rims === BRIDGE_RIM.id && !profile.neva.bridgeRim) ae86.rims = FACTORY_LOOK.rims;
-  profile.neva.bestScore = Math.floor(number(neva.bestScore, 0, NEVA_CONTRACT.maxScore));
-  profile.neva.mastered = neva.mastered === true;
-  profile.neva.seenHelp = neva.seenHelp === true;
-  return profile;
-}
-
-function legacyProgress(storage: Storage, saved: Record<string, unknown>): void {
-  if (!Object.hasOwn(saved, "records")) saved.records = parse(storage.getItem(LEGACY_RECORDS_KEY));
-  if (!Object.hasOwn(saved, "weeklyCompletions")) {
-    const { week, completed } = object(parse(storage.getItem(LEGACY_WEEK_KEY)));
-    if (weekKey(week)) saved.weeklyCompletions = { [week]: completed };
-  }
-  if (!Object.hasOwn(saved, "weeklyEventWeek")) saved.weeklyEventWeek = storage.getItem(LEGACY_EVENT_KEY);
-}
-
-/** The profile, records and weekly credit are committed together in a single storage write. */
+/** The compatible UI projects its old mutable view from the same authoritative season database. */
 export class ProfileStore {
   readonly profile: Profile;
-  private snapshot: string | null | undefined;
-  private backup: string | null = null;
+  private baseline: Profile;
+  private current: SeasonProfile;
+  private queued: Promise<SaveStatus> = Promise.resolve("saved");
+  private bodyPending?: BodyState;
+  private externalChange = false;
+  private readonly unsubscribe: () => void;
 
-  constructor() {
-    let raw: string | null = null;
-    let original: unknown;
-    let saved: Record<string, unknown> = {};
-    try {
-      this.snapshot = localStorage.getItem(PROFILE_KEY);
-      raw = this.snapshot ?? localStorage.getItem(LEGACY_PROFILE_KEY);
-      original = parse(raw);
-      saved = { ...object(original) };
-      legacyProgress(localStorage, saved);
-    } catch {
-      // Keep the in-memory career playable, but never overwrite data we couldn't read.
-      this.snapshot = undefined;
-    }
-    this.profile = mergeProfileData(saved);
-    if (raw !== null && JSON.stringify(original) !== JSON.stringify(this.profile)) this.backup = raw;
+  constructor(readonly repository: ProfileRepository, initial: SeasonProfile) {
+    this.current = initial;
+    this.profile = projectProfile(initial);
+    this.baseline = structuredClone(this.profile);
+    this.unsubscribe = repository.subscribe(() => { void this.refresh(); });
   }
 
-  get readable(): boolean { return this.snapshot !== undefined; }
+  get snapshot(): SeasonProfile { return this.current; }
 
-  save(): SaveStatus {
-    try {
-      const current = localStorage.getItem(PROFILE_KEY);
-      if (this.snapshot === undefined) {
-        if (current !== null || [LEGACY_PROFILE_KEY, LEGACY_RECORDS_KEY, LEGACY_WEEK_KEY, LEGACY_EVENT_KEY].some((key) => localStorage.getItem(key) !== null)) {
-          return "conflict";
-        }
-      } else if (current !== this.snapshot) {
-        return "conflict";
-      }
-      if (this.backup !== null) localStorage.setItem(BACKUP_KEY, this.backup);
-      const next = JSON.stringify(this.profile);
-      localStorage.setItem(PROFILE_KEY, next);
-      this.snapshot = next;
-      this.backup = null;
+  dispose(): void { this.unsubscribe(); }
+
+  acceptSnapshot(snapshot: SeasonProfile): void {
+    if (snapshot.profileId !== this.current.profileId || snapshot.revision < this.current.revision) return;
+    this.current = snapshot;
+    Object.assign(this.profile, projectProfile(snapshot));
+    this.baseline = structuredClone(this.profile);
+    this.bodyPending = undefined;
+    this.externalChange = false;
+  }
+
+  async refresh(): Promise<boolean> {
+    const actual = await this.repository.load();
+    if (actual.kind === "ready"
+      && (actual.snapshot.profileId !== this.current.profileId || actual.snapshot.revision > this.current.revision)) {
+      this.externalChange = true;
+    }
+    return this.externalChange;
+  }
+
+  changedElsewhere(): boolean { return this.externalChange; }
+
+  flush(): Promise<SaveStatus> { return this.queued; }
+
+  async savedProfileForTest(): Promise<Profile | undefined> {
+    await this.queued;
+    const loaded = await this.repository.load();
+    return loaded.kind === "ready" ? projectProfile(loaded.snapshot) : undefined;
+  }
+
+  save(body?: BodyState): Promise<SaveStatus> {
+    if (body) this.bodyPending = { ...body };
+    this.queued = this.queued.then(async () => {
+      if (this.externalChange) return "conflict";
+      const pendingBody = this.bodyPending;
+      const next = structuredClone(this.profile);
+      const base = this.baseline;
+      if (!pendingBody && !changed(base, next)) return "saved";
+      const result: ProfileWrite = await this.repository.updateProfile(this.current.revision,
+        snapshot => legacyPatch(base, next, snapshot, pendingBody), this.current.profileId);
+      if (result.kind === "conflict") this.externalChange = true;
+      if (result.kind !== "saved") return result.kind === "conflict" ? "conflict" : "unavailable";
+      this.current = result.snapshot;
+      this.baseline = next;
+      if (pendingBody === this.bodyPending) this.bodyPending = undefined;
       return "saved";
-    } catch {
-      return "unavailable";
-    }
+    });
+    return this.queued;
   }
 
-  changedElsewhere(): boolean {
-    try {
-      return this.snapshot !== undefined && localStorage.getItem(PROFILE_KEY) !== this.snapshot;
-    } catch {
-      return false;
-    }
+  async applyGarage(command: GarageCommand) {
+    const pending = await this.queued;
+    if (pending === "unavailable") return { kind: "unavailable" } as const;
+    const result = await this.repository.applyGarage(command);
+    if (result.snapshot && result.kind !== "activeAttempt") this.acceptSnapshot(result.snapshot);
+    return result;
   }
 }

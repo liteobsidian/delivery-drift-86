@@ -341,6 +341,22 @@ function serviceDepot(b: Sculpture, w: number, d: number): void {
   }
 }
 
+function spectatorStand(b: Sculpture, w: number, d: number): void {
+  b.box(0, 0.3, 0, w, 0.6, d, 0x7d7772);
+  b.box(0, 0.84, d * 0.45, w, 0.9, 0.45, 0xc3bbaa);
+  b.box(0, 1.14, d * 0.45, w * 0.96, 0.13, 0.47, 0xbc603f);
+  for (const [row, z] of [-1.25, 0.1].entries()) {
+    const base = 0.8 - row * 0.2;
+    b.box(0, base / 2, z, w * 0.94, base, 1.25, 0x616d66);
+    for (let i = 0; i < 10; i++) {
+      const x = (i - 4.5) * w / 12;
+      if ((i + row * 2) % 4 === 3) continue;
+      b.box(x, base + 0.27, z, 0.42, 0.54, 0.28, [TEAL, IVORY, GREEN, 0x995244][(i + row) % 4]);
+      b.cylinder(x, base + 0.67, z, 0.12, 0.15, 0.23, [0xad8668, 0xd8ae8a, 0x865b49][i % 3], 6);
+    }
+  }
+}
+
 export function buildCityLandmarks(sites: readonly CityLandmark[]): THREE.Group {
   const group = new THREE.Group();
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: 0.8 });
@@ -361,6 +377,7 @@ export function buildCityLandmarks(sites: readonly CityLandmark[]): THREE.Group 
       case "radio-tower": radioTower(b); break;
       case "port-tower": portTower(b); break;
       case "depot": serviceDepot(b, w, d); break;
+      case "spectator-stand": spectatorStand(b, w, d); break;
     }
     const mesh = new THREE.Mesh(b.geometry(), material);
     mesh.name = site.id;

@@ -12,6 +12,7 @@
         document.head.append(base);
       }
     </script>
+    <link rel="license" href="./ASSET-CREDITS.txt" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><rect width='16' height='16' fill='%238df0c1'/></svg>" />
     <title>Delivery Drift 86</title>
@@ -33,6 +34,8 @@
       }
       #startup-loading[hidden] { display: none; }
       .startup-panel { width: min(100%, 460px); }
+      .startup-recovery { display: flex; flex-wrap: wrap; gap: 8px; }
+      .startup-recovery[hidden] { display: none; }
       #startup-brand {
         margin: 0 0 clamp(18px, 6vh, 36px);
         font-size: clamp(32px, 7.5vw, 54px);
@@ -99,7 +102,7 @@
   <body>
     <div id="startup-loading" role="region" aria-labelledby="startup-brand">
       <div class="startup-panel">
-        <h1 id="startup-brand" lang="en">DELIVERY <span>DRIFT</span> <em>86</em></h1>
+        <h1 id="startup-brand" lang="en">DELIVERY <span>DRIFT</span><em> 86</em></h1>
         <div class="startup-readout">
           <p id="startup-status" role="status">Запускаем игру…</p>
           <output id="startup-percent" aria-hidden="true"></output>

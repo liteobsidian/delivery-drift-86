@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from "node:crypto";
-import { access, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Logger, NodeIO } from "@gltf-transform/core";
@@ -25,19 +25,29 @@ async function writeAtomic(target: string, bytes: Buffer): Promise<void> {
   }
 }
 
+function digest(bytes: Buffer): string {
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+async function optionalFile(path: string): Promise<Buffer | undefined> {
+  try { return await readFile(path); }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
 async function ensureM4Source(source: string): Promise<void> {
   const path = join(source, m4Source.file);
-  try {
-    await access(path);
+  const cached = await optionalFile(path);
+  if (cached) {
+    if (digest(cached) !== m4Source.sha256) throw new Error("Cached BMW M4 source does not match the pinned SHA-256.");
     return;
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
   }
 
   const response = await fetch(m4Source.url, { signal: AbortSignal.timeout(45_000) });
   if (!response.ok) throw new Error(`BMW M4 source download returned HTTP ${response.status}.`);
   const asset = Buffer.from(await response.arrayBuffer());
-  if (createHash("sha256").update(asset).digest("hex") !== m4Source.sha256) {
+  if (digest(asset) !== m4Source.sha256) {
     throw new Error("BMW M4 source does not match the pinned SHA-256.");
   }
   await writeAtomic(path, asset);
@@ -45,11 +55,16 @@ async function ensureM4Source(source: string): Promise<void> {
 
 export async function compressVehicleModels(projectRoot = root): Promise<void> {
   await ensureM4Source(join(projectRoot, "src/assets/vehicles2"));
-  await compressModelDirectory(projectRoot, "vehicles2", "vehicles2-meshopt");
-  await compressModelDirectory(projectRoot, "props/port", "props/port-meshopt");
+  const recipe = digest(Buffer.concat(await Promise.all([
+    readFile(join(root, "scripts/vehicles/compress-models.ts")), readFile(join(root, "package-lock.json")),
+  ])));
+  await compressModelDirectory(projectRoot, "vehicles2", "vehicles2-meshopt", recipe);
+  await compressModelDirectory(projectRoot, "props/port", "props/port-meshopt", recipe);
 }
 
-async function compressModelDirectory(projectRoot: string, sourcePath: string, outputPath: string): Promise<void> {
+interface CachedModel { input: string; output: string }
+
+async function compressModelDirectory(projectRoot: string, sourcePath: string, outputPath: string, recipe: string): Promise<void> {
   const source = join(projectRoot, "src/assets", sourcePath);
   const output = join(projectRoot, "src/assets", outputPath);
   const files = (await readdir(source, { withFileTypes: true }))
@@ -57,6 +72,16 @@ async function compressModelDirectory(projectRoot: string, sourcePath: string, o
     .map(entry => entry.name)
     .sort();
   await mkdir(output, { recursive: true });
+  const cachePath = join(output, ".meshopt-cache.json");
+  const cacheBytes = await optionalFile(cachePath);
+  let prior: Record<string, CachedModel> = {};
+  if (cacheBytes) {
+    try {
+      const saved = JSON.parse(cacheBytes.toString("utf8"));
+      if (saved?.recipe === recipe && saved.models && typeof saved.models === "object") prior = saved.models;
+    } catch { /* An incomplete cache is rebuilt from the sources. */ }
+  }
+  const models: Record<string, CachedModel> = {};
 
   await MeshoptEncoder.ready;
   const io = new NodeIO()
@@ -66,23 +91,28 @@ async function compressModelDirectory(projectRoot: string, sourcePath: string, o
 
   let originalBytes = 0;
   let compressedBytes = 0;
+  let rebuilt = 0;
   for (const name of files) {
     const input = await readFile(join(source, name));
+    const target = join(output, name);
+    const previous = await optionalFile(target);
+    const inputHash = digest(input);
+    originalBytes += input.length;
+    if (previous && prior[name]?.input === inputHash && prior[name].output === digest(previous)) {
+      models[name] = prior[name];
+      compressedBytes += previous.length;
+      continue;
+    }
     const document = await io.readBinary(input);
     // The M4 livery has closely spaced exterior layers. Keep more
     // position precision so quantization does not merge them visually.
     const quantizePosition = name === m4Source.file ? 16 : 14;
     await document.transform(meshopt({ encoder: MeshoptEncoder, level: "high", quantizePosition }));
     const compressed = Buffer.from(await io.writeBinary(document));
-    originalBytes += input.length;
     compressedBytes += compressed.length;
-
-    const target = join(output, name);
-    const previous = await readFile(target).catch((error: NodeJS.ErrnoException) => {
-      if (error.code !== "ENOENT") throw error;
-    });
-    if (previous?.equals(compressed)) continue;
-    await writeAtomic(target, compressed);
+    rebuilt++;
+    models[name] = { input: inputHash, output: digest(compressed) };
+    if (!previous?.equals(compressed)) await writeAtomic(target, compressed);
   }
   const sourceNames = new Set(files);
   for (const entry of await readdir(output, { withFileTypes: true })) {
@@ -90,7 +120,9 @@ async function compressModelDirectory(projectRoot: string, sourcePath: string, o
       await rm(join(output, entry.name), { force: true });
     }
   }
-  console.log(`Meshopt: ${files.length} GLBs, ${(originalBytes / 1e6).toFixed(2)} MB → ${(compressedBytes / 1e6).toFixed(2)} MB`);
+  const manifest = Buffer.from(JSON.stringify({ recipe, models }));
+  if (!cacheBytes?.equals(manifest)) await writeAtomic(cachePath, manifest);
+  console.log(`Meshopt: ${files.length} GLBs (${rebuilt} rebuilt), ${(originalBytes / 1e6).toFixed(2)} MB → ${(compressedBytes / 1e6).toFixed(2)} MB`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

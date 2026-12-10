@@ -11,6 +11,17 @@ export interface Vec3Like {
 
 export type GameScreen =
   | "title"
+  | "season"
+  | "season-work"
+  | "season-club"
+  | "season-phone"
+  | "season-scene"
+  | "season-epilogue"
+  | "season-credits"
+  | "season-brief"
+  | "season-saving"
+  | "season-school"
+  | "season-garage-test"
   | "career"
   | "play"
   | "tracks"
@@ -27,6 +38,7 @@ export type GameScreen =
 
 export const MAP_IDS = ["tokyo", "yokohama", "spb", "kazan", "sochi"] as const;
 export type MapId = (typeof MAP_IDS)[number];
+export type WorldMapId = MapId | "krasnodar";
 export const ACTIVITY_MODES = ["delivery", "drift-trial", "time-attack", "radio-silence"] as const;
 export type ActivityMode = (typeof ACTIVITY_MODES)[number];
 

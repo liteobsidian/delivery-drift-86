@@ -319,6 +319,14 @@ export const CARS: CarSpec[] = [
 ];
 
 /** Courier ranks by lifetime deliveries. */
+export const SEASON_STARTER_CAR: CarSpec = {
+  ...CARS[0],
+  name: "ВАЗ-2107",
+  ...roadPerformance(150, 13.5),
+  price: 0,
+  spoiler: undefined,
+};
+
 export const LEVELS = [
   { name: "Новобранец", deliveries: 0 },
   { name: "Курьер", deliveries: 3 },
@@ -338,15 +346,16 @@ export function courierLevel(deliveries: number): number {
   return lvl;
 }
 
-export function tunedSpec(car: CarSpec, up: UpgradeLevels): CarSpec {
+export function tunedSpec(car: CarSpec, up: UpgradeLevels, mounts = 0): CarSpec {
   const engineBoost = 1 + up.engine * 0.09 + up.turbo * 0.12;
   return {
     ...car,
     topSpeed: car.topSpeed * (1 + up.engine * 0.05 + up.turbo * 0.07),
-    accel: car.accel * engineBoost,
+    accel: car.accel * engineBoost / (1 + mounts * 0.025),
+    massFeel: car.massFeel * (1 + mounts * 0.025),
     grip: car.grip * (1 + up.tires * 0.12),
     steerRate: car.steerRate * (1 + up.tires * 0.03),
-    cargoProtect: Math.min(0.7, car.cargoProtect + up.suspension * 0.13),
+    cargoProtect: Math.min(0.7, car.cargoProtect + up.suspension * 0.13 + mounts * 0.07),
     stability: car.stability * (1 + up.suspension * 0.18 + up.tires * 0.05),
   };
 }
