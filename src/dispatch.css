@@ -1,0 +1,559 @@
+/* Season stationery, used by the dispatch desk and the race result. */
+.screen-wrap:has(> :is(.dispatch-home, .dispatch-sheet, .dispatch-brief, .dispatch-receipt, .dispatch-settings, .dispatch-pit, .dispatch-roster)) {
+  --dispatch-paper: #eee3c8;
+  --dispatch-ink: #292923;
+  --dispatch-muted: #645a4a;
+  --dispatch-rule: #a3987d;
+  --dispatch-red: #992e24;
+  --dispatch-stock: #e2d4b5;
+  --dispatch-type: "Arial Narrow", "Roboto Condensed", Arial, sans-serif;
+  --dispatch-mono: "Courier New", monospace;
+  --dispatch-inset: clamp(9px, 2.8dvh, 22px);
+  color: var(--dispatch-ink);
+  background: #282b25;
+  padding: max(var(--dispatch-inset), env(safe-area-inset-top)) max(var(--dispatch-inset), env(safe-area-inset-right)) max(var(--dispatch-inset), env(safe-area-inset-bottom)) max(var(--dispatch-inset), env(safe-area-inset-left));
+  box-sizing: border-box;
+  overflow: auto;
+  backdrop-filter: none;
+}
+
+#ui-overlay .screen-wrap > :is(.dispatch-sheet, .dispatch-brief, .dispatch-receipt, .dispatch-settings) {
+  --shift-paper: var(--dispatch-ink);
+  --shift-line: var(--dispatch-rule);
+  --shift-accent: var(--dispatch-red);
+  --shift-caption: var(--dispatch-muted);
+  position: relative;
+  box-sizing: border-box;
+  width: min(100%, 980px);
+  padding: clamp(13px, 3.8dvh, 30px) clamp(13px, 2.7vw, 35px);
+  margin: auto;
+  border: 0;
+  border-radius: 0;
+  border-top: 4px solid var(--dispatch-red);
+  background: repeating-linear-gradient(3deg, #74573806 0 1px, transparent 1px 5px), var(--dispatch-paper);
+  color: var(--dispatch-ink);
+  box-shadow: 0 4px 24px #15191475;
+  font: 400 clamp(12px, 2dvh, 16px)/1.35 var(--dispatch-type);
+}
+
+#ui-overlay :is(.dispatch-sheet, .dispatch-brief, .dispatch-receipt, .dispatch-settings) :is(.shift-title, h2) {
+  margin: 0;
+  color: var(--dispatch-ink);
+  font: 900 clamp(24px, 5.2dvh, 48px)/.98 var(--dispatch-type);
+  letter-spacing: -.035em;
+  text-transform: uppercase;
+}
+
+:is(.dispatch-home, .dispatch-sheet, .dispatch-brief, .dispatch-receipt) .shift-context,
+.dispatch-route-head {
+  color: var(--dispatch-red);
+  font: bold clamp(10px, 1.65dvh, 13px)/1.15 var(--dispatch-mono);
+  letter-spacing: .075em;
+  text-transform: uppercase;
+  margin: 0 0 .35em;
+}
+
+:is(.dispatch-home, .dispatch-sheet, .dispatch-brief, .dispatch-receipt, .dispatch-settings, .dispatch-pit, .dispatch-roster) :is(.shift-button, .btn),
+.dispatch-brief .shift-actions .btn {
+  min-height: 44px;
+  padding: .3em .85em;
+  border: 1px solid var(--dispatch-rule);
+  border-radius: 0;
+  color: var(--dispatch-ink);
+  background: #e7d8b8;
+  box-shadow: none;
+  font: bold clamp(12px, 1.85dvh, 15px)/1.12 var(--dispatch-type);
+  text-transform: none;
+}
+
+:is(.dispatch-home, .dispatch-sheet, .dispatch-brief, .dispatch-receipt, .dispatch-settings, .dispatch-pit, .dispatch-roster) :is(.shift-button.is-primary, .btn.primary) {
+  background: var(--dispatch-red);
+  border-color: var(--dispatch-red);
+  color: #fff3da;
+}
+
+:is(.dispatch-home, .dispatch-sheet, .dispatch-brief, .dispatch-receipt, .dispatch-settings, .dispatch-pit, .dispatch-roster) :is(.shift-button, .btn):hover:not(:disabled) {
+  background: var(--dispatch-ink);
+  color: #fff3da;
+}
+
+#ui-overlay .screen-wrap > :is(.dispatch-home, .dispatch-sheet, .dispatch-brief, .dispatch-receipt, .dispatch-settings, .dispatch-pit, .dispatch-roster) :focus-visible {
+  outline: 2px solid #285da3;
+  outline-offset: 2px;
+}
+
+:is(.dispatch-sheet, .dispatch-brief, .dispatch-receipt) :is(.shift-status, [data-season-status]) {
+  color: #7d251e;
+  font-size: .9em;
+  margin: .25em 0 0;
+}
+
+:is(.dispatch-sheet, .dispatch-brief, .dispatch-receipt) :is(.shift-status, [data-season-status]):empty { display: none; }
+
+.screen-wrap[data-screen="season"]:has(> .dispatch-home) { padding: 0; display: block; }
+#ui-overlay .dispatch-home {
+  --shift-paper: #f9edcf;
+  position: relative;
+  display: grid;
+  align-content: end;
+  grid-template-areas: "city" "brand" "ticket" "switch";
+  gap: clamp(7px, 1.6dvh, 18px);
+  height: 100%;
+  min-height: 100%;
+  padding: max(10px, env(safe-area-inset-top)) max(clamp(16px, 4vw, 64px), env(safe-area-inset-right)) max(clamp(12px, 4dvh, 30px), env(safe-area-inset-bottom)) max(clamp(16px, 4vw, 64px), env(safe-area-inset-left));
+  color: #f9edcf;
+  background: #282b25;
+}
+.dispatch-home::before { background: linear-gradient(90deg, #191914df 0%, #2119159e 36%, transparent 76%), linear-gradient(0deg, #171612e8, transparent 49%); }
+.dispatch-home .shift-home-art { object-position: 63% 55%; }
+.dispatch-home > .shift-context { grid-area: city; color: #ffdb9c; margin: 0; }
+#ui-overlay .dispatch-home > .shift-title {
+  grid-area: brand;
+  position: relative;
+  width: min(100%, 460px);
+  margin: 0;
+  font: italic 950 clamp(28px, 8dvh, 70px)/.9 var(--dispatch-type);
+  color: #f9edcf;
+  text-shadow: 2px 3px #671e17;
+}
+#ui-overlay .dispatch-home > .shift-title.has-wordmark {
+  font-size: 0;
+  text-shadow: none;
+}
+.dispatch-wordmark {
+  display: block;
+  width: min(100%, clamp(186px, 46dvh, 420px));
+  height: auto;
+  max-height: 30dvh;
+  object-fit: contain;
+  object-position: left bottom;
+}
+.dispatch-wordmark[hidden] { display: none; }
+.dispatch-home > .shift-body { grid-area: ticket; }
+.dispatch-home > .shift-status { display: none; }
+.dispatch-home-ticket {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "label actions" "title actions";
+  align-items: center;
+  gap: 1px clamp(8px, 2vw, 26px);
+  width: fit-content;
+  max-width: 100%;
+  padding: .45em .55em .45em .8em;
+  color: var(--dispatch-ink);
+  background: var(--dispatch-paper);
+  border-inline-start: 4px solid var(--dispatch-red);
+}
+.dispatch-home-ticket > .shift-context { grid-area: label; margin: 0; }
+.dispatch-home-ticket > .shift-current { grid-area: title; font: bold clamp(14px, 2.8dvh, 24px)/1.1 var(--dispatch-type); margin: 0; }
+.dispatch-home-ticket > .shift-actions { grid-area: actions; margin: 0; }
+.dispatch-home .shift-button.is-primary { min-width: 0; }
+.dispatch-home > .shift-actions {
+  grid-area: switch;
+  display: flex;
+  justify-content: start;
+  gap: 0;
+  margin: 0;
+}
+.dispatch-home > .shift-actions > .shift-button {
+  background: #22241ded;
+  color: #f9edcf;
+  border-color: #b6a883;
+  border-inline-end-width: 0;
+  padding-inline: clamp(9px, 2.4vw, 30px);
+}
+.dispatch-home > .shift-actions > .shift-button:last-child { border-inline-end-width: 1px; }
+.dispatch-home > .shift-actions > .shift-button:disabled { opacity: 1; background: #3e3a32; color: #d3c4a4; }
+.dispatch-home .shift-copy { margin: 4px 0 0; font-size: .8rem; }
+
+.dispatch-sheet .shift-list {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 clamp(12px, 2.5vw, 32px);
+  margin: .55em 0 0;
+  border-block: 1px solid var(--dispatch-rule);
+}
+.dispatch-sheet .shift-list > [hidden], .dispatch-pagination[hidden] { display: none; }
+.dispatch-sheet .shift-item {
+  display: flex;
+  align-items: flex-start;
+  flex-direction: column;
+  gap: .26em;
+  padding: clamp(6px, 1.8dvh, 15px) 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  min-width: 0;
+}
+#ui-overlay .dispatch-sheet .shift-item h2 {
+  margin: 0;
+  color: var(--dispatch-ink);
+  font: 850 clamp(16px, 3.2dvh, 26px)/1.05 var(--dispatch-type);
+}
+.dispatch-sheet :is(.shift-item .shift-copy, .shift-item .shift-context, .shift-amount) { margin: 0; line-height: 1.24; }
+.dispatch-sheet .shift-item > button { margin-top: auto; }
+.dispatch-sheet .shift-item .shift-copy { margin-bottom: .2em; }
+.dispatch-sheet .shift-city { color: var(--dispatch-ink); background: var(--dispatch-stock); border: 1px solid var(--dispatch-rule); min-height: 36px; margin-top: .5em; font: inherit; }
+.dispatch-sheet .shift-tabs { margin: .5em 0 0; gap: 0; }
+.dispatch-sheet .shift-tabs [aria-current="page"] { color: #fff3da; background: var(--dispatch-red); border-color: var(--dispatch-red); }
+.dispatch-sheet .shift-tabs button + button { margin-left: -1px; }
+.dispatch-sheet .shift-body > .shift-actions:last-child { justify-content: space-between; }
+.dispatch-pagination { display: flex; align-items: center; gap: .45em; }
+.dispatch-pagination .shift-button { min-width: 44px; }
+.dispatch-page-count { min-width: 4em; text-align: center; font: bold 1em var(--dispatch-mono); }
+
+.dispatch-brief-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .87fr); gap: clamp(11px, 2.6vw, 32px); margin-top: clamp(6px, 1.5dvh, 14px); }
+.dispatch-brief-info { min-width: 0; }
+.dispatch-brief-info :is([data-season-description], [data-brief-car], .dispatch-reply) { margin: 0 0 .48em; }
+.dispatch-brief-info [data-brief-car] { font-weight: bold; }
+.dispatch-reply { color: var(--dispatch-muted); }
+.dispatch-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: .3em;
+  margin: .55em 0;
+  padding: .5em 0;
+  border-block: 1px solid var(--dispatch-rule);
+}
+.dispatch-stats dt { font: bold .83em/1.1 var(--dispatch-mono); text-transform: uppercase; }
+.dispatch-stats dd { font: 850 clamp(13px, 3.15dvh, 28px)/1.08 var(--dispatch-type); letter-spacing: -.03em; margin: .2em 0 0; overflow-wrap: anywhere; }
+.dispatch-route { padding: .42em .6em; background: #e3d6b8; border: 1px solid var(--dispatch-rule); min-width: 0; }
+.dispatch-route-head { display: flex; justify-content: space-between; gap: .5em; }
+.dispatch-route-head span:last-child { color: var(--dispatch-muted); }
+.dispatch-diagram {
+  display: grid;
+  justify-content: stretch;
+  margin-bottom: .3em;
+  background-image: linear-gradient(#897b5b39 1px, transparent 1px), linear-gradient(90deg, #897b5b39 1px, transparent 1px);
+  background-size: 11px 11px;
+}
+.dispatch-diagram svg { width: 100%; height: clamp(38px, 17dvh, 150px); }
+.dispatch-path, .dispatch-alternative { fill: none; stroke: var(--dispatch-ink); stroke-width: 2px; stroke-linecap: round; stroke-linejoin: round; }
+.dispatch-alternative { stroke: var(--dispatch-red); stroke-dasharray: 4 2; }
+.dispatch-spawn { fill: var(--dispatch-paper); stroke: var(--dispatch-ink); stroke-width: 2px; }
+.dispatch-destination { fill: var(--dispatch-red); stroke: var(--dispatch-paper); stroke-width: 1px; }
+.dispatch-brief .shift-brief-conditions { margin: 0; padding-left: 1em; line-height: 1.24; }
+.dispatch-brief .shift-brief-conditions li + li { margin-top: .22em; }
+.dispatch-brief .shift-assistance:not([hidden]) { align-items: center; gap: .35em; margin: .3em 0 0; }
+.dispatch-brief .shift-assistance input { accent-color: var(--dispatch-red); }
+.dispatch-brief .shift-actions, .dispatch-receipt .shift-actions { padding-top: .4em; margin-top: .5em; border-top: 1px dashed var(--dispatch-rule); }
+.dispatch-brief .shift-actions .primary { margin-left: auto; min-width: min(32%, 160px); }
+
+@media (orientation: landscape) and (max-height: 370px) {
+  #ui-overlay .screen-wrap > :is(.dispatch-sheet, .dispatch-brief, .dispatch-receipt) { padding-block: 8px; }
+}
+
+#ui-overlay .screen-wrap > .dispatch-settings {
+  display: grid;
+  grid-template-rows: auto auto;
+  height: auto;
+  max-height: none;
+  gap: .55em;
+  --dh-muted: var(--dispatch-muted);
+  --dh-glow: var(--dispatch-red);
+}
+.dispatch-settings .dh-header { gap: .55rem; padding: 0 0 .4em; border-bottom: 1px solid var(--dispatch-rule); background: transparent; }
+.dispatch-settings .dh-header .dh-back { border: 1px solid var(--dispatch-rule); background: var(--dispatch-stock); color: var(--dispatch-ink); min-width: 44px; min-height: 44px; }
+.dispatch-settings .dh-soundroom { display: block; padding: 0; overflow: visible; }
+.dispatch-settings .dh-mixer {
+  display: grid;
+  grid-template: "volume controls" auto "files controls" 1fr / minmax(0, .85fr) minmax(0, 1fr);
+  align-items: start;
+  gap: .5em clamp(10px, 3vw, 36px);
+}
+.dispatch-settings .dispatch-volume { grid-area: volume; }
+.dispatch-settings .dispatch-volume label { display: flex; justify-content: space-between; gap: .5em; }
+.dispatch-settings .dispatch-volume output { font-family: var(--dispatch-mono); }
+.dispatch-settings .dh-limits { color: var(--dispatch-muted); }
+.dispatch-settings .dh-mixer label { font-size: inherit; font-weight: bold; }
+.dispatch-settings .dh-mixer input { accent-color: var(--dispatch-red); }
+.dispatch-settings .dh-mixer input[type=checkbox] { width: auto; min-height: 0; }
+.dispatch-settings .dh-mixer input[type=range] { min-height: 30px; }
+.dispatch-settings .dh-switch { margin-top: .55em; border: 1px solid var(--dispatch-rule); color: var(--dispatch-ink); background: var(--dispatch-stock); }
+.dispatch-settings .dh-switch i { background: #79705b; }
+.dispatch-settings .dh-switch[aria-checked=true] i { background: var(--dispatch-red); }
+.dispatch-settings .shift-preferences {
+  grid-area: controls;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: .3em .65em .5em;
+  gap: 0 .5em;
+  margin: 0;
+  border-color: var(--dispatch-rule);
+  min-width: 0;
+}
+.dispatch-settings .shift-preferences label { min-height: 32px; }
+.dispatch-settings .shift-preferences label:has(input[type=range]) {
+  grid-column: span 2;
+  display: grid;
+  grid-template-columns: minmax(72px, auto) minmax(0, 1fr);
+  gap: .35em;
+}
+.dispatch-settings [data-pref-status] { grid-column: span 2; color: var(--dispatch-red); }
+.dispatch-profile { grid-area: files; display: flex; align-items: flex-start; flex-wrap: wrap; gap: .3em; }
+.dispatch-profile [data-profile-file-status] { flex-basis: 100%; }
+.dispatch-settings .dh-mixer > .staging-profile-trigger { grid-column: 1 / -1; justify-self: start; }
+
+#ui-overlay .screen-wrap:has(> .dispatch-pit) { padding: 0; }
+.dispatch-pit :is(.pit-head, .pit-rack),
+.dispatch-roster :is(.garage-header, .garage-picker) {
+  background: #302f28;
+  border-color: #9e8e70;
+}
+.dispatch-pit .pit-head :is(strong, span, button), .dispatch-roster .garage-header :is(h2, span, button) { color: #f7e9c9; }
+.dispatch-pit .pit-rack button { border-radius: 0; background-color: #3b392e; color: #f7e9c9; border-color: #9e8e70; }
+.dispatch-pit .pit-rack button[aria-pressed=true] { border-color: #e6a692; box-shadow: inset 0 -3px #bf4a38; background-color: #572f26; }
+.dispatch-pit .pit-detail, .dispatch-roster .garage-display .garage-detail {
+  --dispatch-ink: #292923;
+  --dispatch-red: #992e24;
+  --dispatch-rule: #a3987d;
+  background: #eee3c8;
+  color: var(--dispatch-ink);
+  border-color: var(--dispatch-rule);
+}
+.dispatch-pit .pit-readout :is(small, h3, p, .pit-stat, .pit-missing, b, em),
+.dispatch-roster .garage-detail :is(h3, p, dt, dd, dd small, .garage-status, .garage-role, a) { color: var(--dispatch-ink); }
+.dispatch-pit .pit-install { background: var(--dispatch-red); border-color: var(--dispatch-red); color: #fff3da; clip-path: none; }
+.dispatch-pit .pit-install[disabled] { background: #dfcfac; color: #645a4a; border-color: var(--dispatch-rule); }
+.dispatch-roster .garage-inspection .garage-specs > div { background: #e2d4b5; border-color: #a3987d; }
+
+@media (orientation: landscape) and (max-height: 400px) {
+  #ui-overlay .screen-wrap > .dispatch-settings { padding-block: 8px; }
+  .dispatch-settings .dh-header { min-height: 0; }
+  .dispatch-settings .dispatch-profile .btn { flex: 1; }
+  .dispatch-pit .pit-rack button { min-width: 0; }
+}
+
+@media (orientation: portrait) {
+  .dispatch-settings .dh-mixer { grid-template: "volume" "controls" "files" / minmax(0, 1fr); }
+}
+
+#ui-overlay .screen-wrap:is([data-screen^="season"], [data-screen="result"]):has(> :is(.dispatch-sheet, .dispatch-brief, .dispatch-receipt)) {
+  padding: max(var(--dispatch-inset), env(safe-area-inset-top)) max(var(--dispatch-inset), env(safe-area-inset-right)) max(var(--dispatch-inset), env(safe-area-inset-bottom)) max(var(--dispatch-inset), env(safe-area-inset-left));
+  background: #282b25;
+}
+#ui-overlay .screen-wrap :is(.dispatch-brief, .dispatch-receipt) .shift-actions .btn { width: auto; min-width: 0; letter-spacing: 0; }
+#ui-overlay .screen-wrap .dispatch-brief .shift-actions .btn.primary { min-width: min(32%, 160px); }
+.dispatch-settings .dispatch-volume input[type=range] { accent-color: var(--dispatch-red); }
+
+.dispatch-result-grid {
+  display: grid;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  gap: clamp(10px, 2.8vw, 35px);
+}
+.dispatch-result-grid > header { align-self: start; }
+.dispatch-result-grid [data-season-result-summary] { margin: .55em 0; font-weight: 700; }
+.dispatch-result-grid [data-season-total] {
+  margin: .6em 0 0;
+  padding: .55em .65em;
+  border-inline-start: 3px solid var(--dispatch-red);
+  background: var(--dispatch-stock);
+  color: var(--dispatch-ink);
+  font: bold 1.03em/1.35 var(--dispatch-mono);
+}
+.dispatch-result-ledger { border-top: 1px solid var(--dispatch-rule); }
+.dispatch-ledger-label { margin: .4em 0 0; }
+.dispatch-receipt .season-receipt-lines, .dispatch-result-report ul { list-style: none; margin: .25em 0; padding: 0; line-height: 1.23; }
+.dispatch-receipt .season-receipt-lines li, .dispatch-result-report li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .4em;
+  padding: .25em 0;
+  border-bottom: 1px solid var(--dispatch-rule);
+}
+.dispatch-receipt .season-receipt-lines strong { flex: 0 0 auto; }
+.dispatch-ledger-tabs { display: flex; padding-top: .35em; }
+.dispatch-ledger-tabs button + button { margin-left: -1px; }
+.dispatch-ledger-tabs button[aria-pressed="true"] { background: var(--dispatch-red); color: #fff3da; border-color: var(--dispatch-red); }
+.dispatch-result-ledger .dispatch-pagination { justify-content: end; }
+.dispatch-result-ledger .dispatch-pagination .shift-button { height: 36px; min-height: 36px; }
+.dispatch-result-ledger [aria-disabled="true"] { opacity: .58; }
+.dispatch-result-report summary { cursor: pointer; font-weight: bold; }
+.dispatch-receipt .shift-actions { gap: .32em; }
+.dispatch-receipt [hidden] { display: none !important; }
+
+#ui-overlay .screen-wrap > .dispatch-brief { padding: 0; border-top: 0; }
+#ui-overlay .dispatch-brief > header {
+  display: flex;
+  align-items: baseline;
+  gap: clamp(8px, 2.4vw, 25px);
+  padding: clamp(7px, 2dvh, 20px) clamp(11px, 2.6vw, 33px);
+  background: #312820;
+  border-bottom: 3px solid var(--dispatch-red);
+}
+.dispatch-brief > header .shift-context { color: #f4ba88; flex-shrink: 0; }
+.dispatch-brief-grid {
+  grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
+  grid-template-areas: "route brief";
+  margin: 0;
+  gap: 0;
+}
+.dispatch-brief-info { grid-area: brief; }
+.dispatch-brief-info :is([data-season-description], [data-brief-car], .dispatch-reply) { margin: .45em clamp(10px, 2vw, 25px); }
+.dispatch-brief-photo { background: #372d22; }
+.dispatch-brief-photo:empty, .dispatch-brief-photo:has(img[hidden]) { display: none; }
+.dispatch-route-art {
+  display: block;
+  width: 100%;
+  height: clamp(64px, 24dvh, 242px);
+  object-fit: cover;
+  object-position: center 62%;
+}
+.dispatch-route { grid-area: route; border: 0; border-inline-end: 1px dashed var(--dispatch-rule); padding: .5em clamp(8px, 1.7vw, 16px); }
+.dispatch-route-options { display: flex; margin-bottom: .35em; }
+#ui-overlay .dispatch-route-options .shift-button {
+  flex: 1 1 auto;
+  min-height: 36px;
+  padding-inline: .35em;
+}
+.dispatch-route-options button + button { margin-left: -1px; }
+.dispatch-route-options button[aria-pressed=true] { color: #fff3da; background: var(--dispatch-red); border-color: var(--dispatch-red); }
+.dispatch-diagram svg { height: clamp(48px, 16dvh, 153px); overflow: hidden; }
+.dispatch-roads { fill: none; stroke: #9c8b69; stroke-width: 2px; opacity: .63; }
+.dispatch-stats { border-bottom: 0; margin-bottom: 0; padding-bottom: 0; }
+.dispatch-brief .shift-assistance:not([hidden]), .dispatch-brief [data-season-status]:not(:empty) { padding-inline: clamp(11px, 2.6vw, 33px); }
+.dispatch-brief .shift-actions { margin: 0; padding: 3px clamp(8px, 1.7vw, 16px); }
+#ui-overlay .dispatch-brief .shift-actions .btn.primary { min-width: 43%; font-style: italic; text-transform: uppercase; }
+@media (orientation: landscape) and (max-height: 375px) {
+  .dispatch-route .shift-brief-conditions { font-size: 11px; }
+  #ui-overlay .dispatch-route-options .shift-button { min-height: 32px; }
+}
+#ui-overlay .screen-wrap > .dispatch-brief > header h2 {
+  color: #f5e5bb;
+  font: italic 800 clamp(22px, 5.2dvh, 48px)/.98 var(--race-display);
+}
+#ui-overlay .screen-wrap .dispatch-brief .shift-actions .btn.primary { min-width: 43%; }
+.dispatch-driving-notes {
+  margin: .45em clamp(10px, 2vw, 25px);
+  padding-inline-start: 1.15em;
+  line-height: 1.2;
+}
+.dispatch-driving-notes li + li { margin-top: .2em; }
+.dispatch-brief-info .shift-assistance:not([hidden]) { margin: .45em clamp(10px, 2vw, 25px); padding: 0; }
+
+@media (orientation: landscape) and (max-height: 335px) {
+  #ui-overlay .dispatch-brief > header { padding-block: 5px; }
+  .dispatch-brief-info { font-size: 11.5px; line-height: 1.18; }
+  .dispatch-brief-info :is([data-season-description], [data-brief-car], .dispatch-reply) { margin-block: .35em; }
+}
+@media (min-height: 500px) and (orientation: landscape) {
+  .dispatch-route-art { height: clamp(180px, 38dvh, 330px); }
+  .dispatch-brief .dispatch-diagram svg { height: clamp(120px, 25dvh, 200px); }
+  #ui-overlay .dispatch-brief .shift-actions .btn { min-height: 54px; }
+}
+.dispatch-brief-info [data-brief-car] small { font-size: .9em; font-weight: normal; color: var(--dispatch-muted); }
+
+@media (orientation: landscape) and (max-height: 430px) {
+  .dispatch-brief .dispatch-diagram svg { height: clamp(45px, 15dvh, 65px); }
+  .dispatch-pit .pit-rack button { min-width: 0; flex: 1 1 0; }
+}
+.dispatch-brief > header .dispatch-route-photo {
+  align-self: stretch;
+  flex: 0 0 clamp(56px, 13vw, 150px);
+  margin: calc(clamp(7px, 2dvh, 20px) * -1) calc(clamp(11px, 2.6vw, 33px) * -1) calc(clamp(7px, 2dvh, 20px) * -1) auto;
+  position: relative;
+}
+.dispatch-brief > header .dispatch-route-photo .dispatch-route-art { position: absolute; inset: 0; height: 100%; }
+@media (orientation: landscape) and (max-height: 430px) {
+  .dispatch-brief > header .dispatch-route-photo { flex-basis: clamp(42px, 11vw, 90px); }
+  .dispatch-brief-info > .dispatch-brief-photo .dispatch-route-art { height: clamp(70px, 21dvh, 110px); }
+}
+@media (orientation: landscape) and (max-height: 335px) {
+  .dispatch-brief > header .dispatch-route-photo { margin-block: -5px; }
+}
+.dispatch-brief .dispatch-route:has(.dispatch-route-options) svg { height: clamp(56px, 19dvh, 185px); }
+.dispatch-path, .dispatch-alternative { stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.dispatch-alternative { stroke-dasharray: 4px 3px; }
+.dispatch-spawn, .dispatch-destination { vector-effect: non-scaling-stroke; }
+
+#ui-overlay .dispatch-roster .garage-inspection [hidden] { display: none; }
+#ui-overlay .dispatch-roster .garage-inspection { gap: .3em; justify-content: start; }
+#ui-overlay .dispatch-roster .dispatch-car-info { align-self: flex-start; min-height: 34px; }
+#ui-overlay .dispatch-roster .garage-purchase {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+#ui-overlay .dispatch-roster .garage-purchase .btn { min-height: 44px; min-width: 0; clip-path: none; padding: 3px 4px; letter-spacing: 0; }
+#ui-overlay .dispatch-roster .garage-purchase:not([data-test-drive]) .garage-compare { grid-column: auto; }
+#ui-overlay .dispatch-roster .garage-purchase .btn:disabled { background: var(--dispatch-stock); color: var(--dispatch-muted); }
+#ui-overlay .dispatch-roster .garage-roster .garage-tab[aria-pressed=true] { border-color: #e6a692; background: #572f26; }
+.dispatch-car-notes { display: grid; gap: .2em; }
+#ui-overlay .dispatch-roster :is(.garage-role, .garage-unlock, .garage-credit) { margin: 0; font-size: 11px; line-height: 1.18; }
+#ui-overlay .dispatch-roster .garage-specs { font-variant-numeric: tabular-nums; }
+#ui-overlay .dispatch-roster .garage-specs div { min-width: 0; padding: .3em; gap: .12em; }
+#ui-overlay .dispatch-roster .garage-specs dd { font-size: clamp(14px, 3.2dvh, 25px); }
+#ui-overlay .dispatch-roster .garage-specs dd small { font-size: .64em; }
+#ui-overlay .dispatch-roster .garage-display .garage-detail { padding: clamp(6px, 1.4dvh, 16px); }
+#ui-overlay .dispatch-pit .pit-rack button[aria-pressed=true]::after { background: #bf4a38; }
+#ui-overlay .dispatch-pit button.pit-install { background: var(--dispatch-red); color: #fff3da; clip-path: none; }
+#ui-overlay .dispatch-pit button.pit-install[disabled] { background: var(--dispatch-stock); color: var(--dispatch-muted); }
+#ui-overlay .dispatch-pit .pit-level { background: linear-gradient(90deg, #9a3025, #c0623d) left / var(--completed) 100% no-repeat, #a3987d; }
+#ui-overlay .dispatch-pit .pit-car { background: linear-gradient(transparent, #282720ed); }
+#ui-overlay .dispatch-pit .pit-head button { background: #352b23; }
+#ui-overlay .dispatch-pit .pit-car button { color: #fbddb1; border-color: #a3987d; }
+@media (orientation: landscape) and (max-height: 430px) {
+  #ui-overlay .dispatch-roster .garage-header h2 { font-size: clamp(18px, 5dvh, 30px); }
+  #ui-overlay .dispatch-roster .garage-display { grid-template-columns: minmax(0, 1fr) minmax(230px, .75fr); }
+  #ui-overlay .dispatch-roster .dispatch-car-info { align-self: stretch; grid-area: toggle; min-height: 30px; }
+  #ui-overlay .dispatch-roster .garage-specs { grid-area: specs; }
+  #ui-overlay .dispatch-roster .dispatch-car-notes { grid-area: specs; }
+  #ui-overlay .dispatch-roster .garage-inspection { display: grid; grid-template: "tag tag" "name toggle" "specs specs" / minmax(0, 1fr) auto; align-items: start; }
+  #ui-overlay .dispatch-roster .garage-ingress { grid-area: tag; }
+  #ui-overlay .dispatch-roster .garage-inspection h3 { grid-area: name; align-self: center; margin: 0; }
+  #ui-overlay .dispatch-pit .pit-rack span { font-size: clamp(9px, 2.8dvh, 13px); }
+  #ui-overlay .dispatch-pit .pit-rack button { height: clamp(59px, 17dvh, 75px); }
+  #ui-overlay .dispatch-pit .pit-readout :is(.pit-part-role, .pit-missing) { font-size: 11px; }
+  #ui-overlay .dispatch-pit .pit-detail h3 { font-size: clamp(20px, 5.2dvh, 31px); }
+  #ui-overlay .dispatch-pit .pit-stat { gap: 2px; }
+}
+.dispatch-sheet > .shift-city {
+  position: absolute;
+  top: clamp(8px, 1.8dvh, 23px);
+  right: clamp(13px, 2.7vw, 35px);
+  min-height: 36px;
+  min-width: min(30%, 163px);
+  margin: 0;
+  padding-inline: .35em;
+}
+.dispatch-receipt .dispatch-ledger-tabs .shift-button { min-height: 36px; }
+.dispatch-receipt .dispatch-result-report:has(details[open]) > ul { display: none; }
+.dispatch-receipt:has(.dispatch-result-report details[open]) .dispatch-result-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+.dispatch-receipt:has(.dispatch-result-report details[open]) .dispatch-result-grid header { display: none; }
+.dispatch-receipt .dispatch-result-report :is(summary, select) { min-height: 27px; padding: 2px 0; }
+.dispatch-receipt .dispatch-result-report canvas { display: block; width: auto !important; height: clamp(55px, 16dvh, 185px) !important; margin: auto; }
+.dispatch-receipt .dispatch-result-report canvas + p { margin: .2em 0; }
+.dispatch-north { fill: none; stroke: var(--dispatch-muted); stroke-width: 1.4px; vector-effect: non-scaling-stroke; }
+.dispatch-north-label { fill: var(--dispatch-muted); font: bold 10px var(--dispatch-mono); }
+#ui-overlay .dispatch-roster .garage-header button { color: var(--dispatch-ink); }
+#ui-overlay .dispatch-roster .car-counter { color: var(--dispatch-muted); }
+.dispatch-pit-operations { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 144px), 1fr)); gap: .3em; }
+#ui-overlay .dispatch-pit .dispatch-pit-operations > button { min-width: 0; min-height: 44px; margin: 0; padding: 3px 6px; letter-spacing: 0; }
+#ui-overlay .dispatch-pit .pit-install b { white-space: nowrap; }
+@media (orientation: landscape) and (max-height: 430px) {
+  #ui-overlay .dispatch-pit .pit-detail { grid-template-rows: minmax(0, 1fr) auto; gap: 4px; padding: 6px 8px; }
+  #ui-overlay .dispatch-pit .pit-detail[data-part="appearance"] { grid-template-rows: minmax(0, 1fr); }
+  #ui-overlay .dispatch-pit .pit-readout { gap: 3px; justify-content: start; }
+  #ui-overlay .dispatch-pit .pit-stat { display: flex; padding: 0; margin: 0; }
+  #ui-overlay .dispatch-pit .pit-stat b { font-size: clamp(13px, 4dvh, 23px); }
+  #ui-overlay .dispatch-pit .pit-part-role { margin: 0; }
+  .dispatch-pit-operations { grid-template-columns: repeat(auto-fit, minmax(min(100%, 88px), 1fr)); }
+  #ui-overlay .dispatch-pit .dispatch-pit-operations > button { font: bold 11px/1.1 Arial, sans-serif; }
+}
+@media (orientation: landscape) and (max-height: 335px) {
+  .dispatch-receipt:has(.dispatch-result-report details[open]) > .shift-context { display: none; }
+  .dispatch-receipt .dispatch-result-report summary { min-height: 21px; }
+  .dispatch-brief-info:has(.dispatch-reply) > .dispatch-brief-photo .dispatch-route-art { height: 54px; }
+}
+#ui-overlay .dispatch-sheet .btn { min-width: 0; width: auto; letter-spacing: 0; }
+#ui-overlay .dispatch-sheet .garage-test-table :is(th, td) { color: var(--dispatch-ink); border-color: var(--dispatch-rule); }
+#ui-overlay .dispatch-pit .dispatch-pit-operations button.pit-install { display: grid; align-content: center; justify-content: center; gap: .15em; }
+.dispatch-north-label { font-size: 13px; }
+.dispatch-epilogue .shift-body { max-width: 39em; }
+.dispatch-epilogue .shift-body .shift-copy { font-size: clamp(12px, 2.45dvh, 18px); text-shadow: 0 1px 5px #1c160f; }
+.dispatch-epilogue .shift-body .shift-actions { margin-top: .6em; }
+#ui-overlay .dispatch-pit .pit-rack { padding-inline: env(safe-area-inset-left) env(safe-area-inset-right); }
+#ui-overlay .dispatch-pit .pit-detail { padding-inline-end: max(clamp(8px, 1.6vw, 24px), env(safe-area-inset-right)); }
+#ui-overlay .dispatch-pit .pit-car { padding-inline-start: max(clamp(12px, 2vw, 18px), env(safe-area-inset-left)); }
+#ui-overlay .dispatch-pit :is(.vehicle-style-controls, .style-picker) button { background: var(--dispatch-stock); color: var(--dispatch-ink); border-color: var(--dispatch-rule); }
+#ui-overlay .dispatch-pit .vehicle-style-controls :is(small, b), #ui-overlay .dispatch-pit .style-picker footer { color: var(--dispatch-muted); }
+#ui-overlay .dispatch-pit .style-picker button[aria-pressed=true] { border-color: var(--dispatch-red); box-shadow: inset 0 -2px var(--dispatch-red); }

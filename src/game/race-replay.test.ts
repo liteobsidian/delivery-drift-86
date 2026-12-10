@@ -1,11 +1,11 @@
 import { PerspectiveCamera, Vector3 } from "three";
 import { expect, it } from "vitest";
-import { RaceReplay, type ReplayPose, type ReplayVehicle } from "./race-replay";
+import { RaceReplay, SeasonReplay, type ReplayPose, type ReplayVehicle } from "./race-replay";
 
 function carForReplay() {
   const racePose: ReplayPose = {
     x: 0, y: 0, z: 0, heading: Math.PI / 2, pitch: 0, roll: 0,
-    suspension: 0, wheelSpin: 0, wheelSteer: 0,
+    suspension: 0, bodyOffset: 0, shadowY: 0, wheelSpin: 0, wheelSteer: 0,
   };
   let shown = racePose;
   const state = { airborne: false };
@@ -110,4 +110,65 @@ it("keeps the end of a drift in its tracking shot when takeoff follows immediate
   replay.render(1.1 + 0.96 / 0.92, camera);
   expect(vehicle.shown.x).toBeCloseTo(0.96 * 12);
   expect(camera.position.y).toBeGreaterThan(2.6);
+});
+
+it("plays the recorded season timeline from start to finish with both cars and supports seeking and reopening", () => {
+  const replay = new SeasonReplay();
+  const player = carForReplay();
+  const rival = carForReplay();
+  const camera = new PerspectiveCamera();
+  for (let frame = 0; frame <= 60; frame++) {
+    const time = frame / 20;
+    player.racePose.x = time * 12;
+    player.racePose.y = time >= 1 ? 4 : 0;
+    rival.racePose.x = time * 11 + 4;
+    rival.racePose.y = time >= 1 ? 3 : 0;
+    rival.racePose.z = 3;
+    replay.capture(time, player.car, rival.car);
+  }
+  expect(replay.begin(() => true)).toBe(true);
+  replay.render(0, camera);
+  expect(player.shown.x).toBe(0);
+  expect(rival.shown.x).toBe(4);
+
+  replay.seek(1.025);
+  replay.render(0, camera);
+  expect(player.shown.x).toBeCloseTo(12.3);
+  expect(player.shown.y).toBe(4);
+  expect(rival.shown.y).toBe(3);
+  expect(rival.shown.x).toBeCloseTo(15.275);
+  expect(camera.position.y).toBeGreaterThan(player.shown.y);
+
+  replay.render(15, camera);
+  expect(replay.time).toBe(3);
+  expect(player.shown.x).toBe(36);
+  expect(rival.shown.x).toBe(37);
+  replay.seek(0);
+  replay.render(0, camera);
+  replay.stop();
+  expect(player.shown.x).toBe(36);
+  expect(rival.shown.x).toBe(37);
+  expect(replay.begin(() => true)).toBe(true);
+  replay.render(0, camera);
+  expect(player.shown.x).toBe(0);
+});
+
+it("cuts across a real round reset without drawing intermediate movement", () => {
+  const replay = new SeasonReplay();
+  const player = carForReplay();
+  const camera = new PerspectiveCamera();
+  replay.capture(0, player.car);
+  player.racePose.x = 6;
+  replay.capture(0.5, player.car);
+  player.racePose.x = 0;
+  replay.capture(0.55, player.car, undefined, { cut: true });
+  player.racePose.x = 24;
+  replay.capture(2.55, player.car);
+  replay.begin(() => true);
+  replay.seek(0.54);
+  replay.render(0, camera);
+  expect(player.shown.x).toBe(6);
+  replay.seek(0.55);
+  replay.render(0, camera);
+  expect(player.shown.x).toBe(0);
 });

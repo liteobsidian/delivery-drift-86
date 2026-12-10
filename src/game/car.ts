@@ -272,6 +272,7 @@ export class Car {
     return {
       x, y, z, heading: this.group.rotation.y - Math.PI,
       pitch: this.body.rotation.x, roll: this.body.rotation.z, suspension: this.body.position.y,
+      bodyOffset: this.body.position.x, shadowY: this.shadowY,
       wheelSpin: this.wheelSpin, wheelSteer: this.wheelPivots[0]?.rotation.y ?? 0,
     };
   }
@@ -282,6 +283,8 @@ export class Car {
     this.body.rotation.x = pose.pitch;
     this.body.rotation.z = pose.roll;
     this.body.position.y = pose.suspension;
+    this.body.position.x = pose.bodyOffset;
+    this.updateShadow(pose.y - pose.shadowY);
     for (const wheel of this.wheels) wheel.rotation.x = pose.wheelSpin;
     for (const pivot of this.wheelPivots) pivot.rotation.y = pose.wheelSteer;
   }
@@ -530,6 +533,17 @@ export class Car {
     this.flipDir = dir;
   }
 
+  private updateShadow(height: number): void {
+    const shadow = this.group.getObjectByName("blob-shadow");
+    if (shadow) {
+      shadow.position.y = -height + 0.02;
+      shadow.scale.setScalar(1 + height * 0.035);
+      if (shadow instanceof THREE.Mesh && shadow.material instanceof THREE.MeshBasicMaterial) {
+        shadow.material.opacity = 0.42 / (1 + height * 0.24);
+      }
+    }
+  }
+
   private syncMesh(
     dt: number,
     latMag = 0,
@@ -540,15 +554,7 @@ export class Car {
     this.animT += dt;
     this.group.position.copy(this.pos);
     this.group.position.y = this.airY;
-    const shadow = this.group.getObjectByName("blob-shadow");
-    if (shadow) {
-      const height = this.airY - this.shadowY;
-      shadow.position.y = -height + 0.02;
-      shadow.scale.setScalar(1 + height * 0.035);
-      if (shadow instanceof THREE.Mesh && shadow.material instanceof THREE.MeshBasicMaterial) {
-        shadow.material.opacity = 0.42 / (1 + height * 0.24);
-      }
-    }
+    this.updateShadow(this.airY - this.shadowY);
     // model nose is local -z; heading's forward is (sinθ, cosθ), so offset by π
     this.group.rotation.y = this.heading + Math.PI;
 

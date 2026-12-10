@@ -124,9 +124,16 @@ try {
       await button("Попробовать самому").click();
       await page.locator('.hud[data-practice="true"]').waitFor();
       await page.clock.runFor(3500);
+      const idleX = await page.evaluate(() => window.__gameProbe().x);
+      await page.clock.runFor(400);
+      assert.equal(await page.evaluate(() => window.__gameProbe().x), idleX, "The car should wait at the start without gas.");
+      const gas = page.locator("#tc-gas");
+      await gas.dispatchEvent("pointerdown", { pointerId: 2, pointerType: "touch", cancelable: true });
       await page.clock.runFor(1200);
-      const moving = await page.evaluate(() => Boolean(window.__gameDebug?.practice?.()) && window.__gameProbe().x > 20);
-      assert(moving, "The touch attempt must accelerate after countdown without a gas pedal.");
+      await gas.dispatchEvent("pointerup", { pointerId: 2, pointerType: "touch" });
+      const moving = await page.evaluate(startX => Boolean(window.__gameDebug?.practice?.())
+        && window.__gameProbe().x > startX + 1, idleX);
+      assert(moving, "The touch attempt must accelerate when the gas pedal is held.");
       await waitVisible(practiceResult, 0.5);
       assert.equal(await practiceResult.locator(".result-lines li").count(), 1);
       await button("Повторить тренировку").click();

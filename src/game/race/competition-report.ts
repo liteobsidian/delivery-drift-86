@@ -25,7 +25,7 @@ function row(parent: HTMLElement, value: string): void {
 function showReplay(parent: HTMLElement, runs: ReplayRun[], name: string): void {
   const details = document.createElement("details");
   const caption = document.createElement("summary");
-  caption.textContent = "Повтор двух машин";
+  caption.textContent = "Траектории в протоколе";
   details.append(caption);
   const selector = document.createElement("select");
   selector.setAttribute("aria-label", "Запись проезда");

@@ -31,6 +31,14 @@ export class StoryPlayer {
   private archive = false;
   private busy = false;
   private opening = 0;
+  private taps: ("previous" | "next")[] = [];
+
+  private flushTaps(): void {
+    while (!this.busy && this.taps.length && this.isOpen()) {
+      const direction = this.taps.shift()!;
+      this.root.querySelector<HTMLButtonElement>(`[data-direction="${direction}"]`)?.click();
+    }
+  }
 
   constructor(
     private root: HTMLElement,
@@ -44,6 +52,7 @@ export class StoryPlayer {
   open(id: SceneId, archive = false): void {
     this.id = id;
     this.opening++;
+    this.taps = [];
     this.archive = archive;
     this.beatId = archive ? "opening" : undefined;
     this.skipChoice = false;
@@ -83,13 +92,17 @@ export class StoryPlayer {
     if (!this.isOpen() || this.opening !== opening) return;
     if (preview) this.beatId = undefined;
     if (!saved) {
+      this.taps = [];
       if (preview) this.render(true);
       const status = this.root.querySelector<HTMLElement>("[role=status]");
       if (status) status.textContent = "Не удалось сохранить сцену. Повтори действие.";
       return;
     }
     if (exit) this.leave(true);
-    else if (rerender && !preview) this.render(true);
+    else {
+      if (rerender && !preview) this.render(true);
+      this.flushTaps();
+    }
   }
 
   render(focus = false): void {
@@ -132,18 +145,45 @@ export class StoryPlayer {
     const status = element("p", "shift-status");
     status.setAttribute("role", "status");
     frame.append(line, status);
-    const displayNext = () => {
-      if (!next || this.busy) return;
-      if (next.id === "exchange" && scene.gesture) this.cue(scene.sceneId);
-      if (archived || this.archive) {
-        this.beatId = next.id;
-        this.render(true);
-      } else void this.dispatch({ kind: "show", beatId: next.id }, { previewBeat: true });
-    };
     const close = (state: "seen" | "skipped") => {
       if (archived) this.leave(true);
       else void this.dispatch({ kind: "exit", state }, { exit: true });
     };
+    const previous = scene.beats[index - 1];
+    const pendingChoice = beat.choice && !memory[beat.choice.key];
+    const navigate = (direction: "previous" | "next") => {
+      if (direction === "next" && pendingChoice) return;
+      if (direction === "previous" && !previous) return;
+      if (this.busy) {
+        this.taps.push(direction);
+        return;
+      }
+      const target = direction === "previous" ? previous : next;
+      if (!target) return close("seen");
+      this.skipChoice = false;
+      if (direction === "next" && target.id === "exchange" && scene.gesture) this.cue(scene.sceneId);
+      if (archived || this.archive) {
+        this.beatId = target.id;
+        this.render(true);
+      } else void this.dispatch({ kind: "show", beatId: target.id }, { previewBeat: true });
+    };
+    const half = (direction: "previous" | "next", label: string, disabled: boolean) => {
+      const control = button({ label: "", action: () => navigate(direction), disabled });
+      control.className = direction === "previous" ? "shift-rewind" : "shift-advance";
+      control.dataset.direction = direction;
+      control.setAttribute("aria-label", label);
+      control.setAttribute("aria-describedby", line.id);
+      control.setAttribute("aria-keyshortcuts", direction === "previous" ? "ArrowLeft" : "Enter Space ArrowRight");
+      return control;
+    };
+    section.append(half("previous", "Предыдущая реплика", !previous),
+      half("next", next ? "Дальше" : "Продолжить", Boolean(pendingChoice)));
+    section.addEventListener("keydown", event => {
+      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+        event.preventDefault();
+        if (!event.repeat) navigate(event.key === "ArrowLeft" ? "previous" : "next");
+      } else if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+    });
     const tools = controls();
     tools.classList.add("shift-scene-tools");
     const back = button({ label: this.archive ? "К журналу" : "Выйти", action: () => {
@@ -173,21 +213,6 @@ export class StoryPlayer {
       row.append(button({ label: "Решить позже", action: () => close(this.skipChoice ? "skipped" : "seen") }));
       frame.append(row);
     } else {
-      const advance = button({ label: "", action: next ? displayNext : () => close("seen") });
-      advance.className = "shift-advance";
-      advance.setAttribute("aria-label", next ? "Дальше" : "Продолжить");
-      advance.setAttribute("aria-describedby", line.id);
-      advance.setAttribute("aria-keyshortcuts", "Enter Space ArrowRight");
-      advance.addEventListener("keydown", event => {
-        if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
-        if (event.key !== "ArrowRight") return;
-        event.preventDefault();
-        if (!event.repeat) advance.click();
-      });
-      section.append(advance);
-      const prompt = element("span", "shift-prompt", next ? "Дальше" : "Продолжить");
-      prompt.setAttribute("aria-hidden", "true");
-      line.append(prompt);
       if (!archived) {
         const skip = button({ label: "Пропустить", action: () => {
           if (this.busy) return;
@@ -204,6 +229,6 @@ export class StoryPlayer {
     section.append(frame, header);
     this.root.style.display = "flex";
     this.root.replaceChildren(section);
-    if (focus) section.querySelector<HTMLElement>(".shift-advance, .shift-choices")?.focus({ preventScroll: true });
+    if (focus) section.querySelector<HTMLElement>(".shift-advance:enabled, .shift-choices")?.focus({ preventScroll: true });
   }
 }

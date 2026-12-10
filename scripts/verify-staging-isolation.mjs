@@ -161,7 +161,7 @@ try {
 
   const firstProfile = await profile(first, slots[1]);
   await openSettings(first);
-  const mobileLandscape = { width: 700, height: 390 };
+  const mobileLandscape = { width: 568, height: 320 };
   await first.setViewportSize(mobileLandscape);
   await openAdmin(first);
   await first.setViewportSize({ width: 390, height: 700 });
@@ -185,16 +185,24 @@ try {
   const stage = panel(first).getByLabel("Этап карьеры", { exact: true });
   const money = panel(first).getByLabel("Баланс, ₽", { exact: true });
   await stage.selectOption("P03");
+  const section = name => panel(first).getByRole("button", { name, exact: true });
+  await section("Прогресс").click();
   const progress = panel(first).getByText("Открытые главы: 4 · Пройденные задания: 20", { exact: true });
   await progress.click();
+  const nextProgressPage = section("Следующая страница заданий");
+  while (await nextProgressPage.isEnabled()) await nextProgressPage.click();
   await panel(first).getByText("P01 · Западный съезд; P02 · Два экземпляра", { exact: true }).waitFor();
   await progress.click();
+  await section("Смена").click();
+  assert.equal(await stage.inputValue(), "P03");
   await money.fill("-1");
-  const save = panel(first).getByRole("button", { name: "Сохранить и перезапустить", exact: true });
+  await section("Гараж").click();
+  const save = section("Применить");
   await save.click();
   assert.equal(await money.evaluate(control => control.validity.valid), false);
   assert.deepEqual(await profile(first, slots[1]), firstProfile);
   await money.fill("124500");
+  await section("Гараж").click();
   const car = first.getByLabel("Nissan Silvia S15", { exact: true });
   assert.equal(await car.isChecked(), false);
   await car.check();
@@ -243,7 +251,7 @@ try {
   await openSettings(second);
   await openAdmin(second);
   await second.getByLabel("Баланс, ₽", { exact: true }).fill("25000");
-  await second.getByRole("button", { name: "Сохранить и перезапустить", exact: true }).click();
+  await panel(second).getByRole("button", { name: "Применить", exact: true }).click();
   await second.getByText("Профиль изменился или заезд ещё открыт. Заверши заезд или перезагрузи страницу.", { exact: true }).waitFor();
   assert.equal((await profile(second, slots[2])).wallet.earnedRub, 8000);
   await panel(second).getByRole("button", { name: "Закрыть", exact: true }).click();

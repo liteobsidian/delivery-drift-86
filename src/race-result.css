@@ -196,3 +196,71 @@
   color: #ddd2e9;
   font-size: 12px;
 }
+
+.screen-wrap[data-screen="race-replay"] {
+  align-items: stretch;
+  padding: 0;
+  background: transparent;
+  backdrop-filter: none;
+}
+
+.replay-player {
+  --replay-paper: #eee3c8;
+  --replay-coal: #242620e8;
+  --replay-edge: #a3987d;
+  --replay-accent: #bb4738;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  color: var(--replay-paper);
+  font-family: "Arial Narrow", "Roboto Condensed", Arial, sans-serif;
+  pointer-events: none;
+}
+
+.replay-heading,
+.replay-controls {
+  display: flex;
+  align-items: center;
+  gap: clamp(8px, 2vw, 22px);
+  padding-inline: max(14px, env(safe-area-inset-left)) max(14px, env(safe-area-inset-right));
+}
+
+.replay-heading {
+  justify-content: space-between;
+  padding-block: max(10px, env(safe-area-inset-top)) 24px;
+  background: linear-gradient(var(--replay-coal), transparent);
+}
+
+#ui-overlay .screen-wrap .replay-heading h2 {
+  margin: 0;
+  color: var(--replay-paper);
+  font: 800 clamp(16px, 2.4vw, 26px)/1.1 "Arial Narrow", "Roboto Condensed", Arial, sans-serif;
+  text-shadow: 0 1px 5px #242620;
+  text-transform: uppercase;
+}
+
+.replay-controls {
+  padding-block: 36px max(12px, env(safe-area-inset-bottom));
+  background: linear-gradient(transparent, var(--replay-coal) 60%);
+}
+
+.replay-player .btn,
+.replay-player input { pointer-events: auto; }
+
+.replay-player .btn {
+  min-height: 44px;
+  padding: .3em .85em;
+  border: 1px solid var(--replay-edge);
+  border-radius: 0;
+  color: var(--replay-paper);
+  background: var(--replay-coal);
+  box-shadow: none;
+  font: bold clamp(12px, 1.85dvh, 15px)/1.12 "Arial Narrow", "Roboto Condensed", Arial, sans-serif;
+}
+
+.replay-player .btn:hover { background: #444738; }
+.replay-player :is(.btn, input):focus-visible { outline: 2px solid var(--replay-paper); }
+.replay-controls button { min-width: 6rem; }
+.replay-controls input { flex: 1; min-width: 0; min-height: 44px; accent-color: var(--replay-accent); color-scheme: dark; }
+.replay-controls output { font: bold 0.875rem/1 "Courier New", monospace; white-space: nowrap; }

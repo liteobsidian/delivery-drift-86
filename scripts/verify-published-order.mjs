@@ -87,6 +87,7 @@ function guidance(pose, segment) {
   return { ...nearest, error, distance, remaining, keys: {
     ArrowLeft: !hold && error > 0.09, ArrowRight: !hold && error < -0.09,
     ArrowDown: hold || pose.speed > targetSpeed + 0.35,
+    ArrowUp: !hold && pose.speed < targetSpeed,
   } };
 }
 
@@ -94,15 +95,15 @@ async function drive(page) {
   const pressed = new Set();
   const hud = page.locator(".hud[data-season]");
   const trace = [];
-  let nextTrace = 0, segment = 0, stopPrompt = false, receiving = false, sawAutoThrottle = false;
+  let nextTrace = 0, segment = 0, stopPrompt = false, receiving = false, sawManualThrottle = false;
   const deadline = Date.now() + 210000;
   try {
     while (Date.now() < deadline && await hud.isVisible()) {
       const pose = await page.evaluate(sampleHud);
       if (pose) {
-        sawAutoThrottle ||= !pressed.size && pose.speed >= 2 && segment === 0;
+        sawManualThrottle ||= pressed.has("ArrowUp") && pose.speed >= 2 && segment === 0;
         stopPrompt ||= /остановись в жёлтой зоне|держи тормоз в жёлтой зоне/iu.test(pose.objective);
-        receiving ||= /держи тормоз · приёмка/iu.test(pose.objective);
+        receiving ||= pressed.has("ArrowDown") && /держи тормоз · приёмка/iu.test(pose.objective);
         const decision = guidance(pose, segment);
         segment = decision.index;
         for (const [key, down] of Object.entries(decision.keys)) {
@@ -123,7 +124,7 @@ async function drive(page) {
       await page.waitForTimeout(38);
     }
     assert.ok(!(await hud.isVisible()), "The order did not settle before the drive deadline");
-    assert.ok(sawAutoThrottle, "The car did not accelerate with no keys held");
+    assert.ok(sawManualThrottle, "The car did not accelerate while ArrowUp was held");
     assert.ok(stopPrompt, "The HUD did not show an actionable stop instruction");
     assert.ok(receiving, "The HUD did not show acceptance while the brake was held");
     try {
@@ -134,6 +135,7 @@ async function drive(page) {
     }
   } catch (error) {
     console.error("Visible minimap samples", JSON.stringify(trace.slice(-12)));
+    console.error("Current screen", (await page.locator("body").innerText()).slice(-800));
     throw error;
   } finally {
     for (const key of pressed) await page.keyboard.up(key);
@@ -182,6 +184,10 @@ try {
       const initialPose = await page.evaluate(sampleHud);
       assert.ok(initialPose && Math.hypot(initialPose.x + 135, initialPose.z + 136) < 2.5
         && Math.abs(initialPose.heading - Math.PI / 2) < 0.2, `Minimap calibration: ${JSON.stringify(initialPose)}`);
+      await page.waitForTimeout(600);
+      const idlePose = await page.evaluate(sampleHud);
+      assert.ok(idlePose && idlePose.speed === 0 && Math.hypot(idlePose.x - initialPose.x, idlePose.z - initialPose.z) < 0.2,
+        `Car must wait for an explicit gas input: ${JSON.stringify(idlePose)}`);
       console.log(`${imported ? "Imported" : "Fresh"} profile: starting K01 with ${startingBalance} RUB.`);
       await drive(page);
       const first = await receipt(page);

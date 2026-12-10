@@ -16,6 +16,8 @@ import { projectBoard, projectHome, publishedCard } from "./models";
 import { legacyArchive } from "./legacy-archive";
 import { recordDetails } from "../retention";
 import { WORLD_MAPS } from "../config";
+import courtyardArt from "../../assets/ui/courtyard-dispatch.webp";
+import wordmarkArt from "../../assets/ui/delivery-drift-wordmark.webp";
 
 type Board = "work" | "club";
 type PhoneTab = "messages" | "scenes" | "receipts" | "archive";
@@ -42,6 +44,7 @@ export class SeasonNavigation {
   private sceneDone: () => void = () => {};
   private sceneBack: () => void = () => {};
   private phoneTab: PhoneTab = "messages";
+  private listPages = new Map<string, number>();
   private briefOrigin: GameScreen = "season";
   private resultOrigin: GameScreen = "season";
   private officeOrigin: GameScreen = "season";
@@ -148,21 +151,67 @@ export class SeasonNavigation {
 
   private renderHome(): void {
     const home = projectHome(this.store.snapshot);
-    const { section, body } = panel(this.root, "Delivery Drift", `${home.city.name} · Карьера`, "shift-home");
-    const art = optionalImage(homeArt(home.city.id), "shift-home-art");
+    const { section, body } = panel(this.root, "Delivery Drift", home.city.name, "shift-home dispatch-home");
+    const courtyard = home.city.cityId === "krasnodar" ? courtyardArt : undefined;
+    const art = optionalImage(courtyard ?? homeArt(home.city.id), "shift-home-art", homeArt(home.city.id));
     if (art) section.prepend(art);
+    const wordmark = optionalImage(wordmarkArt, "dispatch-wordmark");
+    const title = section.querySelector(".shift-title")!;
+    if (wordmark) {
+      title.append(wordmark);
+      wordmark.addEventListener("load", () => title.classList.add("has-wordmark"));
+      wordmark.addEventListener("error", () => title.classList.remove("has-wordmark"));
+    }
     const text = home.mission?.title ?? (home.invitation ? `Приглашение · ${home.invitation.name}`
       : home.campaignFinished ? "Последний заезд подтверждён." : "Продолжай смену на доске города.");
-    body.append(element("p", "shift-current", text));
+    const ticket = element("div", "dispatch-home-ticket");
+    ticket.append(element("p", "shift-context", "Следующий выезд"), element("p", "shift-current", text));
+    body.append(ticket);
     if (this.store.snapshot.legacy && home.isFirst) body.append(element("p", "shift-copy", "Твой гараж перенесён. Первая смена начинается в Краснодаре."));
-    body.append(controls({ primary: true, label: home.isFirst ? "Начать смену" : "Продолжить смену", action: () => this.continueShift() }));
-    body.append(controls(
+    ticket.append(controls({ primary: true, label: home.isFirst ? "Начать смену" : "Продолжить смену", action: () => this.continueShift() }));
+    const navigation = controls(
       { label: "Работа", action: () => this.go("season-work") },
       { label: "Клуб", action: () => this.go("season-club") },
       { label: "Гараж", disabled: !home.opensGarage, title: home.opensGarage ? undefined : "Откроется после первого заказа", action: () => this.openOffice("garage") },
       { label: home.unread ? `Телефон · ${home.unread}` : "Телефон", action: () => this.go("season-phone") },
       { label: "Настройки", action: () => this.openOffice("settings") },
-    ));
+    );
+    navigation.setAttribute("role", "navigation");
+    navigation.setAttribute("aria-label", "Разделы смены");
+    section.append(navigation);
+  }
+
+  private pagedList(list: HTMLElement, key: string, footer: HTMLElement): () => void {
+    const count = element("span", "dispatch-page-count");
+    count.setAttribute("aria-live", "polite");
+    const previous = button({ label: "←", action: () => move(-1) });
+    const next = button({ label: "→", action: () => move(1) });
+    previous.setAttribute("aria-label", "Предыдущая страница");
+    next.setAttribute("aria-label", "Следующая страница");
+    const pages = element("nav", "dispatch-pagination");
+    pages.setAttribute("aria-label", "Страницы списка");
+    pages.append(previous, count, next);
+    footer.append(pages);
+    const update = () => {
+      const pageCount = Math.max(1, Math.ceil(list.children.length / 2));
+      const page = Math.min(this.listPages.get(key) ?? 0, pageCount - 1);
+      this.listPages.set(key, page);
+      pages.hidden = pageCount === 1;
+      previous.disabled = page === 0;
+      next.disabled = page === pageCount - 1;
+      count.textContent = `${page + 1} / ${pageCount}`;
+      for (const [index, item] of Array.from(list.children).entries()) {
+        (item as HTMLElement).hidden = Math.floor(index / 2) !== page;
+      }
+    };
+    const move = (offset: number) => {
+      this.listPages.set(key, (this.listPages.get(key) ?? 0) + offset);
+      update();
+      const [requested, other] = offset < 0 ? [previous, next] : [next, previous];
+      (requested.disabled ? other : requested).focus({ preventScroll: true });
+    };
+    pages.hidden = true;
+    return update;
   }
 
   private renderBoard(kind: Board): void {
@@ -171,8 +220,8 @@ export class SeasonNavigation {
     const home = projectHome(snapshot);
     const city = this.city ?? home.city.cityId;
     const board = projectBoard(snapshot, kind, city);
-    const { body, status } = panel(this.root, kind === "work" ? "Работа" : "Клуб",
-      CHAPTERS.find(chapter => chapter.cityId === city)!.name);
+    const { section, body, status } = panel(this.root, kind === "work" ? "Работа" : "Клуб",
+      CHAPTERS.find(chapter => chapter.cityId === city)!.name, "dispatch-sheet");
     const available = PUBLISHED_CONTENT.filter(chapter => hasArrived(snapshot.career, chapter.cityId));
     if (available.length > 1) {
       const selector = element("select", "shift-city");
@@ -187,7 +236,7 @@ export class SeasonNavigation {
         this.city = available.find(item => item.cityId === selector.value)?.cityId;
         this.go(screen);
       };
-      body.append(selector);
+      section.append(selector);
     }
     const list = element("div", "shift-list");
     body.append(list);
@@ -202,7 +251,10 @@ export class SeasonNavigation {
         },
       }));
     }
-    body.append(controls({ label: "К смене", action: () => this.go("season") }));
+    const footer = controls({ label: "К смене", action: () => this.go("season") });
+    body.append(footer);
+    const updateList = this.pagedList(list, `${kind}:${city}`, footer);
+
     if (!board.unlocked) {
       list.append(element("p", "shift-copy", kind === "work"
         ? "Свободные заказы появятся после первой приёмки." : "Первый вызов появится после работы у мастерской."));
@@ -230,22 +282,26 @@ export class SeasonNavigation {
         });
         list.append(...results);
         status.textContent = results.length ? "" : "На доске пока нет новых предложений.";
+        updateList();
       }).catch(() => { if (status.isConnected) status.textContent = "Доска недоступна. Вернись к смене и открой её снова."; });
-    }
+    } else updateList();
   }
 
   private boardCard(card: SeasonCard, label: string, action: Parameters<typeof button>[0]): HTMLElement {
     const node = element("article", "shift-item");
     const rules = card.mission.rules;
-    node.append(element("p", "shift-context", label), element("h2", "", card.title), element("p", "shift-copy", card.description));
-    node.append(element("p", "shift-amount", "base" in rules ? rubles(rules.base) : "Клубный заезд"), button(action));
+    node.append(element("p", "shift-context", label), element("h2", "", card.title));
+    node.append(element("p", "shift-copy", "base" in rules
+      ? rules.stops.map(stop => stop.recipient).join(" · ")
+      : `${card.mission.family === "tandem" ? "Тандем" : "Спринт"} · ${rules.rival}`));
+    node.append(element("p", "shift-amount", `${rules.timeLimit} с · ${rubles("base" in rules ? rules.base : rules.prize)}`), button(action));
     return node;
   }
 
   private selectOffer(offer: FreeOffer, card: SeasonCard, kind: Board): void {
     const back = kind === "work" ? "season-work" : "season-club";
     if (offer.state === "accepted") { void this.openBrief(card, back); return; }
-    const { body } = panel(this.root, card.title, "Предложение");
+    const { body } = panel(this.root, card.title, "Предложение", "dispatch-sheet");
     body.append(element("p", "shift-copy", card.description), controls(
       { label: kind === "work" ? "Принять заказ" : "Подтвердить вызов", primary: true, action: () => {
         void this.perform(async () => {
@@ -268,7 +324,7 @@ export class SeasonNavigation {
   private renderPhone(): void {
     const snapshot = this.store.snapshot;
     const home = projectHome(snapshot);
-    const { body, status } = panel(this.root, "Телефон", home.city.name, "shift-phone");
+    const { body, status } = panel(this.root, "Телефон", home.city.name, "shift-phone dispatch-sheet");
     const tabs = element("nav", "shift-actions shift-tabs");
     tabs.setAttribute("aria-label", "Разделы телефона");
     for (const tab of Object.keys(phoneTabs) as PhoneTab[]) {
@@ -278,7 +334,9 @@ export class SeasonNavigation {
     }
     body.append(tabs);
     const list = element("div", "shift-list");
-    body.append(list, controls({ label: "К смене", action: () => this.go("season") }));
+    const footer = controls({ label: "К смене", action: () => this.go("season") });
+    body.append(list, footer);
+    const updateList = this.pagedList(list, `phone:${this.phoneTab}`, footer);
     const journal = projectJournal(snapshot);
     if (this.phoneTab === "messages") {
       if (home.invitation) {
@@ -328,6 +386,7 @@ export class SeasonNavigation {
           list.append(line);
         }
         status.textContent = entries.length ? "" : "Сохранённых квитанций пока нет.";
+        updateList();
       }).catch(() => { if (status.isConnected) status.textContent = "Квитанции не загрузились. Открой раздел снова."; });
     } else {
       for (const [key, record] of Object.entries(snapshot.records)) {
@@ -359,10 +418,11 @@ export class SeasonNavigation {
       }
       if (!list.childElementCount) list.append(element("p", "shift-copy", "В архиве пока нет записей."));
     }
+    if (this.phoneTab !== "receipts") updateList();
   }
 
   private renderEpilogue(): void {
-    const { section, body } = panel(this.root, "Домой", "Эпилог · Токио", "shift-home");
+    const { section, body } = panel(this.root, "Домой", "Эпилог · Токио", "shift-home dispatch-home dispatch-epilogue");
     const art = optionalImage(homeArt("T"), "shift-home-art");
     if (art) section.prepend(art);
     body.append(
@@ -374,7 +434,7 @@ export class SeasonNavigation {
   }
 
   private renderCredits(): void {
-    const { body } = panel(this.root, "Delivery Drift", "Титры");
+    const { body } = panel(this.root, "Delivery Drift", "Титры", "dispatch-sheet");
     const list = element("dl", "shift-list");
     for (const [name, role] of [
       ["Лёха", "Водитель и курьер"], ["Алёна", "Клубная программа и оборудование"],
@@ -406,11 +466,13 @@ export class SeasonNavigation {
         return true;
       });
     };
-    body.append(list, controls(
+    const footer = controls(
       { label: "Продолжить работу", primary: true, action: finish },
       ...(played ? [{ label: "К журналу", action: () => this.selectPhone("scenes") }]
         : [{ label: "Пропустить титры", action: finish }, { label: "К эпилогу", action: () => this.go("season-epilogue") }]),
-    ));
+    );
+    body.append(list, footer);
+    this.pagedList(list, "credits", footer)();
   }
 
   private sceneRow(note: ReturnType<typeof projectJournal>[number]): HTMLElement {

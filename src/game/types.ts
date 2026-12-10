@@ -33,6 +33,7 @@ export type GameScreen =
   | "playing"
   | "paused"
   | "result"
+  | "race-replay"
   | "settings"
   | "achievements";
 

@@ -59,6 +59,7 @@ interface TrafficCar {
   speed: number;
   actualSpeed: number;
   active: boolean;
+  spawnId: number;
   nearCooldown: number;
   contact: ContactEpisode;
   offsetX: number;
@@ -68,6 +69,7 @@ interface TrafficCar {
 }
 
 const MAX_CARS = 10;
+const REPLAY_CAR_VALUES = 4;
 const LANE = ROAD_W / 4;
 const INITIAL_CARS = 6;
 const SPAWN_INTERVAL = 6;
@@ -186,17 +188,19 @@ export class Traffic {
   private spawnTimer = SPAWN_INTERVAL;
   private rngState = 12345;
   private fixedFleet = false;
+  private spawnId = 0;
   private modelSources: THREE.Group[] = [];
 
   constructor(private world: World, playerPosition = new THREE.Vector3()) {
     this.lastPlayerX = playerPosition.x;
     this.lastPlayerZ = playerPosition.z;
+    this.group.name = "city-traffic";
     const colors = [0x4a5568, 0x6b3a3a, 0x3a5a6b, 0x555f48, 0x777777, 0x3f3f5a];
     for (let i = 0; i < MAX_CARS; i++) {
       const mesh = buildTrafficCarMesh(colors[i % colors.length]);
       mesh.visible = false;
       this.group.add(mesh);
-      this.cars.push({ mesh, bounds: trafficBounds(mesh), x: 0, z: 0, prevX: 0, prevZ: 0, dx: 1, dz: 0, prevDx: 1, prevDz: 0, axis: 0, dir: 1, routeIndex: 0, progress: 0, speed: 0, actualSpeed: 0, active: false, nearCooldown: 0, contact: new ContactEpisode(), offsetX: 0, offsetZ: 0, slipX: 0, slipZ: 0 });
+      this.cars.push({ mesh, bounds: trafficBounds(mesh), x: 0, z: 0, prevX: 0, prevZ: 0, dx: 1, dz: 0, prevDx: 1, prevDz: 0, axis: 0, dir: 1, routeIndex: 0, progress: 0, speed: 0, actualSpeed: 0, active: false, spawnId: 0, nearCooldown: 0, contact: new ContactEpisode(), offsetX: 0, offsetZ: 0, slipX: 0, slipZ: 0 });
     }
     this.rebuildRoutes();
     for (let i = 0; i < INITIAL_CARS; i++) this.spawn();
@@ -283,6 +287,7 @@ export class Traffic {
     car.actualSpeed = car.speed * 0.4;
     car.nearCooldown = 0;
     car.active = true;
+    car.spawnId = ++this.spawnId;
     car.mesh.visible = true;
     this.place(car);
   }
@@ -430,6 +435,39 @@ export class Traffic {
     this.lastPlayerX = playerPos.x;
     this.lastPlayerZ = playerPos.z;
     return hit;
+  }
+
+  readReplayFrame(): Float32Array {
+    const frame = new Float32Array(this.cars.length * REPLAY_CAR_VALUES);
+    for (const [index, car] of this.cars.entries()) {
+      if (!car.active) continue;
+      const offset = index * REPLAY_CAR_VALUES;
+      frame[offset] = car.spawnId;
+      frame[offset + 1] = car.x;
+      frame[offset + 2] = car.z;
+      frame[offset + 3] = Math.atan2(-car.dx, -car.dz);
+    }
+    return frame;
+  }
+
+  applyReplayFrame(frame: Float32Array, next: Float32Array, fraction: number): void {
+    for (const [index, car] of this.cars.entries()) {
+      const offset = index * REPLAY_CAR_VALUES;
+      car.mesh.visible = frame[offset] > 0;
+      if (!car.mesh.visible) continue;
+      // A recycled slot belongs to a different car. Never interpolate between spawns.
+      const blend = frame[offset] === next[offset] ? fraction : 0;
+      const x = THREE.MathUtils.lerp(frame[offset + 1], next[offset + 1], blend);
+      const z = THREE.MathUtils.lerp(frame[offset + 2], next[offset + 2], blend);
+      const yaw = frame[offset + 3], turn = next[offset + 3] - yaw;
+      car.mesh.position.set(x, 0, z);
+      car.mesh.rotation.y = yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * blend;
+    }
+  }
+
+  restoreReplayFrame(): void {
+    for (const car of this.cars) car.mesh.visible = car.active;
+    this.render(1);
   }
 
   /** Render the fixed-step simulation at the RAF accumulator fraction. */

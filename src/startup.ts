@@ -25,11 +25,6 @@ async function prepareAssetCache(): Promise<void> {
   });
 }
 
-if (import.meta.env.VITE_GAME_RELEASE === "season") {
-  document.title = "Delivery Drift";
-  document.querySelector("#startup-brand em")?.remove();
-}
-
 void prepareAssetCache().catch(() => {}).then(() => import("./main")).catch(error => {
   console.error("Could not load the game bundle", error);
   const status = document.getElementById("startup-status")!;

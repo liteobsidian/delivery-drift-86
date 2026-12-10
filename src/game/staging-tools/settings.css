@@ -2,7 +2,7 @@
 .staging-profile-tools {
   box-sizing: border-box;
   width: min(94vw, 36rem);
-  max-height: min(88dvh, 40rem);
+  max-height: min(94dvh, 40rem);
   margin: auto;
   padding: 0;
   color: #f1f0f8;
@@ -21,6 +21,7 @@
   border-bottom: 1px solid #8277a9;
 }
 .staging-profile-header h3 { margin: 0; font-size: clamp(1rem, 3.5vw, 1.35rem); }
+.staging-profile-actions { display: flex; gap: .35rem; }
 .staging-profile-header button { min-height: 44px; }
 .staging-profile-body {
   min-height: 0;
@@ -28,7 +29,20 @@
   overflow: auto;
   overscroll-behavior: contain;
 }
-.staging-profile-form, .staging-profile-field { display: grid; gap: .65rem; }
+.staging-profile-form {
+  display: grid;
+  min-height: 0;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+}
+.staging-profile-sections {
+  display: flex;
+  gap: .35rem;
+  padding: .3rem .8rem;
+  border-bottom: 1px solid #8277a9;
+}
+.staging-profile-sections button { flex: 1; min-height: 40px; }
+.staging-profile-sections button[aria-pressed="true"] { border-color: #e6d9fc; background: #40365b; }
+.staging-profile-section:not([hidden]), .staging-profile-field { display: grid; gap: .45rem; }
 .staging-profile-form p { margin: 0; }
 .staging-profile-form :is(select, input[type="number"]) {
   width: 100%;
@@ -42,14 +56,39 @@
   border-radius: .3rem;
 }
 .staging-profile-progress summary { cursor: pointer; min-height: 32px; }
-.staging-profile-progress ul { margin-block: .4rem; padding-inline-start: 1.2rem; }
-.staging-profile-progress li + li { margin-block-start: .45rem; }
+.staging-profile-progress-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-block: .15rem .3rem;
+}
+.staging-profile-progress-nav button { min-width: 44px; min-height: 36px; }
+.staging-profile-progress-page { font-size: .9rem; line-height: 1.25; }
 .staging-profile-garage {
   min-width: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 0;
+  padding: .2rem .4rem;
   gap: .25rem;
 }
-.staging-profile-garage label { display: flex; align-items: center; gap: .35rem; min-height: 36px; }
-.staging-profile-garage input[type="checkbox"] { width: 1.25rem; height: 1.25rem; margin: 0; }
+.staging-profile-garage label { display: flex; align-items: center; gap: .35rem; min-height: 28px; line-height: 1.15; }
+.staging-profile-garage input[type="checkbox"] { flex: 0 0 1.1rem; width: 1.1rem; height: 1.1rem; margin: 0; }
+.staging-profile-status { padding: .35rem .8rem; }
 .staging-profile-status:empty { display: none; }
+
+
+@media (orientation: landscape) and (max-height: 400px) {
+  .staging-profile-header, .staging-profile-sections { padding: .25rem .55rem; }
+  .staging-profile-header h3 { font-size: .84rem; }
+  .staging-profile-body { padding: .3rem .55rem; }
+  .staging-profile-section:not([hidden]) { gap: .3rem; }
+  .staging-profile-field { grid-template-columns: 7rem minmax(0, 1fr); align-items: center; }
+  .staging-profile-form :is(select, input[type="number"]) { min-height: 36px; }
+  .staging-profile-garage {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: .15rem .25rem;
+    font-size: .75rem;
+  }
+  .staging-profile-garage label { min-height: 24px; line-height: 1.08; }
+}

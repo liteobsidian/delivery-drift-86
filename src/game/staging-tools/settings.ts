@@ -21,9 +21,15 @@ export function extendSettings(root: HTMLElement, store: ProfileStore): void {
   const close = element("button", "btn small", "Закрыть");
   close.type = "button";
   const header = element("header", "staging-profile-header");
-  header.append(heading, close);
+  const actions = element("div", "staging-profile-actions");
+  const submit = element("button", "btn small primary", "Применить");
+  submit.type = "submit";
+  submit.setAttribute("form", "staging-profile-form");
+  actions.append(submit, close);
+  header.append(heading, actions);
   const body = element("div", "staging-profile-body");
   const form = element("form", "staging-profile-form");
+  form.id = "staging-profile-form";
   const stage = element("select");
   for (const group of stageOptions) {
     const city = element("optgroup");
@@ -76,45 +82,95 @@ export function extendSettings(root: HTMLElement, store: ProfileStore): void {
     field.append(label, input);
     return field;
   };
-  const submit = element("button", "btn small", "Сохранить и перезапустить");
-  submit.type = "submit";
   const preview = element("details", "staging-profile-progress");
   const summary = element("summary");
-  const openCities = element("ul");
-  preview.append(summary, openCities);
+  const progressNav = element("div", "staging-profile-progress-nav");
+  const previous = element("button", "btn small", "←");
+  const next = element("button", "btn small", "→");
+  previous.type = next.type = "button";
+  previous.setAttribute("aria-label", "Предыдущая страница заданий");
+  next.setAttribute("aria-label", "Следующая страница заданий");
+  const pageNumber = element("span");
+  progressNav.append(previous, pageNumber, next);
+  const city = element("article", "staging-profile-progress-page");
+  city.setAttribute("aria-live", "polite");
+  preview.append(summary, progressNav, city);
+  let progressPage = 0;
+  let progressPages: { chapter: string; missions: string }[] = [];
+  const renderProgressPage = () => {
+    const page = progressPages[progressPage];
+    if (!page) return;
+    city.replaceChildren(element("strong", "", page.chapter), element("p", "", page.missions));
+    pageNumber.textContent = `${progressPage + 1} / ${progressPages.length}`;
+    previous.disabled = progressPage === 0;
+    next.disabled = progressPage === progressPages.length - 1;
+  };
+  previous.addEventListener("click", () => { progressPage--; renderProgressPage(); });
+  next.addEventListener("click", () => { progressPage++; renderProgressPage(); });
   const showProgress = () => {
     const progress = stageProgress(stage.value);
-    openCities.replaceChildren();
-    if (!progress) {
-      preview.hidden = true;
-      return;
-    }
-    preview.hidden = false;
+    preview.hidden = !progress;
+    if (!progress) return;
     summary.textContent = `Открытые главы: ${progress.chapter + 1} · Пройденные задания: ${progress.completed}`;
     const completed = STORY_MISSIONS.slice(0, progress.completed);
-    for (const chapter of CHAPTERS.slice(0, progress.chapter + 1)) {
-      const row = element("li");
-      row.append(element("strong", "", chapter.name));
+    progressPages = CHAPTERS.slice(0, progress.chapter + 1).flatMap(chapter => {
       const missions = completed.filter(mission => mission.cityId === chapter.cityId);
-      row.append(element("p", "", missions.map(mission => `${mission.id} · ${mission.title}`).join("; ") || "Задания ещё не пройдены."));
-      openCities.append(row);
-    }
+      const pages = [];
+      for (let index = 0; index < missions.length; index += 3) {
+        pages.push({ chapter: chapter.name,
+          missions: missions.slice(index, index + 3).map(mission => `${mission.id} · ${mission.title}`).join("; ") });
+      }
+      return pages.length ? pages : [{ chapter: chapter.name, missions: "Задания ещё не пройдены." }];
+    });
+    progressPage = 0;
+    renderProgressPage();
   };
   stage.addEventListener("change", showProgress);
   showProgress();
 
   const status = element("p", "staging-profile-status");
   status.setAttribute("role", "status");
-  form.append(
-    element("p", "", "Выбранный этап открывает предыдущие главы и отмечает пройденные задания."),
-    labeled("stage", "Этап карьеры", stage), preview, labeled("money", "Баланс, ₽", money),
-    garage, labeled("car", "Текущая машина", selected), submit,
-  );
-  body.append(form, status);
-  dialog.append(header, body);
+  const sections = [
+    { title: "Смена", fields: [
+      labeled("stage", "Этап карьеры", stage), labeled("money", "Баланс, ₽", money),
+      element("p", "", "Выбранный этап открывает предыдущие главы и отмечает пройденные задания."),
+    ] },
+    { title: "Гараж", fields: [labeled("car", "Текущая машина", selected), garage] },
+    { title: "Прогресс", fields: [preview] },
+  ].map(({ title, fields }, index) => {
+    const page = element("section", "staging-profile-section");
+    page.id = `staging-profile-section-${index}`;
+    page.append(...fields);
+    const button = element("button", "btn small", title);
+    button.type = "button";
+    button.setAttribute("aria-controls", page.id);
+    button.addEventListener("click", () => showSection(index));
+    return { button, page };
+  });
+  const tabs = element("div", "staging-profile-sections");
+  tabs.setAttribute("role", "group");
+  tabs.setAttribute("aria-label", "Разделы тестового профиля");
+  const showSection = (index: number) => {
+    sections.forEach(({ button, page }, position) => {
+      button.setAttribute("aria-pressed", String(position === index));
+      page.hidden = position !== index;
+    });
+    body.scrollTop = 0;
+  };
+  tabs.append(...sections.map(section => section.button));
+  body.append(...sections.map(section => section.page));
+  form.append(tabs, body, status);
+  dialog.append(header, form);
+  showSection(0);
+  // Reveal any invalid field on a different section before the browser reports it.
+  form.addEventListener("invalid", event => {
+    const index = sections.findIndex(({ page }) => page.contains(event.target as Node));
+    if (index >= 0) showSection(index);
+  }, true);
   root.append(dialog);
   root.querySelector(".dh-header")?.append(opener);
   opener.addEventListener("click", () => {
+    showSection(0);
     dialog.showModal();
     stage.focus();
   });
@@ -133,6 +189,7 @@ export function extendSettings(root: HTMLElement, store: ProfileStore): void {
     };
     form.inert = true;
     close.disabled = true;
+    submit.disabled = true;
     try {
       if (await store.flush() === "saved") {
         const { revision, profileId } = store.snapshot;
@@ -152,6 +209,7 @@ export function extendSettings(root: HTMLElement, store: ProfileStore): void {
     } finally {
       form.inert = false;
       close.disabled = false;
+      submit.disabled = false;
     }
   };
   form.addEventListener("submit", event => {

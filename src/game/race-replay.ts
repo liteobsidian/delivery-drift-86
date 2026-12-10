@@ -8,6 +8,8 @@ export interface ReplayPose {
   pitch: number;
   roll: number;
   suspension: number;
+  bodyOffset: number;
+  shadowY: number;
   wheelSpin: number;
   wheelSteer: number;
 }
@@ -46,29 +48,41 @@ function smoothstep(t: number): number {
   return t * t * (3 - 2 * t);
 }
 
-function poseAt(frames: readonly Frame[], time: number): Frame {
-  const first = frames[0];
-  const last = frames[frames.length - 1];
-  if (time <= first.time) return first;
-  if (time >= last.time) return last;
-
+function frameBefore(frames: readonly { time: number }[], time: number): number {
   let low = 0;
-  let high = frames.length - 1;
+  let high = frames.length;
   while (low + 1 < high) {
     const mid = (low + high) >>> 1;
     if (frames[mid].time <= time) low = mid;
     else high = mid;
   }
-  const a = frames[low];
-  const b = frames[high];
-  const f = (time - a.time) / (b.time - a.time);
+  return low;
+}
+
+function interpolatePose(a: ReplayPose, b: ReplayPose, f: number): ReplayPose {
   return {
-    time, shot: f < 0.5 ? a.shot : b.shot, slip: mix(a.slip, b.slip, f),
     x: mix(a.x, b.x, f), y: mix(a.y, b.y, f), z: mix(a.z, b.z, f),
     heading: mixAngle(a.heading, b.heading, f), pitch: mixAngle(a.pitch, b.pitch, f),
     roll: mixAngle(a.roll, b.roll, f), suspension: mix(a.suspension, b.suspension, f),
+    bodyOffset: mix(a.bodyOffset, b.bodyOffset, f), shadowY: mix(a.shadowY, b.shadowY, f),
     wheelSpin: mix(a.wheelSpin, b.wheelSpin, f), wheelSteer: mix(a.wheelSteer, b.wheelSteer, f),
   };
+}
+
+function poseAt(frames: readonly Frame[], time: number): Frame {
+  const index = frameBefore(frames, time);
+  const a = frames[index];
+  const b = frames[index + 1];
+  if (!b || time <= a.time) return a;
+  const f = (time - a.time) / (b.time - a.time);
+  return { ...interpolatePose(a, b, f), time, shot: f < 0.5 ? a.shot : b.shot, slip: mix(a.slip, b.slip, f) };
+}
+
+function vehicleAction(car: ReplayVehicle, heading: number): { shot: Shot; slip: number } {
+  const forward = car.vel.x * Math.sin(heading) + car.vel.z * Math.cos(heading);
+  const lateral = car.vel.x * Math.cos(heading) - car.vel.z * Math.sin(heading);
+  const slip = forward > 4 && Math.hypot(forward, lateral) > 8 ? Math.atan2(lateral, forward) : 0;
+  return { slip, shot: car.replayAirborne ? "jump" : Math.abs(slip) >= 0.23 ? "drift" : "follow" };
 }
 
 function highlightClips(frames: readonly Frame[]): Clip[] {
@@ -177,11 +191,7 @@ export class RaceReplay {
     } else if (last && last.time === time) {
       this.frames.pop();
     }
-    const forward = car.vel.x * Math.sin(pose.heading) + car.vel.z * Math.cos(pose.heading);
-    const lateral = car.vel.x * Math.cos(pose.heading) - car.vel.z * Math.sin(pose.heading);
-    const slip = forward > 4 && Math.hypot(forward, lateral) > 8 ? Math.atan2(lateral, forward) : 0;
-    const shot = car.replayAirborne ? "jump" : Math.abs(slip) >= 0.23 ? "drift" : "follow";
-    this.frames.push({ ...pose, time, slip, shot });
+    this.frames.push({ ...pose, time, ...vehicleAction(car, pose.heading) });
     while (this.frames.length > 1 && this.frames[1].time < time - HISTORY_SECONDS) this.frames.shift();
   }
 
@@ -263,5 +273,129 @@ export class RaceReplay {
 
   private placeCamera(pose: ReplayPose, yaw: number, distance: number, height: number): void {
     this.cameraTarget.set(pose.x - Math.sin(yaw) * distance, pose.y + height, pose.z - Math.cos(yaw) * distance);
+  }
+}
+
+interface ReplayTraffic {
+  readReplayFrame(): Float32Array;
+  applyReplayFrame(frame: Float32Array, next: Float32Array, fraction: number): void;
+  restoreReplayFrame(): void;
+}
+
+interface SeasonFrame {
+  time: number;
+  player: ReplayPose;
+  rival?: ReplayPose;
+  traffic?: Float32Array;
+  shot: Shot;
+  slip: number;
+  segment: number;
+}
+
+export class SeasonReplay {
+  private frames: SeasonFrame[] = [];
+  private player?: ReplayVehicle;
+  private rival?: ReplayVehicle;
+  private traffic?: ReplayTraffic;
+  private cameraAt?: (position: Vector3) => boolean;
+  private cameraSegment = -1;
+  private readonly cameraTarget = new Vector3();
+  private readonly focus = new Vector3();
+  time = 0;
+
+  get duration(): number { return this.frames.at(-1)?.time ?? 0; }
+  get available(): boolean { return this.frames.length > 1 && this.duration > 0; }
+
+  reset(traffic?: ReplayTraffic): void {
+    this.stop();
+    this.traffic = traffic;
+    this.frames = [];
+    this.player = undefined;
+    this.rival = undefined;
+    this.time = 0;
+  }
+
+  capture(time: number, car: ReplayVehicle, rival?: ReplayVehicle, options?: { cut?: boolean; force?: boolean }): void {
+    const last = this.frames.at(-1);
+    if (!options?.cut && !options?.force && last && time - last.time < SAMPLE_SECONDS - 1e-6) return;
+    this.player = car;
+    this.rival = rival;
+    const player = car.readReplayPose();
+    const rivalPose = rival?.readReplayPose();
+    const cut = options?.cut || (last && Math.hypot(player.x - last.player.x, player.y - last.player.y, player.z - last.player.z)
+      > 1.5 + 90 * Math.max(0, time - last.time));
+    if (last?.time === time) this.frames.pop();
+    this.frames.push({
+      time, player, rival: rivalPose, traffic: this.traffic?.readReplayFrame(),
+      ...vehicleAction(car, player.heading),
+      segment: (last?.segment ?? 0) + (cut ? 1 : 0),
+    });
+  }
+
+  begin(cameraAt: (position: Vector3) => boolean): boolean {
+    if (!this.available) return false;
+    this.cameraAt = cameraAt;
+    this.seek(0);
+    return true;
+  }
+
+  seek(time: number): void {
+    this.time = Math.min(this.duration, Math.max(0, time));
+    this.cameraSegment = -1;
+  }
+
+  stop(): void {
+    if (!this.cameraAt) return;
+    const finish = this.frames.at(-1)!;
+    this.player?.applyReplayPose(finish.player);
+    if (finish.rival) this.rival?.applyReplayPose(finish.rival);
+    this.traffic?.restoreReplayFrame();
+    this.cameraAt = undefined;
+  }
+
+  render(dt: number, camera: PerspectiveCamera): void {
+    if (!this.cameraAt) return;
+    this.time = Math.min(this.duration, this.time + dt);
+    const index = frameBefore(this.frames, this.time);
+    const a = this.frames[index];
+    const b = this.frames[index + 1];
+    const continuous = b?.segment === a.segment;
+    const blend = continuous ? (this.time - a.time) / (b.time - a.time) : 0;
+    const player = continuous ? interpolatePose(a.player, b.player, blend) : a.player;
+    const rival = continuous && a.rival && b.rival ? interpolatePose(a.rival, b.rival, blend) : a.rival;
+    this.player?.applyReplayPose(player);
+    if (rival) this.rival?.applyReplayPose(rival);
+    if (a.traffic) this.traffic?.applyReplayFrame(a.traffic, b?.traffic ?? a.traffic, blend);
+
+    const span = rival ? Math.hypot(rival.x - player.x, rival.y - player.y, rival.z - player.z) : 0;
+    const framing = Math.min(1, 24 / Math.max(1, span)) / 2;
+    this.focus.set(player.x, player.y + 0.8, player.z);
+    if (rival) this.focus.lerp(this.cameraTarget.set(rival.x, rival.y + 0.8, rival.z), framing);
+
+    const sweep = 0.5 + 0.5 * Math.sin(this.time * 0.62);
+    const rear = mix(0.20, 0.65, sweep);
+    const side = a.shot === "drift" ? -Math.sign(a.slip) : 1;
+    const angle = a.shot === "jump" ? mix(0.85, 1.20, sweep) : a.shot === "drift" ? 1.08 : rear;
+    const yaw = player.heading + (a.shot === "drift" ? a.slip * 0.55 : 0);
+    const distance = mix(10.3, 7.5, sweep) + Math.min(span, 24) * 0.65;
+    const height = (a.shot === "jump" ? 2.5 : 3.8) + Math.min(span, 24) * 0.23;
+    this.placeCamera(yaw + angle * side, distance, height);
+    if (!this.cameraAt(this.cameraTarget)) {
+      this.placeCamera(yaw - angle * side, distance, height);
+      if (!this.cameraAt(this.cameraTarget)) this.placeCamera(yaw, distance * 0.65, height + 5);
+    }
+    const cut = a.segment !== this.cameraSegment;
+    this.cameraSegment = a.segment;
+    const easing = cut ? 1 : 1 - Math.exp(-dt * 6);
+    camera.position.lerp(this.cameraTarget, easing);
+    camera.lookAt(this.focus);
+    camera.fov = mix(camera.fov, mix(62, 54, sweep), easing);
+    camera.updateProjectionMatrix();
+  }
+
+  private placeCamera(yaw: number, distance: number, height: number): void {
+    this.cameraTarget.set(
+      this.focus.x - Math.sin(yaw) * distance, this.focus.y + height, this.focus.z - Math.cos(yaw) * distance,
+    );
   }
 }

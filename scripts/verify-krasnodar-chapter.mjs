@@ -12,7 +12,7 @@ const pilotBundle = await build({ stdin: { contents: `
 
 
 const origin = process.argv[2];
-if (!origin) throw new Error("Usage: node scripts/verify-krasnodar-chapter.mjs <dev-url> [--migrated] [--k02-only] [--fine|--clean] [--no-raster] [--virtual-clock]");
+if (!origin) throw new Error("Usage: node scripts/verify-krasnodar-chapter.mjs <dev-url> [--migrated] [--k02-only] [--fine|--clean] [--no-raster] [--virtual-clock] [--replay]");
 const migrated = process.argv.includes("--migrated");
 const k02Only = process.argv.includes("--k02-only");
 const k02Mode = process.argv.includes("--fine") ? "fine" : process.argv.includes("--clean") ? "avenue" : "show";
@@ -51,6 +51,58 @@ window.KrasnodarAcceptance = KrasnodarAcceptance;` });
       return { profile, attempts };
     } finally { db.close(); }
   });
+
+  async function verifyReplay(id, saved) {
+    const receipt = page.locator("[data-season-receipt]");
+    const range = page.getByRole("slider", { name: "Позиция в повторе" });
+    const advance = ms => virtualClock ? page.clock.runFor(ms) : page.waitForTimeout(ms);
+    const poses = () => page.evaluate(() => ({
+      player: window.__gameDebug.carVisualPosition(),
+      rival: window.__gameDebug.scene.getObjectByName("season-rival")?.position.toArray(),
+      traffic: window.__gameDebug.scene.getObjectByName("city-traffic")?.children
+        .filter(car => car.visible).map(car => car.position.toArray()),
+    }));
+
+    await button("Смотреть повтор").click();
+    await range.waitFor();
+    await advance(80);
+    assert.equal(await range.inputValue(), "0");
+    const start = await poses();
+    assert.equal(Boolean(start.rival), id === "K03");
+    await range.evaluate(slider => {
+      slider.valueAsNumber = Number(slider.max) * 0.55;
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await advance(100);
+    const middle = await poses();
+    assert.notDeepEqual(middle.player, start.player);
+    if (start.rival) assert.notDeepEqual(middle.rival, start.rival);
+    else {
+      assert(start.traffic?.length);
+      assert.notDeepEqual(middle.traffic, start.traffic);
+    }
+    assert.equal(await page.locator(".hud").isVisible(), false);
+    assert.equal(await page.evaluate(() => window.__gameDebug.destinationVisible()), false);
+
+    const pausedAt = Number(await range.inputValue());
+    await button("Смотреть").click();
+    await advance(400);
+    assert(Number(await range.inputValue()) > pausedAt);
+    await button("Пауза").click();
+    await range.focus();
+    await range.press("End");
+    await button("Сначала").click();
+    assert(Number(await range.inputValue()) < pausedAt);
+    await button("К результату").click();
+    await receipt.waitFor();
+    await button("Смотреть повтор").click();
+    assert.equal(await range.inputValue(), "0");
+    await range.focus();
+    await page.keyboard.press("Escape");
+    await receipt.waitFor();
+    assert.deepEqual(await readSave(), saved);
+    console.log(`${id} replay verified: recorded car poses, seek, play, pause, restart, reopening and unchanged save.`);
+  }
 
   async function installPilot(id, mode) {
     await page.evaluate(async ({ id, mode }) => {
@@ -121,6 +173,10 @@ window.KrasnodarAcceptance = KrasnodarAcceptance;` });
       const { balanceBefore, balanceAfter, lines, walletDelta } = entry.receipt;
       assert.equal(balanceAfter, balanceBefore + lines.reduce((sum, line) => sum + line.amount, 0));
       assert.equal(balanceAfter, profile.wallet.earnedRub + profile.wallet.legacyRub);
+      if (process.argv.includes("--replay") && (id === "K01" || id === "K03")) {
+        await verifyReplay(id, { attempts, profile });
+        if (id === "K03") break;
+      }
       if (id === "K02") {
         if (k02Mode === "show") assert(lines.some(line => line.kind === "show-tip" && line.amount > 0));
         else if (k02Mode === "fine") assert(lines.some(line => line.kind === "fine" && line.amount === -800));
@@ -151,8 +207,12 @@ window.KrasnodarAcceptance = KrasnodarAcceptance;` });
       }
       const choice = page.getByRole("group", { name: "Выбери ответ" });
       await choice.waitFor();
-      await page.mouse.click(100, 100);
+      await page.mouse.click(530, 130);
       assert.equal(await choice.isVisible(), true);
+      await page.mouse.click(80, 130);
+      await page.getByText("Я теперь с Костяном, ты с Алёной.", { exact: false }).waitFor();
+      await button("Дальше").click();
+      await choice.waitFor();
       await button(migrated ? "Оставить запись клуба" : "Добавить кадр Сони").click();
       await button("Продолжить").click();
       const saved = await readSave();

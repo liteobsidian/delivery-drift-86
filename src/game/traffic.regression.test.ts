@@ -22,6 +22,32 @@ function makeTraffic(): Traffic {
 }
 
 describe("NPC traffic regressions", () => {
+  it("replays live traffic positions and restores the current fleet on exit", () => {
+    const traffic = makeTraffic();
+    const snapshot = traffic.readReplayFrame();
+    const mesh = traffic.group.children[0];
+    const start = mesh.position.clone();
+    traffic.update(0.1, new THREE.Vector3(500, 0, 500), new THREE.Vector3(), 0);
+    traffic.render(1);
+    const finish = mesh.position.clone();
+    const finalSnapshot = traffic.readReplayFrame();
+    const finalFleet = traffic.debugPositions();
+
+    traffic.applyReplayFrame(snapshot, finalSnapshot, 0.5);
+    expect(mesh.position.distanceTo(start.clone().lerp(finish, 0.5))).toBeLessThan(0.0001);
+    expect(traffic.debugPositions()).toEqual(finalFleet);
+
+    const replacement = finalSnapshot.slice();
+    replacement[0]++;
+    replacement[1] += 200;
+    traffic.applyReplayFrame(snapshot, replacement, 0.8);
+    expect(mesh.position.distanceTo(start)).toBeLessThan(0.0001);
+
+    traffic.restoreReplayFrame();
+    expect(mesh.position.toArray()).toEqual(finish.toArray());
+    traffic.dispose();
+  });
+
   it("preserves authored taxi paint and lamps when filling the traffic pool", () => {
     const traffic = makeTraffic();
     const taxi = new THREE.Group();

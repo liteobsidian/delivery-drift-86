@@ -143,7 +143,7 @@ async function startWithFailure(browser, origin, extension, failedAttempts) {
     for (let attempt = 1; attempt <= failedAttempts; attempt++) {
       await retry.waitFor();
       assert.equal(await page.title(), title);
-      assert.equal(await page.locator("#startup-brand").innerText(), title.toUpperCase());
+      assert.equal(await page.getByRole("heading", { name: new RegExp("^" + title + "$", "i") }).getAttribute("id"), "startup-brand");
       assert.equal(navigations, attempt);
       assert.equal(failedRequests.size, 1, `Expected to block the actual main ${extension.toUpperCase()} asset`);
       assert.equal(await page.locator("#game-canvas").count(), 0);

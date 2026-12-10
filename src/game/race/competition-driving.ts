@@ -127,7 +127,10 @@ export class CompetitionDriving {
     ].filter(Boolean).join(" · ");
   }
 
+  onPassReset?: () => void;
+
   private setupPass(): void {
+    this.onPassReset?.();
     const { scenario, player, rival } = this;
     const tandem = scenario.family === "tandem";
     const swap = this.playerChases;

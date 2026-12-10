@@ -1,7 +1,7 @@
 import { extendSettings } from "virtual:settings-extension";
 import { GARAGE_ROLES, GARAGE_TRIALS, runGarageTrial, type GarageTrial } from "./garage/trials";
 import { TIMUR_LESSONS, practiceForSeasonResult, schoolDriver, SCHOOL_FINISH, SCHOOL_FOLLOW, SCHOOL_LEAD, type TimurLessonId } from "./timur-school";
-import { RaceReplay } from "./race-replay";
+import { RaceReplay, SeasonReplay } from "./race-replay";
 import { scaleMoney } from "./economy";
 import { cargoPercent, formatCompactNumber } from "./number-format";
 import { vehicleStylePreview } from "./vehicle-style-preview";
@@ -315,6 +315,9 @@ export class Game {
   private chaseTriggered = false;
   private elapsed = 0;
   private readonly finishReplay = new RaceReplay();
+  private readonly seasonReplay = new SeasonReplay();
+  private seasonReplayTime = 0;
+  private seasonReplayPaused = false;
   private raceStartingAchievements = new Set<string>();
   private chaseTimedOut = 0;
   private orderId = 1;
@@ -464,7 +467,7 @@ export class Game {
     }
 
 
-    this.input = new Input(PRODUCTION_SEASON ? "arcade" : "legacy");
+    this.input = new Input(PRODUCTION_SEASON ? "manual" : "legacy");
     if (PRODUCTION_SEASON) this.seasonNavigation = new SeasonNavigation(this.screenEl, profileStore, {
       screen: () => this.screen,
       go: screen => this.showScreen(screen),
@@ -640,6 +643,7 @@ export class Game {
         },
         cargo: () => this.car.cargo,
         carVisualHeight: () => this.car.group.position.y,
+        carVisualPosition: () => this.car.group.position.toArray(),
         screen: () => this.screen,
         orderDest: () =>
           this.order ? { x: this.order.dest.x, z: this.order.dest.z } : null,
@@ -832,6 +836,10 @@ export class Game {
   showScreen(s: GameScreen): void {
     if (s === "playing" && this.rotationSuspended) s = "paused";
     if (this.screen === "season-scene" && s !== "season-scene") this.audio.stopStoryAmbience();
+    if (this.screen === "race-replay" && s !== "race-replay") {
+      this.seasonReplay.stop();
+      this.effects.group.visible = true;
+    }
     if (this.screen === "result" && s !== "result") {
       this.finishReplay.stop();
       this.renderer.domElement.style.opacity = "";
@@ -904,6 +912,7 @@ export class Game {
     else if (s === "orders") this.renderOrders();
     else if (s === "paused") this.seasonRun ? this.renderSeasonPaused() : this.renderPaused();
     else if (s === "result") this.seasonReceipt ? this.renderSeasonResult() : this.renderResult();
+    else if (s === "race-replay") this.renderSeasonReplay();
     else if (s === "settings") this.renderSettings();
     else if (s === "achievements") this.renderAchievements();
     else this.clearScreen();
@@ -971,6 +980,7 @@ export class Game {
   };
 
   private pauseForBackground = (): void => {
+    if (this.screen === "race-replay") this.seasonReplayPaused = true;
     if (this.screen === "season-scene") this.audio.stopStoryAmbience();
     if (this.screen === "playing" && this.seasonRun) this.showScreen("paused");
   };
@@ -1186,7 +1196,15 @@ export class Game {
       fromPhone: history && nav.backFromResult === "season-phone",
       canSeeBoards: !history, school: !history && !success,
     });
+    if (!history && this.seasonReplay.available) {
+      const watch = el("button", "btn", "Смотреть повтор") as HTMLButtonElement;
+      watch.type = "button";
+      watch.dataset.a = "season-watch";
+      const actions = this.screenEl.querySelector(".shift-actions");
+      actions?.insertBefore(watch, actions.querySelector('[data-a="quit"]'));
+    }
     this.bindScreen({
+      "season-watch": () => this.openSeasonReplay(),
       "season-repeat": () => {
         if (nav && window.matchMedia("(orientation: portrait)").matches) {
           this.renderSeasonOperation("Поверни устройство горизонтально, чтобы повторить заезд.");
@@ -1206,7 +1224,78 @@ export class Game {
     });
   }
 
+  private openSeasonReplay(): void {
+    if (!this.seasonRun?.result || !this.seasonReceipt || this.seasonOperation) return;
+    const probe = new THREE.Vector3();
+    const velocity = new THREE.Vector3();
+    if (!this.seasonReplay.begin(position => {
+      probe.copy(position);
+      this.world.collideBuildings(probe, 0.35, velocity.set(1, 0, 1), position.y);
+      return probe.distanceToSquared(position) < 0.0001;
+    })) return;
+    this.seasonReplayPaused = this.reducedMotion.matches;
+    this.world.hideDestination();
+    this.effects.group.visible = false;
+    this.showScreen("race-replay");
+  }
+
+  private closeSeasonReplay(): void {
+    this.showScreen("result");
+    this.screenEl.querySelector<HTMLButtonElement>('[data-a="season-watch"]')?.focus({ preventScroll: true });
+  }
+
+  private renderSeasonReplay(): void {
+    this.screenEl.style.display = "flex";
+    this.screenEl.innerHTML = `<section class="replay-player" aria-labelledby="replay-title">
+      <header class="replay-heading">
+        <h2 id="replay-title">Повтор заезда</h2>
+        <button type="button" class="btn small" data-a="season-replay-close">К результату</button>
+      </header>
+      <div class="replay-controls">
+        <button type="button" class="btn small" data-a="season-replay-toggle"></button>
+        <input type="range" min="0" max="${this.seasonReplay.duration}" step="any" value="0" aria-label="Позиция в повторе">
+        <output></output>
+      </div>
+    </section>`;
+    this.bindScreen({
+      "season-replay-close": () => this.closeSeasonReplay(),
+      "season-replay-toggle": () => {
+        if (this.seasonReplay.time >= this.seasonReplay.duration) {
+          this.seasonReplay.seek(0);
+          this.seasonReplayPaused = false;
+        } else this.seasonReplayPaused = !this.seasonReplayPaused;
+        this.updateSeasonReplayControls();
+      },
+    });
+    const range = this.screenEl.querySelector("input")!;
+    range.addEventListener("input", () => {
+      this.seasonReplay.seek(range.valueAsNumber);
+      this.updateSeasonReplayControls();
+    });
+    range.addEventListener("keydown", event => {
+      if (event.key === "Escape") this.closeSeasonReplay();
+    });
+    this.updateSeasonReplayControls();
+  }
+
+  private updateSeasonReplayControls(): void {
+    const { time, duration } = this.seasonReplay;
+    const seek = this.screenEl.querySelector<HTMLInputElement>('.replay-controls input')!;
+    const label = this.screenEl.querySelector('.replay-controls output')!;
+    const toggle = this.screenEl.querySelector('[data-a="season-replay-toggle"]')!;
+    const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+    const timestamp = `${clock(time)} / ${clock(duration)}`;
+    const action = time >= duration ? "Сначала" : this.seasonReplayPaused ? "Смотреть" : "Пауза";
+    seek.value = String(time);
+    if (label.textContent !== timestamp) {
+      label.textContent = timestamp;
+      seek.setAttribute("aria-valuetext", timestamp);
+    }
+    if (toggle.textContent !== action) toggle.textContent = action;
+  }
+
   private clearSeasonAttempt(): void {
+    this.seasonReplay.reset();
     if (this.activeWorld) this.world.hideDestination();
     this.seasonRun = undefined;
     this.seasonCompetition?.rival.group.removeFromParent();
@@ -1326,11 +1415,17 @@ export class Game {
       const rivalModel = this.heroFor(route.competition.rivalSpec);
       if (rivalModel) rival.setHeroModel(rivalModel);
       this.seasonCompetition = new CompetitionDriving(route.competition, this.car, rival, plan.rivalPace);
+      this.seasonCompetition.onPassReset = () => {
+        this.seasonReplay.capture(this.seasonReplayTime - 1e-6, this.car, rival, { force: true });
+      };
       this.seasonCompetition.rival.group.name = "season-rival";
       this.seasonCompetition.rival.onSmoke = (x, z, strong) => this.effects.spawnSmoke(x, z, strong);
       this.scene.add(this.seasonCompetition.rival.group);
       this.traffic.group.visible = false;
     }
+    this.seasonReplay.reset(this.seasonCompetition ? undefined : this.traffic);
+    this.seasonReplayTime = 0;
+    this.seasonReplay.capture(0, this.car, this.seasonCompetition?.rival);
     this.seasonGates = route.gates && route.firstGates ? new GateProgress(route.gates, route.firstGates) : undefined;
     for (const [index, light] of this.world.lights.entries()) {
       light.timer = 2 + index * 0.5;
@@ -1621,7 +1716,7 @@ export class Game {
     }).join("");
     this.screenEl.style.display = "grid";
     this.screenEl.innerHTML = `
-      <section class="motor-garage" aria-labelledby="garage-title">
+      <section class="motor-garage${PRODUCTION_SEASON ? " dispatch-roster" : ""}" aria-labelledby="garage-title">
         <header class="garage-header">
           <button class="btn small" type="button" data-a="back" aria-label="Назад">←</button>
           <h2 id="garage-title">Выбор машины</h2>
@@ -1682,7 +1777,7 @@ export class Game {
     const results = [runGarageTrial(test.first, test.trial), runGarageTrial(test.second, test.trial)];
     const number = (value: number) => value.toLocaleString("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 2 });
     this.screenEl.style.display = "flex";
-    this.screenEl.innerHTML = `<section class="shift-panel garage-test" aria-labelledby="garage-test-heading">
+    this.screenEl.innerHTML = `<section class="shift-panel garage-test${PRODUCTION_SEASON ? " dispatch-sheet" : ""}" aria-labelledby="garage-test-heading">
       <h2 id="garage-test-heading">Сравнение на полигоне</h2>
       <div class="shift-actions">${Object.entries(GARAGE_TRIALS).map(([id, trial]) =>
         `<button type="button" class="btn${id === test.trial ? " primary" : ""}" data-a="garage-trial:${id}"
@@ -1750,20 +1845,32 @@ export class Game {
     detail.innerHTML = `
       <div class="garage-inspection"><div class="garage-ingress"><span class="car-counter">${String(this.garageIndex + 1).padStart(2, "0")} / ${String(CAR_CATALOG.length).padStart(2, "0")}</span><p class="garage-status">${drivetrain ? `${status} · ${drivetrain}` : status}</p></div>
       <h3 id="garage-car-name">${car.name}</h3>
-      ${PRODUCTION_SEASON ? `<p class="garage-role">${GARAGE_ROLES[car.glb]}</p>` : ""}
+      ${PRODUCTION_SEASON ? '<button type="button" class="btn small dispatch-car-info" data-a="car-notes" aria-expanded="false" aria-controls="garage-car-notes">Подробнее</button>' : ""}
       <dl class="garage-specs">
         <div class="garage-speed"><dt>Скорость</dt><dd>${speedKmh(tuned.topSpeed)} <small>км/ч</small></dd></div>
         <div class="garage-accel"><dt>0–100</dt><dd>${timeTo100(tuned).toFixed(1).replace(".", ",")} <small>с</small></dd></div>
         <div class="garage-grip"><dt>Сцепление</dt><dd>${tuned.grip.toFixed(1).replace(".", ",")}</dd></div>
       </dl>
+      ${PRODUCTION_SEASON ? `<div id="garage-car-notes" class="dispatch-car-notes" hidden><p class="garage-role">${GARAGE_ROLES[car.glb]}</p>` : ""}
       ${notes.filter(Boolean).map(note => `<p class="garage-unlock">${note}</p>`).join("")}
-      ${credit ? `<a class="garage-credit" href="${credit[0]}" target="_blank" rel="noopener">${credit[1]}</a>` : ""}</div>
+      ${credit ? `<a class="garage-credit" href="${credit[0]}" target="_blank" rel="noopener">${credit[1]}</a>` : ""}
+      ${PRODUCTION_SEASON ? '</div>' : ""}</div>
       <div class="garage-purchase" ${owned ? "" : 'data-test-drive="true"'}>${action}
         ${owned ? "" : '<button type="button" class="btn test-drive" data-a="test-drive">Пробный заезд</button>'}
         ${PRODUCTION_SEASON ? '<button type="button" class="btn test-drive garage-compare" data-a="garage-compare">Сравнить на полигоне</button>' : ""}
       </div>`;
     this.bindScreen({
       "test-drive": () => this.startTestDrive(car),
+      "car-notes": () => {
+        const toggle = detail.querySelector<HTMLButtonElement>('[data-a="car-notes"]')!;
+        const text = detail.querySelector<HTMLElement>("#garage-car-notes")!;
+        const specs = detail.querySelector<HTMLElement>(".garage-specs")!;
+        const showNotes = text.hidden;
+        toggle.setAttribute("aria-expanded", String(showNotes));
+        toggle.textContent = showNotes ? "Характеристики" : "Подробнее";
+        text.hidden = !showNotes;
+        specs.hidden = showNotes;
+      },
       "garage-compare": () => {
         const baseline = this.tunedOwnedSpec(this.currentCarSpec());
         this.openGarageTest(baseline, tuned, [`Текущая · ${baseline.name}`, `Кандидат · ${car.name}`], "cars");
@@ -1792,7 +1899,7 @@ export class Game {
       ...(model === "ae86" ? [{ key: "blueprints" as const, name: "Детали" }] : [])];
     this.screenEl.style.display = "grid";
     this.screenEl.innerHTML = `
-      <section class="garage pit">
+      <section class="garage pit${PRODUCTION_SEASON ? " dispatch-pit" : ""}">
         <div class="showroom-stage pit-stage garage-stage" data-showroom-stage tabindex="0" role="region" aria-label="Осмотр машины">${this.showroomStatus()}</div>
         <header class="pit-head">
           <button data-a="back" aria-label="Назад в меню">‹</button>
@@ -1871,12 +1978,14 @@ export class Game {
       <div class="pit-stat"><span>${metric}</span><b>${from}${complete ? "" : ` <em>→ ${to}</em>`} ${unit}</b></div>
       ${PRODUCTION_SEASON ? `<p class="pit-part-role">${partRole}</p>` : ""}
       ${quote.missingRub ? `<span class="pit-missing">Не хватает ${quote.missingRub.toLocaleString("ru-RU")} ₽</span>` : ""}</div>
+      ${PRODUCTION_SEASON ? '<div class="dispatch-pit-operations">' : ""}
       <button class="pit-install" data-a="${body ? "repair" : `up:${key}`}" ${quote.reason ? "disabled" : ""}>
         ${complete ? (body ? "Кузов исправен" : "Макс. уровень") : `${body ? "Ремонт" : "Установить"} <b>${quote.priceRub.toLocaleString("ru-RU")} ₽</b>`}</button>
       ${canPrepare ? '<button type="button" class="btn small" data-a="prepare">Подготовить до 65% бесплатно</button>' : ""}
       ${PRODUCTION_SEASON && !body && !complete
         ? '<button type="button" class="btn small" data-a="garage-compare">Сравнить до и после</button>' : ""}
-      ${progress.available ? `<button type="button" class="puzzle-entry garage-puzzle-link" data-a="reward-puzzle">${PUZZLE_ENTRY}</button>` : ""}`;
+      ${progress.available ? `<button type="button" class="puzzle-entry garage-puzzle-link" data-a="reward-puzzle">${PUZZLE_ENTRY}</button>` : ""}
+      ${PRODUCTION_SEASON ? "</div>" : ""}`;
     this.bindScreen({
       repair: () => this.repairCar("full"),
       prepare: () => this.repairCar("minimum"),
@@ -2192,16 +2301,16 @@ export class Game {
     const p = this.profile;
     this.screenEl.style.display = "flex";
     this.screenEl.innerHTML = `
-      <section class="driver-hub dh-settings" aria-labelledby="dh-title">
+      <section class="driver-hub dh-settings${PRODUCTION_SEASON ? " dispatch-settings" : ""}" aria-labelledby="dh-title">
         <header class="dh-header"><button class="dh-back" data-a="back" aria-label="Назад">‹</button><h2 id="dh-title">Настройки</h2></header>
-        <div class="dh-scroll dh-soundroom"><div class="dh-soundface"><span>Уровень звука</span><strong id="vol-label">${Math.round(p.volume * 100)}%</strong><div class="dh-wave" aria-hidden="true">${[28,42,62,48,80,54,92,70,46,34,62,84,54,38,20].map(h => `<i style="height:${h}%"></i>`).join("")}</div></div>
-          <div class="dh-mixer"><label for="vol-slider">Общая громкость</label><input type="range" id="vol-slider" min="0" max="100" value="${Math.round(p.volume * 100)}"><div class="dh-limits" aria-hidden="true"><span>0%</span><span>100%</span></div>
+        <div class="dh-scroll dh-soundroom">${PRODUCTION_SEASON ? "" : `<div class="dh-soundface"><span>Уровень звука</span><strong id="vol-label">${Math.round(p.volume * 100)}%</strong><div class="dh-wave" aria-hidden="true">${[28,42,62,48,80,54,92,70,46,34,62,84,54,38,20].map(h => `<i style="height:${h}%"></i>`).join("")}</div></div>`}
+          <div class="dh-mixer">${PRODUCTION_SEASON ? '<div class="dispatch-volume">' : ""}<label for="vol-slider">Общая громкость${PRODUCTION_SEASON ? ` <output id="vol-label">${Math.round(p.volume * 100)}%</output>` : ""}</label><input type="range" id="vol-slider" min="0" max="100" value="${Math.round(p.volume * 100)}"><div class="dh-limits" aria-hidden="true"><span>0%</span><span>100%</span></div>
           <button class="sound-switch dh-switch" role="switch" aria-checked="${!p.muted}" data-a="sound"><span>Звук</span><b>${p.muted ? "Выкл" : "Вкл"}</b><i aria-hidden="true"></i></button>
-          ${PRODUCTION_SEASON ? this.seasonPreferencesMarkup() : ""}
+          ${PRODUCTION_SEASON ? "</div>" + this.seasonPreferencesMarkup() + '<div class="dispatch-profile">' : ""}
           <button type="button" class="btn small" data-a="export-profile">Скачать профиль</button>
           ${this.settingsFrom === "title" && this.profileStore.snapshot.revision === 0 && !this.profileStore.snapshot.legacy
             ? '<button type="button" class="btn small" data-a="import-profile">Загрузить профиль из файла</button><input id="profile-file" type="file" accept=".json,application/json" hidden>' : ""}
-          <p data-profile-file-status role="status" hidden></p></div></div>
+          <p data-profile-file-status role="status" hidden></p>${PRODUCTION_SEASON ? "</div>" : ""}</div></div>
       </section>`;
     if (PRODUCTION_SEASON && this.settingsFrom !== "paused") extendSettings(this.screenEl, this.profileStore);
     this.bindScreen({
@@ -2246,7 +2355,7 @@ export class Game {
     const { largeSubtitles, mirrorTouch, engineVolume, musicVolume, storyVolume } = this.profileStore.snapshot.settings;
     const levels = [["engineVolume", "Двигатель", engineVolume], ["musicVolume", "Музыка", musicVolume], ["storyVolume", "Звуки сцен", storyVolume]] as const;
     return `<fieldset class="shift-preferences">
-      <legend>Управление и сцены</legend>
+      <legend>Управление и звук</legend>
       <label><input type="checkbox" data-season-pref="mirrorTouch" ${mirrorTouch ? "checked" : ""}> Педали слева</label>
       <label><input type="checkbox" data-season-pref="largeSubtitles" ${largeSubtitles ? "checked" : ""}> Крупные субтитры</label>
       ${levels.map(([key, title, value]) => `<label>${title}<input type="range" min="0" max="100" value="${Math.round((value ?? 1) * 100)}" data-season-pref="${key}"></label>`).join("")}
@@ -2903,7 +3012,7 @@ export class Game {
   private renderSchool(): void {
     const lesson = this.schoolLesson && TIMUR_LESSONS[this.schoolLesson];
     this.screenEl.style.display = "flex";
-    this.screenEl.innerHTML = `<section class="shift-panel" aria-labelledby="school-heading">
+    this.screenEl.innerHTML = `<section class="shift-panel${PRODUCTION_SEASON ? " dispatch-sheet" : ""}" aria-labelledby="school-heading">
       <h2 id="school-heading">Школа Сани</h2>
       <div class="shift-actions">${Object.entries(TIMUR_LESSONS).map(([id, exercise]) =>
         `<button type="button" class="btn${id === this.schoolLesson ? " primary" : ""}" data-a="school:${id}"
@@ -3289,7 +3398,8 @@ export class Game {
 
   private togglePause(): void {
     if (this.tutorialEl.open || this.saveStatus === "conflict" || this.seasonOperation) return;
-    if (this.screen === "playing") this.showScreen("paused");
+    if (this.screen === "race-replay") this.closeSeasonReplay();
+    else if (this.screen === "playing") this.showScreen("paused");
     else if (this.screen === "paused") {
       if (PRODUCTION_SEASON && this.seasonRun && window.matchMedia("(orientation: portrait)").matches) {
         this.renderSeasonOperation("Поверни устройство горизонтально, чтобы продолжить заезд.");
@@ -3430,8 +3540,8 @@ export class Game {
   private setTutorialContent(mode: ActivityMode): void {
     const controls = PRODUCTION_SEASON
       ? this.input.isTouch
-        ? "Машина разгоняется сама. Поворачивай рулём и используй кнопки «Тормоз», «Назад» и «Ручник». Значок паузы останавливает заезд."
-        : "Машина разгоняется сама. A / D или ← / → рулят, S / ↓ тормозит, R включает задний ход, пробел включает ручник, Esc ставит игру на паузу."
+        ? "Держи «Газ» для разгона и поворачивай рулём. Держи «Тормоз», чтобы остановиться. Для заднего хода отпусти педаль и нажми снова, когда появится «Назад»."
+        : "Держи W / ↑ для разгона. A / D или ← / → рулят, S / ↓ тормозит. Для заднего хода после остановки отпусти S / ↓ и нажми снова. Пробел включает ручник, Esc ставит игру на паузу."
       : this.practiceRun ? (this.input.isTouch ? "Джойстик управляет газом и рулём. Для торможения и ручника есть отдельные кнопки."
         : "WASD или стрелки для вождения. Пробел включает ручник, Esc ставит игру на паузу.") : this.input.isTouch
         ? "Газ, задний ход и руль на джойстике. Для торможения, ручника и нитро есть отдельные кнопки."
@@ -3760,14 +3870,18 @@ export class Game {
         if (!PRODUCTION_SEASON) this.audio.updateEngine(0, 0, 0);
         return;
       }
+      this.seasonReplayTime += dt;
       if (this.seasonRun.state.phase === "countdown") {
-        this.seasonCompetition?.step(dt, { ...this.input.update(false), nitro: false }, this.world, true);
+        const input = this.input.update(this.car.speed);
+        this.seasonCompetition?.step(dt, { ...input, nitro: false }, this.world, true);
+        this.seasonReplay.capture(this.seasonReplayTime, this.car, this.seasonCompetition?.rival);
         this.seasonRun.tickCountdown();
         this.countdownLeft = 1000 * this.seasonRun.countdownTicks / TICKS_PER_SECOND;
         if (this.countdownLeft === 0) this.updateCountdown();
       } else if (this.seasonRun.state.phase === "running") {
         if (this.seasonCompetition && this.countdownLeft > 0) {
-          this.seasonCompetition.step(dt, { ...this.input.update(false), nitro: false }, this.world, true);
+          this.seasonCompetition.step(dt, { ...this.input.update(this.car.speed), nitro: false }, this.world, true);
+          this.seasonReplay.capture(this.seasonReplayTime, this.car, this.seasonCompetition.rival);
           this.countdownLeft = Math.max(0, this.countdownLeft - dt * 1000);
           if (this.countdownLeft < 1e-8) {
             this.countdownLeft = 0;
@@ -3795,7 +3909,7 @@ export class Game {
       return;
     }
     this.driftCrashThisStep = false;
-    const inp = this.input.update();
+    const inp = this.input.update(this.car.speed);
     if (this.practiceRun) {
       this.stepPractice(this.practiceRun, inp, dt);
       return;
@@ -4122,7 +4236,7 @@ export class Game {
       stopIndex: run.state.delivery?.stopIndex ?? 0,
       signals: this.world.lights.map(light => ({ x: light.cx, z: light.cz, timer: light.timer })),
       terminalClosed: this.world.terminal?.status.closed,
-    }) : this.input.update();
+    }) : this.input.update(this.car.speed);
     input.nitro = input.nitro && input.throttle > 0 && this.nitroFuel > 0;
     if (input.nitro) this.nitroFuel = Math.max(0, this.nitroFuel - dt * 28);
     if (this.seasonCompetition) return this.stepSeasonCompetition(dt, run, this.seasonCompetition, input);
@@ -4179,6 +4293,7 @@ export class Game {
       show: { x: car.pos.x, z: car.pos.z, slipAngle, supported, gates,
         controlled: supported && car.speed > 5 && slipAngle >= 10 && slipAngle <= 55 && trafficHit <= 0 && res.impact === 0 },
     });
+    this.seasonReplay.capture(this.seasonReplayTime, car, undefined, { force: !!result });
     if (result) {
       this.audio.updateEngine(0, 0, 0);
       void this.saveSeasonResult();
@@ -4205,6 +4320,7 @@ export class Game {
       position: { x: car.pos.x, z: car.pos.z, layerId: support?.layerId ?? null, edgeId: support?.edgeId },
       speed: car.vel.length(), judge, deferCompetitionFailure: true,
     });
+    this.seasonReplay.capture(this.seasonReplayTime, car, competition.rival, { cut: !!restartCountdown, force: !!result });
     if (result) {
       this.audio.updateEngine(0, 0, 0);
       void this.saveSeasonResult();
@@ -4945,6 +5061,13 @@ export class Game {
       this.renderShowroom(dt);
       return;
     }
+    if (this.screen === "race-replay") {
+      this.seasonReplay.render(this.seasonReplayPaused ? 0 : dt, this.camera);
+      if (this.seasonReplay.time >= this.seasonReplay.duration) this.seasonReplayPaused = true;
+      this.updateSeasonReplayControls();
+      this.drawRaceFrame(dt);
+      return;
+    }
     if (this.screen === "result") {
       if (this.reducedMotion.matches) this.finishReplay.stop();
       const fade = this.finishReplay.render(dt, this.camera);
@@ -4995,7 +5118,7 @@ export class Game {
   }
 
   private drawRaceFrame(dt: number): void {
-    this.traffic.render(this.screen === "result" ? 1 : Math.min(1, this.acc / (1 / 60)));
+    if (this.screen !== "race-replay") this.traffic.render(this.screen === "result" ? 1 : Math.min(1, this.acc / (1 / 60)));
     this.effects.update(dt, this.camera.quaternion);
     this.renderer.render(this.scene, this.camera);
   }
@@ -5073,6 +5196,7 @@ export class Game {
     this.showroomObserver.disconnect();
     this.audio.dispose();
     this.input.dispose();
+    this.seasonReplay.reset();
     this.seasonCompetition?.rival.dispose();
     this.careerCar.dispose();
     this.nevaCar?.dispose();
