@@ -557,3 +557,72 @@
 #ui-overlay .dispatch-pit :is(.vehicle-style-controls, .style-picker) button { background: var(--dispatch-stock); color: var(--dispatch-ink); border-color: var(--dispatch-rule); }
 #ui-overlay .dispatch-pit .vehicle-style-controls :is(small, b), #ui-overlay .dispatch-pit .style-picker footer { color: var(--dispatch-muted); }
 #ui-overlay .dispatch-pit .style-picker button[aria-pressed=true] { border-color: var(--dispatch-red); box-shadow: inset 0 -2px var(--dispatch-red); }
+
+/* These views share the renderer's canvas. Keep the viewport opening clear. */
+#ui-overlay .screen-wrap:has(> :is(.dispatch-pit, .dispatch-roster)) {
+  background: transparent;
+  backdrop-filter: none;
+}
+
+#ui-overlay :is(.dispatch-pit, .dispatch-roster) :is(.pit-head, .garage-header) {
+  background: #312820;
+  border-bottom: 3px solid var(--dispatch-red);
+}
+#ui-overlay .dispatch-roster .garage-header h2,
+#ui-overlay .dispatch-pit .pit-head strong {
+  color: #f5e5bb;
+  font-family: var(--race-display);
+  text-transform: uppercase;
+}
+#ui-overlay :is(.dispatch-pit, .dispatch-roster) :is(.pit-head, .garage-header) button {
+  background: #43342a;
+  border: 1px solid #a7987a;
+  border-radius: 0;
+  color: #fff3da;
+}
+#ui-overlay :is(.dispatch-pit, .dispatch-roster) :is(.pit-rack, .garage-picker) {
+  background: #312820;
+  border-top: 1px dashed #aa9875;
+}
+#ui-overlay .dispatch-roster :is(.garage-tab, .garage-arrow) {
+  background: #43342a;
+  border: 1px solid #a7987a;
+  border-radius: 0;
+  color: #fff3da;
+}
+#ui-overlay .dispatch-roster .garage-roster .garage-tab[aria-pressed=true],
+#ui-overlay .dispatch-pit .pit-rack button[aria-pressed=true] {
+  background: var(--dispatch-red);
+  border-color: #e6a692;
+}
+#ui-overlay .dispatch-roster .garage-specs > div {
+  border-radius: 0;
+}
+#ui-overlay :is(.dispatch-pit, .dispatch-roster) .showroom-message {
+  color: #fff3da;
+  background: #312820;
+  border: 1px solid #a7987a;
+  border-radius: 0;
+}
+
+/* The opening route uses the full-width illustration in the chosen route-sheet layout. */
+#ui-overlay .dispatch-brief-info:has(> .dispatch-brief-photo > img) {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  min-width: 0;
+}
+#ui-overlay .dispatch-brief-info > .dispatch-brief-photo:has(img:not([hidden])) {
+  flex: 1 0 auto;
+  display: grid;
+  min-height: clamp(86px, 30dvh, 249px);
+}
+#ui-overlay .dispatch-brief-info > .dispatch-brief-photo > .dispatch-route-art {
+  height: 100%;
+  max-height: 34dvh;
+  min-height: 0;
+  object-position: center 70%;
+}
+@media (orientation: landscape) and (max-height: 335px) {
+  #ui-overlay .dispatch-brief-info:has(.dispatch-reply) > .dispatch-brief-photo { min-height: 62px; }
+}

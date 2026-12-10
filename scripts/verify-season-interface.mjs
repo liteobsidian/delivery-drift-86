@@ -71,62 +71,59 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.getByRole("button", { name: "На старт", exact: true }).click();
     await page.locator(".hud[data-season]").waitFor();
     await page.locator(".race-countdown").waitFor({ state: "hidden" });
-    const gas = page.locator("#tc-gas");
-    const brake = page.locator("#tc-brake");
+    const stick = page.locator("#tc-wheel");
     const speed = () => page.locator(".hud-speed").evaluate(node => Number.parseInt(node.textContent, 10));
     const atSpeed = minimum => page.waitForFunction(value =>
       Number.parseInt(document.querySelector(".hud-speed")?.textContent, 10) >= value, minimum);
     const stopped = () => page.waitForFunction(() =>
       Number.parseInt(document.querySelector(".hud-speed")?.textContent, 10) === 0);
     const touchSession = name === "chromium" ? await page.context().newCDPSession(page) : null;
-    const touchPedal = async (pedal, down) => {
-      if (!touchSession) {
-        await pedal.dispatchEvent(down ? "pointerdown" : "pointerup", {
-          pointerId: 2, pointerType: "touch", bubbles: true, cancelable: true,
+    const touchStick = async (direction, dx = 0) => {
+      const box = await stick.boundingBox();
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const event = async (type, x, y) => {
+        if (touchSession) await touchSession.send("Input.dispatchTouchEvent", {
+          type: { pointerdown: "touchStart", pointerup: "touchEnd", pointermove: "touchMove" }[type],
+          touchPoints: type === "pointerup" ? [] : [{ x, y }],
         });
-        return;
-      }
-      const box = await pedal.boundingBox();
-      await touchSession.send("Input.dispatchTouchEvent", {
-        type: down ? "touchStart" : "touchEnd",
-        touchPoints: down ? [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }] : [],
-      });
+        else await stick.dispatchEvent(type, { pointerId: 2, pointerType: "touch", clientX: x, clientY: y, bubbles: true, cancelable: true });
+      };
+      if (!direction) return event("pointerup", x, y);
+      await event("pointerdown", x, y);
+      await event("pointermove", x + dx, y + direction * 52);
     };
-    await gas.waitFor();
-    assert.equal(await brake.textContent(), "Назад");
-    assert.equal(await page.locator("#tc-reverse").count(), 0);
+    await stick.waitFor();
+    assert.equal(await page.locator("#tc-gas, #tc-brake, #tc-reverse").count(), 0);
     await page.waitForTimeout(500);
     assert.equal(await speed(), 0);
-
-    await touchPedal(gas, true);
+    await touchStick(-1);
     await atSpeed(16);
-    assert.equal(await brake.textContent(), "Тормоз");
-    await touchPedal(gas, false);
+    await touchStick(0);
     await page.waitForTimeout(250);
-    assert.ok(await speed() > 0, "The car should coast when the gas is released");
-    await touchPedal(brake, true);
+    assert.ok(await speed() > 0, "The car should coast when the joystick is released");
+    await touchStick(1);
     await stopped();
     await page.waitForTimeout(300);
-    assert.equal(await speed(), 0, "Holding the same pedal through a stop should keep braking");
-    assert.equal(await brake.textContent(), "Назад");
-    await touchPedal(brake, false);
-    await touchPedal(brake, true);
+    assert.equal(await speed(), 0, "Holding down through a stop should keep braking");
+    await touchStick(0);
+    await touchStick(1);
     await atSpeed(5);
-    await touchPedal(brake, false);
+    await touchStick(0);
     await page.evaluate(() => {
-      const touch = (target, type, pointerId, clientX) => document.querySelector(target).dispatchEvent(new PointerEvent(type, {
-        pointerId, pointerType: "touch", clientX, bubbles: true, cancelable: true,
+      const touch = (target, type, pointerId, clientX, clientY = 0) => document.querySelector(target).dispatchEvent(new PointerEvent(type, {
+        pointerId, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true,
       }));
       touch("#tc-wheel", "pointerdown", 10, 40);
-      touch("#tc-wheel", "pointermove", 10, 90);
-      touch("#tc-gas", "pointerdown", 20, 630);
-      touch("#tc-brake", "pointerdown", 30, 550);
+      touch("#tc-wheel", "pointermove", 10, 90, -40);
+      touch("#tc-nitro", "pointerdown", 30, 550);
       touch("#tc-hb", "pointerdown", 40, 470);
-      if (document.querySelectorAll("#touch-controls .on").length !== 3) throw new Error("pedals must hold independently");
-      if (document.querySelector("#tc-wheel-knob").style.transform.includes("(0px,")) throw new Error("steering did not respond");
-      touch("#tc-brake", "pointercancel", 30, 550);
+      if (document.querySelectorAll("#touch-controls .on").length !== 2) throw new Error("nitro and handbrake must hold independently");
+      const knob = document.querySelector("#tc-wheel-knob");
+      if (knob.style.transform.includes("(0px,") || knob.style.transform.endsWith(", 0px)")) throw new Error("diagonal motion did not respond");
+      touch("#tc-nitro", "pointercancel", 30, 550);
       touch("#tc-hb", "lostpointercapture", 40, 470);
-      if (!document.querySelector("#tc-gas").classList.contains("on")) throw new Error("independent gas pointer was cleared");
+      if (knob.style.transform === "translate(0px, 0px)") throw new Error("joystick was cleared");
       window.dispatchEvent(new Event("blur"));
       window.dispatchEvent(new Event("focus"));
     });
@@ -135,18 +132,18 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     assert.equal(await page.locator("#touch-controls .on").count(), 0);
     assert.equal(await page.locator("#tc-wheel-knob").evaluate(node => node.style.transform), "translate(0px, 0px)");
     await page.getByRole("button", { name: "Настройки", exact: true }).click();
-    await page.getByLabel("Педали слева").check();
+    await page.getByLabel("Ручник и нитро слева").check();
     await page.getByText("Настройки сохранены.").waitFor();
     await page.getByRole("button", { name: "Назад", exact: true }).click();
     await page.getByRole("button", { name: "Продолжить", exact: true }).focus();
     await page.keyboard.press("Enter");
     await page.locator(".hud[data-season]").waitFor();
-    const mirror = await gas.boundingBox();
+    const mirror = await page.locator("#tc-nitro").boundingBox();
     const wheel = await page.locator("#tc-wheel").boundingBox();
-    assert.ok(mirror.x < wheel.x, "Mirrored controls should move the gas to the left of the wheel");
-    await touchPedal(gas, true);
+    assert.ok(mirror.x < wheel.x, "Mirrored controls should move nitro to the left of the wheel");
+    await touchStick(-1);
     await atSpeed(10);
-    await touchPedal(gas, false);
+    await touchStick(0);
     await page.keyboard.down("s");
     await stopped();
     await page.keyboard.up("s");
@@ -193,7 +190,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.getByText("Сохранённых квитанций пока нет.").waitFor();
     assert.deepEqual(errors, []);
     if (shots) await page.screenshot({ path: `${shots}/${name}-phone.png` });
-    console.log(`${name}: narrow landscape keyboard, saved scene after reload, missing artwork and audio, manual gas and contextual brake on touch and keyboard, mirrored pedals, blur/pause, journal retained beneath the portrait gate.`);
+    console.log(`${name}: narrow landscape keyboard, saved scene after reload, missing artwork and audio, two-axis joystick and manual keyboard controls, mirrored pedals, blur/pause, journal retained beneath the portrait gate.`);
   } finally {
     await browser.close();
   }

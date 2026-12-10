@@ -96,9 +96,9 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     const timer = hud.locator(".hud-timer");
     await hud.waitFor();
     await page.locator(".race-countdown").waitFor({ state: "hidden" });
-    const brake = page.locator("#tc-brake");
+    const brake = page.locator("#tc-hb");
     await brake.dispatchEvent("pointerdown", { pointerId: 31, pointerType: "touch", cancelable: true });
-    assert.equal(await page.locator("#tc-brake.on").count(), 1);
+    assert.equal(await page.locator("#tc-hb.on").count(), 1);
     await page.keyboard.down("ArrowLeft");
     await rotate(portrait);
     const frozenTimer = await timer.textContent();

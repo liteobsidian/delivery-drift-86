@@ -127,13 +127,14 @@ try {
       const idleX = await page.evaluate(() => window.__gameProbe().x);
       await page.clock.runFor(400);
       assert.equal(await page.evaluate(() => window.__gameProbe().x), idleX, "The car should wait at the start without gas.");
-      const gas = page.locator("#tc-gas");
-      await gas.dispatchEvent("pointerdown", { pointerId: 2, pointerType: "touch", cancelable: true });
+      const stick = page.locator("#tc-wheel");
+      await stick.dispatchEvent("pointerdown", { pointerId: 2, pointerType: "touch", cancelable: true });
+      await stick.dispatchEvent("pointermove", { pointerId: 2, pointerType: "touch", clientY: -52 });
       await page.clock.runFor(1200);
-      await gas.dispatchEvent("pointerup", { pointerId: 2, pointerType: "touch" });
+      await stick.dispatchEvent("pointerup", { pointerId: 2, pointerType: "touch" });
       const moving = await page.evaluate(startX => Boolean(window.__gameDebug?.practice?.())
         && window.__gameProbe().x > startX + 1, idleX);
-      assert(moving, "The touch attempt must accelerate when the gas pedal is held.");
+      assert(moving, "The touch attempt must accelerate when the joystick is held forward.");
       await waitVisible(practiceResult, 0.5);
       assert.equal(await practiceResult.locator(".result-lines li").count(), 1);
       await button("Повторить тренировку").click();

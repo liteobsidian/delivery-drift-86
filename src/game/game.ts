@@ -2356,7 +2356,7 @@ export class Game {
     const levels = [["engineVolume", "Двигатель", engineVolume], ["musicVolume", "Музыка", musicVolume], ["storyVolume", "Звуки сцен", storyVolume]] as const;
     return `<fieldset class="shift-preferences">
       <legend>Управление и звук</legend>
-      <label><input type="checkbox" data-season-pref="mirrorTouch" ${mirrorTouch ? "checked" : ""}> Педали слева</label>
+      <label><input type="checkbox" data-season-pref="mirrorTouch" ${mirrorTouch ? "checked" : ""}> Ручник и нитро слева</label>
       <label><input type="checkbox" data-season-pref="largeSubtitles" ${largeSubtitles ? "checked" : ""}> Крупные субтитры</label>
       ${levels.map(([key, title, value]) => `<label>${title}<input type="range" min="0" max="100" value="${Math.round((value ?? 1) * 100)}" data-season-pref="${key}"></label>`).join("")}
       <p role="status" data-pref-status></p>
@@ -3540,7 +3540,7 @@ export class Game {
   private setTutorialContent(mode: ActivityMode): void {
     const controls = PRODUCTION_SEASON
       ? this.input.isTouch
-        ? "Держи «Газ» для разгона и поворачивай рулём. Держи «Тормоз», чтобы остановиться. Для заднего хода отпусти педаль и нажми снова, когда появится «Назад»."
+        ? "Джойстик вверх — газ, в стороны — поворот. Держи вниз для торможения. Для заднего хода после остановки верни джойстик в центр и снова потяни вниз."
         : "Держи W / ↑ для разгона. A / D или ← / → рулят, S / ↓ тормозит. Для заднего хода после остановки отпусти S / ↓ и нажми снова. Пробел включает ручник, Esc ставит игру на паузу."
       : this.practiceRun ? (this.input.isTouch ? "Джойстик управляет газом и рулём. Для торможения и ручника есть отдельные кнопки."
         : "WASD или стрелки для вождения. Пробел включает ручник, Esc ставит игру на паузу.") : this.input.isTouch

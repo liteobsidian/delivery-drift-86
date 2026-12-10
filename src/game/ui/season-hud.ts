@@ -57,7 +57,7 @@ export function describeSeasonHud({ attempt, title, gatesComplete, competition, 
   reverseGate, location, finish, countdown, touch }: SeasonHudProgress) {
   const { plan, delivery, elapsedTicks } = attempt;
   const timeLeft = competition?.remainingSeconds ?? Math.max(0, plan.rules.timeLimit - elapsedTicks / TICKS_PER_SECOND);
-  const controls = countdown ? `${touch ? "Держи «Газ» для разгона" : "Держи W / ↑ для разгона"}` : "";
+  const controls = countdown ? `${touch ? "Джойстик вверх — газ" : "Держи W / ↑ для разгона"}` : "";
   if (plan.family !== "delivery") {
     const objective = finish ? "Пересеки финишный створ" : "";
     return { order: title, timeLeft, cargoVisible: false, status: [controls, objective, competition?.hudText].filter(Boolean).join(" · ") };

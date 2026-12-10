@@ -22,9 +22,7 @@ export class Input {
   private joyThrottle = 0;
   private joyBrake = 0;
   private focused = true;
-  private brakePedal: HTMLDivElement | null = null;
   private pedalAction: "brake" | "reverse" | null = null;
-  private gasTouch: number | null = null;
   private brakeTouch: number | null = null;
   private hb = false;
   private nitroTouch: number | null = null;
@@ -77,7 +75,7 @@ export class Input {
   };
 
   private releasePedalAction(): void {
-    if (!this.keys.has("KeyS") && !this.keys.has("ArrowDown") && this.brakeTouch === null) this.pedalAction = null;
+    if (!this.keys.has("KeyS") && !this.keys.has("ArrowDown") && this.joyBrake === 0) this.pedalAction = null;
   }
 
   private clear = (): void => {
@@ -93,31 +91,24 @@ export class Input {
     let steer = 0;
     if (k.has("KeyA") || k.has("ArrowLeft")) steer -= 1;
     if (k.has("KeyD") || k.has("ArrowRight")) steer += 1;
-    let throttle = k.has("KeyW") || k.has("ArrowUp") || this.gasTouch !== null ? 1 : 0;
+    let throttle = k.has("KeyW") || k.has("ArrowUp") ? 1 : 0;
     let brake = k.has("KeyS") || k.has("ArrowDown") || this.brakeTouch !== null ? 1 : 0;
     let reverse = this.independentTouch ? 0 : Number(k.has("KeyS") || k.has("ArrowDown"));
     // joystick takes over when the finger is down
     if (this.joy) {
       steer = this.joySteer;
-      if (!this.independentTouch) {
-        throttle = this.joyThrottle;
-        brake = Math.max(brake, this.joyBrake);
-        reverse = Math.max(reverse, this.joyBrake);
-      }
+      throttle = Math.max(throttle, this.joyThrottle);
+      brake = Math.max(brake, this.joyBrake);
+      if (!this.independentTouch) reverse = Math.max(reverse, this.joyBrake);
     }
     if (this.independentTouch) {
       const stopped = Math.abs(speed) < STOP_SPEED;
-      const label = stopped ? "Назад" : "Тормоз";
-      if (this.brakePedal && this.brakePedal.textContent !== label) {
-        this.brakePedal.textContent = label;
-        this.brakePedal.setAttribute("aria-label", label);
-      }
       if (brake) {
         // Keep the action of this press so braking to a stop never engages reverse.
         this.pedalAction ??= stopped ? "reverse" : "brake";
         throttle = 0;
-        brake = Number(this.pedalAction === "brake");
-        reverse = Number(this.pedalAction === "reverse");
+        reverse = this.pedalAction === "reverse" ? brake : 0;
+        if (reverse) brake = 0;
       }
     }
     this.state.steer = steer;
@@ -150,26 +141,19 @@ export class Input {
     joy.id = "tc-wheel";
     joy.innerHTML = "<div id='tc-wheel-knob'></div>";
     root.appendChild(joy);
-    joy.setAttribute("aria-label", "Руль");
+    joy.setAttribute("aria-label", "Джойстик: руль, газ, тормоз и задний ход");
     this.joyKnob = joy.querySelector("#tc-wheel-knob") as HTMLDivElement;
 
     // right side: brake pedal + handbrake (drift)
     const brake = document.createElement("div");
     brake.id = "tc-brake";
-    brake.textContent = this.independentTouch ? "Назад" : "ТОРМОЗ";
+    brake.textContent = "ТОРМОЗ";
     brake.setAttribute("aria-label", brake.textContent);
-    this.brakePedal = brake;
     const hb = document.createElement("div");
     hb.id = "tc-hb";
     hb.textContent = "РУЧНИК";
-    root.appendChild(brake);
+    if (!this.independentTouch) root.appendChild(brake);
     root.appendChild(hb);
-    const gas = document.createElement("div");
-    if (this.independentTouch) {
-      gas.id = "tc-gas";
-      gas.textContent = "ГАЗ";
-      root.appendChild(gas);
-    }
     const nitro = document.createElement("div");
     nitro.id = "tc-nitro";
     nitro.textContent = "НИТРО";
@@ -217,17 +201,19 @@ export class Input {
     const applyJoy = (x: number, y: number): void => {
       if (!this.joy) return;
       let dx = x - this.joy.x0;
-      let dy = this.independentTouch ? 0 : y - this.joy.y0;
+      let dy = y - this.joy.y0;
+      const deflection = (value: number) => Math.sign(value) * Math.max(0, Math.abs(value) - JOY_DEAD) / (JOY_RADIUS - JOY_DEAD);
       const dist = Math.hypot(dx, dy);
-      if (dist > JOY_RADIUS) {
-        dx = (dx / dist) * JOY_RADIUS;
-        dy = (dy / dist) * JOY_RADIUS;
-      }
-      const axial = Math.abs(dy) < JOY_DEAD ? 0 : (dy - Math.sign(dy) * JOY_DEAD) / (JOY_RADIUS - JOY_DEAD);
-      const lateral = Math.abs(dx) < JOY_DEAD ? 0 : (dx - Math.sign(dx) * JOY_DEAD) / (JOY_RADIUS - JOY_DEAD);
+      const visualScale = Math.min(1, JOY_RADIUS / (dist || 1));
+      const inputScale = this.independentTouch ? 1 : visualScale;
+      const axial = deflection(dy * inputScale);
+      const lateral = deflection(dx * inputScale);
+      dx *= visualScale;
+      dy *= visualScale;
       this.joySteer = Math.max(-1, Math.min(1, lateral));
       this.joyThrottle = Math.max(0, Math.min(1, -axial)); // finger up = forward
-      this.joyBrake = Math.max(0, Math.min(1, axial)); // finger down = reverse
+      this.joyBrake = Math.max(0, Math.min(1, axial));
+      this.releasePedalAction();
       // knob follows the finger, clamped to the rim
       this.joyKnob?.style.setProperty(
         "transform",
@@ -247,16 +233,11 @@ export class Input {
         this.joySteer = 0;
         this.joyThrottle = 0;
         this.joyBrake = 0;
+        this.releasePedalAction();
         this.joyKnob?.style.setProperty("transform", "translate(0px, 0px)");
       }
     );
-    if (this.independentTouch) onPointer(
-      gas,
-      id => { this.gasTouch = id; gas.classList.add("on"); },
-      undefined,
-      () => { this.gasTouch = null; gas.classList.remove("on"); }
-    );
-    onPointer(
+    if (!this.independentTouch) onPointer(
       brake,
       (id) => {
         this.brakeTouch = id;

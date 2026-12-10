@@ -29,17 +29,10 @@ export async function driveBakery(page, touchMode = false) {
       window.dispatchEvent(new KeyboardEvent(down ? "keydown" : "keyup", { code, bubbles: true, cancelable: true }));
     }
 
-    const pointer = (target, type, pointerId, clientX = 0) => {
-      document.querySelector(target).dispatchEvent(new PointerEvent(type, { pointerId, pointerType: "touch", clientX, bubbles: true, cancelable: true }));
+    const pointer = (target, type, pointerId, clientX = 0, clientY = 0) => {
+      document.querySelector(target).dispatchEvent(new PointerEvent(type, { pointerId, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true }));
     };
     if (touchMode) pointer("#tc-wheel", "pointerdown", 10, 52);
-    function pedal(selector, id, pressed) {
-      const wasDown = keys.has(selector);
-      if (wasDown === pressed) return;
-      if (pressed) keys.add(selector);
-      else keys.delete(selector);
-      pointer(selector, pressed ? "pointerdown" : "pointerup", id);
-    }
     let segment = 0;
     let lastSample = 0;
     window.trace = [];
@@ -48,8 +41,6 @@ export async function driveBakery(page, touchMode = false) {
       if (!car || car.phase !== "running") {
         if (touchMode) {
           pointer("#tc-wheel", "pointerup", 10);
-          pedal("#tc-brake", 30, false);
-          pedal("#tc-gas", 40, false);
         } else {
           for (const code of keys) key(code, false);
         }
@@ -84,9 +75,7 @@ export async function driveBakery(page, touchMode = false) {
       const gas = !brake && car.speed < maxSpeed;
       if (touchMode) {
         const steer = Math.max(-1, Math.min(1, -error * 2.8));
-        pointer("#tc-wheel", "pointermove", 10, 52 + (Math.abs(steer) > 0.02 ? Math.sign(steer) * 8 + steer * 44 : 0));
-        pedal("#tc-brake", 30, brake);
-        pedal("#tc-gas", 40, gas);
+        pointer("#tc-wheel", "pointermove", 10, 52 + (Math.abs(steer) > 0.02 ? Math.sign(steer) * 8 + steer * 44 : 0), brake ? 52 : gas ? -52 : 0);
       } else {
         key("ArrowLeft", error > 0.065 && goalDist > 1);
         key("ArrowRight", error < -0.065 && goalDist > 1);

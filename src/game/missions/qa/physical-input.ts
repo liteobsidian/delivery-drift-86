@@ -39,7 +39,7 @@ export class PhysicalInput {
   private readonly previousGlobals = new Map<string, PropertyDescriptor | undefined>();
   private readonly pulse = { steer: 0, gas: 0, brake: 0 };
   private wheel = false;
-  private wheelPosition = 0;
+  private wheelPosition = { x: 0, y: 0 };
   events = 0;
 
   constructor(readonly device: ControlDevice) {
@@ -65,11 +65,11 @@ export class PhysicalInput {
     this.window.dispatchEvent(Object.assign(new Event(held ? "keydown" : "keyup", { cancelable: true }), { code }));
   }
 
-  private pointer(selector: string, kind: string, pointerId: number, clientX = 0): void {
+  private pointer(selector: string, kind: string, pointerId: number, clientX = 0, clientY = 0): void {
     const element = this.root.querySelector(selector);
     if (!element) throw new Error(`The game did not mount ${selector}`);
     this.events++;
-    element.dispatchEvent(Object.assign(new Event(kind, { cancelable: true }), { pointerId, clientX, clientY: 0 }));
+    element.dispatchEvent(Object.assign(new Event(kind, { cancelable: true }), { pointerId, clientX, clientY }));
   }
 
   private togglePedal(selector: string, id: number, pressed: boolean): void {
@@ -102,12 +102,11 @@ export class PhysicalInput {
         this.pointer("#tc-wheel", "pointerdown", 1);
       }
       const x = wanted.steer ? Math.sign(wanted.steer) * (8 + 44 * Math.min(1, Math.abs(wanted.steer))) : 0;
-      if (x !== this.wheelPosition) {
-        this.wheelPosition = x;
-        this.pointer("#tc-wheel", "pointermove", 1, x);
+      const y = brake ? 52 : gas ? -52 : 0;
+      if (x !== this.wheelPosition.x || y !== this.wheelPosition.y) {
+        this.wheelPosition = { x, y };
+        this.pointer("#tc-wheel", "pointermove", 1, x, y);
       }
-      this.togglePedal("#tc-gas", 2, gas);
-      this.togglePedal("#tc-brake", 3, brake);
       this.togglePedal("#tc-hb", 4, wanted.handbrake);
       this.togglePedal("#tc-nitro", 5, wanted.nitro);
     }
