@@ -14,6 +14,7 @@ export type GameScreen =
   | "season"
   | "season-work"
   | "season-club"
+  | "season-career"
   | "season-phone"
   | "season-scene"
   | "season-epilogue"

@@ -4,7 +4,7 @@ import type { FreeOffer } from "../missions/content/free";
 import type { CityId } from "../missions/content/manifest";
 import { pilotStorageName } from "../missions/content/manifest";
 import { compileRunPlan, getBoardSlots, getOfferCard, getStoryCard } from "../missions/content/registry";
-import { INTEGRATION_DELIVERY, SEASON_FIXTURE } from "../missions/season-entry";
+import { INTEGRATION_DELIVERY, SEASON_FIXTURE, type SeasonCard } from "../missions/season-entry";
 import { applyGarageCommand, type GarageCommand, type GarageReceipt, type GarageRejection } from "../garage/commands";
 import { catalogCar } from "../garage/catalog";
 import { settleAttempt } from "../missions/settle";
@@ -81,6 +81,12 @@ export type BeginAttempt =
   | { kind: "activeAttempt"; attemptId: string; plan: RunPlan }
   | { kind: "locked"; reason: "unknown" | "prerequisite" | "arrival" | "completed" | "content"; requiredId?: string }
   | { kind: "invalid" | "notOwned" | "unavailable" | "staleAttempt" };
+
+export interface ActiveSeasonAttempt {
+  attemptId: string;
+  plan: RunPlan;
+  card?: SeasonCard;
+}
 
 export type CommitResult =
   | { kind: "committed" | "alreadyCommitted"; receipt: ConfirmedReceipt; snapshot: SeasonProfile }
@@ -319,6 +325,27 @@ export class ProfileRepository {
     });
   }
 
+  async getActiveAttempt(): Promise<ActiveSeasonAttempt | undefined> {
+    return this.tx(["profiles", "attempts", "offers"], "readonly", async tx => {
+      const profile = await readProfile(tx);
+      if (!profile || !validProfile(profile)) return;
+      const active = await attemptActive(tx, profile.profileId);
+      if (!active) return;
+      const { attemptId, plan } = active;
+      let card: SeasonCard | undefined;
+      if (SEASON_FIXTURE && plan.missionId === INTEGRATION_DELIVERY.mission.missionId) {
+        card = INTEGRATION_DELIVERY;
+      } else if (plan.launch === "free" || plan.launch === "rematch") {
+        const offer: OfferRow | undefined = plan.offerId
+          ? await request(tx.objectStore("offers").get([profile.profileId, plan.offerId])) : undefined;
+        if (offer) card = getOfferCard(offer);
+      } else if (plan.launch !== "replay") {
+        card = getStoryCard(plan.missionId, plan.launch);
+      }
+      return { attemptId, plan, card };
+    });
+  }
+
   async beginAttempt(plan: RunPlan, options: { replaceAttemptId?: string } = {}): Promise<BeginAttempt> {
     const attemptId = operationId();
     if (!plan.missionId || !Number.isSafeInteger(plan.routeVersion) || plan.routeVersion < 1
@@ -420,12 +447,13 @@ export class ProfileRepository {
     });
   }
 
-  async listResults(): Promise<{ result: RaceResult; receipt: ConfirmedReceipt }[]> {
+  async listResults(launches?: readonly RunPlan["launch"][]): Promise<{ result: RaceResult; receipt: ConfirmedReceipt }[]> {
     return this.tx(["profiles", "attempts"], "readonly", async tx => {
       const profile = await readProfile(tx);
       if (!profile) return [];
       const rows = await readRows<AttemptRow>(tx, "attempts", profile.profileId);
-      return rows.flatMap(({ result, receipt }) => result && receipt ? [{ result, receipt }] : [])
+      return rows.flatMap(({ result, receipt, plan }) => result && receipt && (!launches || launches.includes(plan.launch))
+        ? [{ result, receipt }] : [])
         .sort((a, b) => b.receipt.revision - a.receipt.revision);
     });
   }

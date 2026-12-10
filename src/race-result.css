@@ -205,10 +205,10 @@
 }
 
 .replay-player {
-  --replay-paper: #eee3c8;
-  --replay-coal: #242620e8;
-  --replay-edge: #a3987d;
-  --replay-accent: #bb4738;
+  --replay-paper: #e9edf4;
+  --replay-coal: #191e25e8;
+  --replay-edge: #7d8ca1;
+  --replay-accent: #86b7ff;
   width: 100%;
   display: flex;
   flex-direction: column;

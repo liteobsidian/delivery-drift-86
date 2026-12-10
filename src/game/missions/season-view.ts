@@ -1,3 +1,5 @@
+import { careerGoal, careerStars } from "../ui/season-career-rating";
+import { careerStarRow } from "../ui/season-career";
 import { PILOTS } from "./content/manifest";
 import { STARTER_CAR_ID } from "../garage/catalog";
 import { publishedCity } from "./content/registry";
@@ -243,7 +245,8 @@ export function showBriefAssistance(root: HTMLElement, aid: AttemptAssistance | 
 
 export function showSeasonOperation(root: HTMLElement, busy: boolean, message: string): void {
   const status = root.querySelector("[data-season-status]");
-  if (status) status.textContent = message;
+  if (!status) return;
+  status.textContent = message;
   for (const control of root.querySelectorAll<HTMLButtonElement | HTMLInputElement>("button, [name=season-assistance]")) {
     control.disabled = busy;
   }
@@ -299,7 +302,7 @@ function receiptPages(list: Element, size: number): void {
   update();
 }
 
-interface ResultOptions { next: boolean; fromPhone: boolean; canSeeBoards: boolean; school?: boolean }
+interface ResultOptions { next: boolean; fromPhone: boolean; fromCareer: boolean; canSeeBoards: boolean; school?: boolean; careerCard?: SeasonCard }
 
 export function renderSeasonResult(root: HTMLElement, result: RaceResult, receipt: ConfirmedReceipt, balance: number, repeatable: boolean, busy: boolean, error: string, options?: ResultOptions): void {
   root.style.display = "flex";
@@ -317,7 +320,7 @@ export function renderSeasonResult(root: HTMLElement, result: RaceResult, receip
       ${repeatable ? `<button type="button" class="btn${options?.next ? "" : " primary"}" data-a="season-repeat">Повторить заезд</button>` : ""}
       ${options?.school ? '<button type="button" class="btn" data-a="season-school">Подходящее упражнение</button>' : ""}
       ${options?.canSeeBoards ? '<button type="button" class="btn" data-a="season-work">Работа</button><button type="button" class="btn" data-a="season-club">Клуб</button><button type="button" class="btn" data-a="season-phone">Телефон</button>' : ""}
-      <button type="button" class="btn" data-a="quit">${options?.fromPhone ? "К квитанциям" : options ? "К смене" : "К заданиям"}</button>
+      <button type="button" class="btn" data-a="quit">${options?.fromPhone ? "К квитанциям" : options?.fromCareer ? "К карьере" : options ? "К смене" : "К заданиям"}</button>
     </div>
   </section>`;
   const statusLabels = { completed: "Заказ принят", won: "Победа", tied: "Ничья", lost: "Поражение", failed: "Сход" } as const;
@@ -326,6 +329,17 @@ export function renderSeasonResult(root: HTMLElement, result: RaceResult, receip
     "item-integrity": "Обязательное место повреждено", "cargo-integrity": "Груз не прошёл приёмку",
   };
   root.querySelector("#season-result-title")!.textContent = statusLabels[result.status];
+  if (options?.careerCard) {
+    const score = careerStars(options.careerCard, result);
+    const rating = element("div", "career-result-stars");
+    rating.append(careerStarRow(score));
+    if (score > 0 && score < 3) {
+      rating.append(element("p", "", result.assistance === "calmer-pace"
+        ? "Для 3 звёзд — обычный темп соперника"
+        : careerGoal(options.careerCard)));
+    }
+    root.querySelector("#season-result-title")!.after(rating);
+  }
   const reason = reasons[result.reason];
   const cargo = result.metrics.rejectedIntegrity ?? result.metrics.cargoIntegrity;
   const assist = result.assistance === "navigation" ? "Навигационная помощь"

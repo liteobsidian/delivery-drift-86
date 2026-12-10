@@ -30,14 +30,14 @@
         font: 400 16px/1.4 system-ui, -apple-system, sans-serif;
       }
       #startup-loading[hidden] { display: none; }
-      #startup-loading.dispatch-loading { background: #282525; color: #fff1d2; }
-      .dispatch-loading #startup-brand img { display: block; width: min(100%, 410px); height: auto; margin: auto; }
-      .dispatch-loading .startup-readout, .dispatch-loading #startup-percent { color: #f0dfc0; }
-      .dispatch-loading #startup-progress { height: 5px; border-radius: 0; background: #574843; }
-      .dispatch-loading #startup-progress::-webkit-progress-value { background: #ed633f; }
-      .dispatch-loading #startup-progress::-moz-progress-bar { background: #ed633f; }
-      .dispatch-loading #startup-progress:indeterminate { background: linear-gradient(100deg,#574843 25%,#ed633f 50%,#574843 75%); background-size: 250% 100%; }
-      .dispatch-loading #startup-action { border-radius: 0; border-color: #e46444; background: #963c2b; color: #fff2d6; }
+      #startup-loading.dispatch-loading { background: #191e25; color: #eff1f4; }
+      .dispatch-loading #startup-brand img { display: block; width: min(100%, 410px); height: auto; margin: auto; filter: grayscale(1); }
+      .dispatch-loading .startup-readout, .dispatch-loading #startup-percent { color: #dfe5ec; }
+      .dispatch-loading #startup-progress { height: 5px; border-radius: 0; background: #41565e; }
+      .dispatch-loading #startup-progress::-webkit-progress-value { background: #86b7ff; }
+      .dispatch-loading #startup-progress::-moz-progress-bar { background: #86b7ff; }
+      .dispatch-loading #startup-progress:indeterminate { background: linear-gradient(100deg,#41565e 25%,#86b7ff 50%,#41565e 75%); background-size: 250% 100%; }
+      .dispatch-loading #startup-action { border-radius: 0; border-color: #a1b5d1; background: #285fba; color: #edf2f8; }
       .startup-panel { width: min(100%, 460px); }
       .startup-recovery { display: flex; flex-wrap: wrap; gap: 8px; }
       .startup-recovery[hidden] { display: none; }

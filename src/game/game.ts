@@ -37,7 +37,7 @@ import {
   buyCar as purchaseCommand, buyUpgrade as upgradeCommand, selectCar as selectCommand, repairCar as repairCommand,
   quotePurchase, quoteRepair, quoteUpgrade, type GarageCommand, type RepairKind,
 } from "./garage/commands";
-import { operationId, type ProfileEnvelope } from "./profile/repository";
+import { operationId, type ActiveSeasonAttempt, type ProfileEnvelope } from "./profile/repository";
 import { type BodyState, type UpgradeGroup } from "./profile/model";
 import { AudioSystem } from "./audio";
 import { Input, type InputState } from "./input";
@@ -177,7 +177,7 @@ function medalLabel(medal: MedalTier | null): string {
 export class Game {
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer;
-  private showroom = createShowroom();
+  private showroom = createShowroom(PRODUCTION_SEASON);
   private readonly heroModels = new Map<HeroModelKey, LoadedModel | "loading" | "failed">();
   private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   private readonly showroomObserver = new ResizeObserver(() => this.frameShowroom());
@@ -345,7 +345,7 @@ export class Game {
   private shake = 0;
   private wreckTimer = -1; // >=0 while the burning wreck is counting down to order fail
   readonly initialModels: Promise<void>;
-  private worldModelsRequested = false;
+  private worldModels?: Promise<boolean>;
   private midriseRequested = false;
   assetsReady = false; // downloaded models swapped in
   private camPos = new THREE.Vector3(0, 5, 55);
@@ -472,6 +472,7 @@ export class Game {
       screen: () => this.screen,
       go: screen => this.showScreen(screen),
       brief: card => this.openSeasonBrief(card),
+      restartAttempt: attempt => this.startSeasonAttempt(false, attempt),
       receipt: ({ result, receipt }) => {
         this.clearSeasonAttempt();
         this.seasonCard = undefined;
@@ -885,7 +886,9 @@ export class Game {
     if (this.careerSectorMarkings) this.careerSectorMarkings.visible = s === "playing" && this.activeEvent?.id === "spb-delivery";
     if (this.careerDepotMarking) this.careerDepotMarking.visible = s === "playing" && this.careerOrderRoute?.id === "depot";
     this.screen = s;
-    if (s === "play" || s === "playing") this.prepareWorldModels();
+    if (s === "play" || s === "playing" || (s === "season-brief" && !this.seasonCard?.route.competition)) {
+      void this.prepareWorldModels();
+    }
     this.screenEl.dataset.screen = s;
     if (s !== "playing" && s !== "paused") this.tutorialEl.close();
     this.hudEl.style.display = s === "playing" ? "block" : "none";
@@ -897,7 +900,7 @@ export class Game {
     else if (s === "career") this.renderCareer();
     else if (s === "play") this.renderPlay();
     else if (s === "season" && !this.seasonNavigation) this.renderSeasonMenu();
-    else if (["season", "season-work", "season-club", "season-phone", "season-scene", "season-epilogue", "season-credits"].includes(s)) {
+    else if (["season", "season-work", "season-club", "season-career", "season-phone", "season-scene", "season-epilogue", "season-credits"].includes(s)) {
       this.seasonNavigation?.render(s as SeasonPage);
     }
     else if (s === "season-brief") this.renderSeasonBrief();
@@ -1158,6 +1161,11 @@ export class Game {
   }
 
   private renderSeasonOperation(message: string): void {
+    if (this.screen === "season" && this.seasonNavigation) {
+      const status = this.screenEl.querySelector("[data-season-status]");
+      if (status) status.textContent = message;
+      return;
+    }
     showSeasonOperation(this.screenEl, this.seasonOperation, message);
   }
 
@@ -1190,10 +1198,12 @@ export class Game {
     const history = !!this.seasonHistoryResult;
     const success = result.status === "completed" || result.status === "won";
     const story = this.seasonCard?.launch === "story";
-    const repeatable = !!this.seasonCard && !(success && this.seasonCard.offerId);
+    const repeatable = !!this.seasonCard && !(success && (this.seasonCard.launch === "free" || this.seasonCard.launch === "rematch"));
     renderSeasonResult(this.screenEl, result, receipt, this.profile.money, repeatable, this.seasonOperation, this.seasonError, nav && {
       next: !history && success && story,
       fromPhone: history && nav.backFromResult === "season-phone",
+      fromCareer: nav.backFromResult === "season-career",
+      careerCard: this.seasonCard?.launch === "story" || this.seasonCard?.launch === "archive" ? this.seasonCard : undefined,
       canSeeBoards: !history, school: !history && !success,
     });
     if (!history && this.seasonReplay.available) {
@@ -1312,13 +1322,13 @@ export class Game {
     delete this.hudEl.dataset.season;
   }
 
-  private async startSeasonAttempt(retry = false): Promise<void> {
-    const openCard = this.seasonCard;
+  private async startSeasonAttempt(retry = false, recovery?: ActiveSeasonAttempt): Promise<void> {
+    const openCard = recovery ? recovery.card : this.seasonCard;
     const repository = this.profileStore.repository;
     if (!openCard || this.seasonOperation || this.seasonRun?.state.phase === "settling") return;
     const previousResult = this.seasonRun?.result ?? this.seasonHistoryResult;
     const completed = previousResult?.status === "completed" || previousResult?.status === "won";
-    if (retry && completed && openCard.offerId) return;
+    if (retry && completed && (openCard.launch === "free" || openCard.launch === "rematch")) return;
     const archive = retry && completed && openCard.launch === "story"
       ? getArchiveCard(openCard.mission.missionId, "archive") : undefined;
     const card = archive ?? openCard;
@@ -1335,16 +1345,25 @@ export class Game {
         this.seasonError = "Сначала сохрани настройки и гараж.";
         return;
       }
+      if (!card.route.competition && !(await this.prepareWorldModels())) {
+        this.seasonError = "Машины трафика не загрузились. Попробуй начать заезд ещё раз.";
+        return;
+      }
       if (this.disposed) return;
-      const plan = retry && this.seasonRunPlan && !archive ? this.seasonRunPlan : compileRunPlan(card, {
+      const plan = recovery?.plan ?? (retry && this.seasonRunPlan && !archive ? this.seasonRunPlan : compileRunPlan(card, {
         carId: this.profile.carId, tune: {
           ...this.currentUpgrades(),
           mounts: this.profileStore.snapshot.garage.ownedById[this.currentCarSpec().glb]?.tuning.mounts ?? 0,
         },
-      }, assistance);
-      const started = await reserveSeasonAttempt(repository, plan, old);
+      }, assistance));
+      const replacement = recovery?.attemptId ?? (old && old.state.phase !== "result" ? old.state.attemptId : undefined);
+      const started = await reserveSeasonAttempt(repository, plan, replacement);
       if (this.disposed) return;
       if (started.kind !== "started") {
+        if (started.kind === "activeAttempt" && this.seasonNavigation) {
+          this.showScreen("season");
+          return;
+        }
         this.seasonError = started.kind === "notOwned" ? "Этой машины нет в гараже."
           : started.kind === "activeAttempt" ? "Другой заезд ещё открыт. Вернись к нему и заверши или отмени его."
           : started.kind === "locked" ? "Этот заезд сейчас закрыт. Проверь карту сезона и приглашения."
@@ -1383,7 +1402,7 @@ export class Game {
         return;
       }
       this.clearSeasonAttempt();
-      this.showScreen("season");
+      this.showScreen(this.seasonNavigation?.backFromResult === "season-career" ? "season-career" : "season");
     } catch (error) {
       console.error("Could not abandon the season attempt", error);
       this.seasonError = "Заезд пока не отменён. Попробуй ещё раз.";
@@ -2747,7 +2766,7 @@ export class Game {
     this.ambientLight.groundColor.setHex(style.bounce);
     this.keyLight.color.setHex(style.sun);
     this.keyLight.intensity = style.sunIntensity;
-    this.accentLight.color.setHex(style.accent);
+    this.accentLight.color.setHex(PRODUCTION_SEASON && mapId === "tokyo" && timeOfDay !== "night" ? 0xb9cbd0 : style.accent);
     this.accentLight.intensity = style.accentIntensity;
   }
 
@@ -2781,21 +2800,28 @@ export class Game {
     this.buildMinimapBase();
   }
 
-  private prepareWorldModels(): void {
-    if (this.worldModelsRequested) return;
-    this.worldModelsRequested = true;
-    void loadGameAssets(!PRODUCTION_SEASON).then((assets) => {
+  private prepareWorldModels(): Promise<boolean> {
+    this.worldModels ??= loadGameAssets(!PRODUCTION_SEASON).then(assets => {
       if (this.disposed) {
         for (const model of [...assets.traffic, assets.police, assets.midrise]) {
           if (model) disposeCarVisual(model.root);
         }
-        return;
+        return false;
       }
-      this.assetsReady = true;
-      this.traffic.setCarModels(assets.traffic.map((m) => m.root));
+      const hasTrafficModels = assets.traffic.length > 0;
+      if (hasTrafficModels) this.traffic.setCarModels(assets.traffic.map(model => model.root));
       if (assets.police) this.police.setModel(assets.police.root, assets.police.size.y + 0.05);
       if (assets.midrise) this.installMidrise(assets.midrise);
+      this.assetsReady = !PRODUCTION_SEASON || hasTrafficModels;
+      return this.assetsReady;
+    }).catch(error => {
+      console.warn("Could not prepare world models", error);
+      return false;
+    }).then(ready => {
+      if (!ready) this.worldModels = undefined;
+      return ready;
     });
+    return this.worldModels;
   }
 
   private requestSeasonMidrise(): void {
@@ -2924,7 +2950,7 @@ export class Game {
     this.garagePending = undefined;
     this.showSaveStatus("saved");
     if (result.kind === "activeAttempt") {
-      this.toast("Сначала заверши активный заезд");
+      this.showScreen("season");
       return;
     }
     if (result.kind !== "committed" && result.kind !== "alreadyCommitted") {
@@ -3793,7 +3819,7 @@ export class Game {
     g.save();
     g.translate(u(this.car.pos.x), v(this.car.pos.z));
     g.rotate(-this.car.heading + Math.PI);
-    g.fillStyle = "#ff2d95";
+    g.fillStyle = PRODUCTION_SEASON ? "#f0fbfc" : "#ff2d95";
     g.beginPath();
     g.moveTo(0, -5.5);
     g.lineTo(3.6, 4);

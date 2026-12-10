@@ -1,9 +1,10 @@
 import { hasArrived } from "../missions/campaign";
 import type { FreeOffer } from "../missions/content/free";
 import { CHAPTERS, PILOTS, STORY_BY_ID, type CityId } from "../missions/content/manifest";
-import { getOfferCard, PUBLISHED_CONTENT } from "../missions/content/registry";
+import { getOfferCard, getStoryCard, PUBLISHED_CONTENT } from "../missions/content/registry";
 import type { SeasonCard } from "../missions/season-entry";
-import type { ProfileRepository } from "../profile/repository";
+import { closeSeasonAttempt } from "../missions/season-storage";
+import type { ActiveSeasonAttempt, ProfileRepository } from "../profile/repository";
 import type { ProfileStore } from "../storage";
 import { projectDeliverySectors, projectJournal } from "../story/journal";
 import { homeArt } from "../story/media";
@@ -13,6 +14,8 @@ import type { GameScreen } from "../types";
 import { SeasonCommands } from "./commands";
 import { button, controls, element, optionalImage, panel } from "./elements";
 import { projectBoard, projectHome, publishedCard } from "./models";
+import { bestCareerStars } from "./season-career-rating";
+import { renderSeasonCareer, type CareerSelection } from "./season-career";
 import { legacyArchive } from "./legacy-archive";
 import { recordDetails } from "../retention";
 import { WORLD_MAPS } from "../config";
@@ -21,13 +24,14 @@ import wordmarkArt from "../../assets/ui/delivery-drift-wordmark.webp";
 
 type Board = "work" | "club";
 type PhoneTab = "messages" | "scenes" | "receipts" | "archive";
-export type SeasonPage = "season" | "season-work" | "season-club" | "season-phone" | "season-scene" | "season-epilogue" | "season-credits";
+export type SeasonPage = "season" | "season-work" | "season-club" | "season-career" | "season-phone" | "season-scene" | "season-epilogue" | "season-credits";
 type SavedResult = NonNullable<Awaited<ReturnType<ProfileRepository["latestResult"]>>>;
 
 export interface SeasonNavigationPort {
   screen: () => GameScreen;
   go: (screen: GameScreen) => void;
   brief: (card: SeasonCard) => void;
+  restartAttempt: (attempt: ActiveSeasonAttempt) => Promise<void>;
   receipt: (entry: SavedResult) => void;
   displayError: (message: string) => void;
   storyCue: (id: SceneId) => void;
@@ -43,6 +47,7 @@ export class SeasonNavigation {
   private commands: SeasonCommands;
   private sceneDone: () => void = () => {};
   private sceneBack: () => void = () => {};
+  private careerSelection?: CareerSelection;
   private phoneTab: PhoneTab = "messages";
   private listPages = new Map<string, number>();
   private briefOrigin: GameScreen = "season";
@@ -103,9 +108,9 @@ export class SeasonNavigation {
 
   private async openBrief(card: SeasonCard, back: GameScreen): Promise<void> {
     await this.perform(async () => {
-      if (!await this.commands.enterBrief(card.mission.missionId)) return false;
+      if (card.launch !== "archive" && !await this.commands.enterBrief(card.mission.missionId)) return false;
       this.briefOrigin = back;
-      this.resultOrigin = "season";
+      this.resultOrigin = back === "season-career" ? back : "season";
       this.port.brief(card);
       return true;
     });
@@ -143,6 +148,7 @@ export class SeasonNavigation {
   render(screen: SeasonPage): void {
     if (screen === "season-scene") this.story.render(true);
     else if (screen === "season") this.renderHome();
+    else if (screen === "season-career") this.renderCareer();
     else if (screen === "season-phone") this.renderPhone();
     else if (screen === "season-epilogue") this.renderEpilogue();
     else if (screen === "season-credits") this.renderCredits();
@@ -168,10 +174,16 @@ export class SeasonNavigation {
     ticket.append(element("p", "shift-context", "Следующий выезд"), element("p", "shift-current", text));
     body.append(ticket);
     if (this.store.snapshot.legacy && home.isFirst) body.append(element("p", "shift-copy", "Твой гараж перенесён. Первая смена начинается в Краснодаре."));
-    ticket.append(controls({ primary: true, label: home.isFirst ? "Начать смену" : "Продолжить смену", action: () => this.continueShift() }));
+    const next = controls({
+      primary: true, disabled: true, label: home.isFirst ? "Начать смену" : "Продолжить смену",
+      action: () => this.continueShift(),
+    });
+    ticket.append(next);
+    void this.renderActiveAttempt(ticket, next.querySelector("button")!);
     const navigation = controls(
       { label: "Работа", action: () => this.go("season-work") },
       { label: "Клуб", action: () => this.go("season-club") },
+      { label: "Карьера", action: () => this.go("season-career") },
       { label: "Гараж", disabled: !home.opensGarage, title: home.opensGarage ? undefined : "Откроется после первого заказа", action: () => this.openOffice("garage") },
       { label: home.unread ? `Телефон · ${home.unread}` : "Телефон", action: () => this.go("season-phone") },
       { label: "Настройки", action: () => this.openOffice("settings") },
@@ -179,6 +191,73 @@ export class SeasonNavigation {
     navigation.setAttribute("role", "navigation");
     navigation.setAttribute("aria-label", "Разделы смены");
     section.append(navigation);
+  }
+
+  private async renderActiveAttempt(ticket: HTMLElement, next: HTMLButtonElement): Promise<void> {
+    try {
+      const active = await this.store.repository.getActiveAttempt();
+      if (!ticket.isConnected || !active) return;
+      const status = element("p", "shift-status dispatch-attempt-status");
+      status.dataset.seasonStatus = "";
+      status.setAttribute("role", "status");
+      ticket.classList.add("dispatch-active-attempt");
+      ticket.replaceChildren(
+        element("p", "shift-context", "Открытый заезд"),
+        element("p", "shift-current", active.card?.title ?? active.plan.missionId),
+        controls(
+          active.card && { primary: true, label: "К старту", action: () => {
+            void this.perform(async () => {
+              await this.port.restartAttempt(active);
+              return true;
+            });
+          } },
+          { label: "Закрыть заезд", action: () => {
+            void this.perform(async () => {
+              if (!await closeSeasonAttempt(this.store.repository, active.attemptId)) {
+                status.textContent = "Заезд пока не закрыт. Попробуй ещё раз.";
+                return true;
+              }
+              this.go("season");
+              return true;
+            });
+          } },
+        ),
+        status,
+      );
+    } catch (error) {
+      console.error("Could not read the open season attempt", error);
+    } finally {
+      next.disabled = false;
+      if (ticket.isConnected && document.activeElement === document.body) {
+        ticket.querySelector("button")?.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  private renderCareer(): void {
+    const home = projectHome(this.store.snapshot);
+    this.careerSelection ??= { city: home.city.cityId, page: 0 };
+    const screen = "season-career";
+    const update = renderSeasonCareer(this.root, this.store.snapshot.career, this.careerSelection, {
+      back: () => this.go("season"),
+      open: (id, repeat) => {
+        const card = getStoryCard(id, repeat ? "archive" : "story");
+        if (!card) return;
+        const open = () => { void this.openBrief(card, screen); };
+        const pending = repeat ? undefined : projectHome(this.store.snapshot).pendingScene;
+        if (pending) void this.openScene(pending.id, open, () => this.go(screen));
+        else open();
+      },
+    });
+    const panel = this.root.firstElementChild;
+    void this.store.repository.listResults(["story", "archive"]).then(entries => {
+      if (this.root.firstElementChild === panel) update(bestCareerStars(entries.map(entry => entry.result)));
+    }).catch(error => {
+      console.error("Could not read season career results", error);
+      if (this.root.firstElementChild === panel) {
+        this.root.querySelector(".shift-status")!.textContent = "Не удалось загрузить результаты.";
+      }
+    });
   }
 
   private pagedList(list: HTMLElement, key: string, footer: HTMLElement): () => void {

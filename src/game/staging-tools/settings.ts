@@ -201,7 +201,7 @@ export function extendSettings(root: HTMLElement, store: ProfileStore): void {
           return;
         }
         status.textContent = result.kind === "conflict"
-          ? "Профиль изменился или заезд ещё открыт. Заверши заезд или перезагрузи страницу."
+          ? "Профиль изменился или заезд ещё открыт."
           : "Не удалось сохранить профиль. Проверь этап, баланс и выбранную машину.";
       } else {
         status.textContent = "Не удалось сохранить изменения. Перезагрузи страницу.";

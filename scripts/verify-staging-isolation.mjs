@@ -239,7 +239,6 @@ try {
   await second.evaluate(key => sessionStorage.setItem(key, "first-attempt"), scoped(slots[1], attemptKey));
   assert.deepEqual(await second.evaluate(keys => keys.map(key => sessionStorage.getItem(key)),
     slots.map(slot => scoped(slot, attemptKey))), ["prod-attempt", "first-attempt", attempt]);
-
   await Promise.all(pages.map(page => page.reload()));
   for (const [i, page] of pages.entries()) {
     await ready(page, slots[i]);
@@ -247,17 +246,23 @@ try {
   }
   assert.deepEqual(await second.evaluate(keys => keys.map(key => sessionStorage.getItem(key)),
     slots.map(slot => scoped(slot, attemptKey))), ["prod-attempt", "first-attempt", attempt]);
+  const activeTicket = second.locator(".dispatch-active-attempt");
+  await activeTicket.getByText("До открытия", { exact: true }).waitFor();
+  await activeTicket.getByRole("button", { name: "Закрыть заезд", exact: true }).waitFor();
+  for (const page of [prod, first]) {
+    assert.equal(await page.locator(".dispatch-active-attempt").count(), 0);
+  }
 
   await openSettings(second);
   await openAdmin(second);
   await second.getByLabel("Баланс, ₽", { exact: true }).fill("25000");
   await panel(second).getByRole("button", { name: "Применить", exact: true }).click();
-  await second.getByText("Профиль изменился или заезд ещё открыт. Заверши заезд или перезагрузи страницу.", { exact: true }).waitFor();
+  await second.getByText("Профиль изменился или заезд ещё открыт.", { exact: true }).waitFor();
   assert.equal((await profile(second, slots[2])).wallet.earnedRub, 8000);
   await panel(second).getByRole("button", { name: "Закрыть", exact: true }).click();
   await second.getByRole("button", { name: "Назад", exact: true }).click();
-  await second.getByRole("button", { name: "Продолжить смену", exact: true }).click();
-  await second.getByRole("button", { name: "На старт", exact: true }).click();
+  await second.evaluate(key => sessionStorage.removeItem(key), scoped(slots[2], attemptKey));
+  await activeTicket.getByRole("button", { name: "К старту", exact: true }).click();
   await second.locator(".hud[data-season]").waitFor();
   const resumed = await second.evaluate(keys => keys.map(key => sessionStorage.getItem(key)),
     slots.map(slot => scoped(slot, attemptKey)));

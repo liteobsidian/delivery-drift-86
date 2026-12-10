@@ -30,7 +30,7 @@ it("shows the assigned recipient and hold progress without implying a payout", (
     order: "Получатель · 1/1", timeLeft: 10, cargoVisible: true, status: "Держи тормоз · приёмка 0,5/0,7 с",
   });
   attempt.delivery!.holdTicks = 0;
-  expect(describeSeasonHud({ attempt, title: "Заказ", gatesComplete: false }).status).toBe("Проезжай контрольные точки · затем остановись в жёлтой зоне");
+  expect(describeSeasonHud({ attempt, title: "Заказ", gatesComplete: false }).status).toBe("Через точки → в жёлтую зону");
   expect(describeSeasonHud({ attempt, title: "Заказ", gatesComplete: true }).status).toBe("Остановись в жёлтой зоне на 0,7 с");
 });
 

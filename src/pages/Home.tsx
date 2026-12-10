@@ -12,7 +12,7 @@ export default function Home() {
   }, [])
 
   return (
-    <div id="game-root">
+    <div id="game-root" data-release={import.meta.env.VITE_GAME_RELEASE}>
       <canvas id="game-canvas" ref={canvasRef} />
       <div id="ui-overlay" />
     </div>

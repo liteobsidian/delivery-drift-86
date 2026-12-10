@@ -71,7 +71,7 @@ export function describeSeasonHud({ attempt, title, gatesComplete, competition, 
   let status = controls;
   if (!countdown && stop) {
     const seconds = stop.holdSeconds.toLocaleString("ru-RU");
-    if (gatesComplete === false) status = "Проезжай контрольные точки · затем остановись в жёлтой зоне";
+    if (gatesComplete === false) status = "Через точки → в жёлтую зону";
     else if (hold > 0) {
       status = `Держи тормоз · приёмка ${(hold / TICKS_PER_SECOND).toFixed(1).replace(".", ",")}/${seconds} с`;
     } else {
@@ -101,7 +101,7 @@ export function describeSeasonHud({ attempt, title, gatesComplete, competition, 
           : `Служебный сектор · ${target.timeLimit} с · груз от ${Math.round(target.minimumCargo * 100)}%`;
     status = [status, sector].filter(Boolean).join(" · ");
   }
-  if (reverseGate) status = `Сдай назад к створу под эстакадой · ${touch ? "педаль НАЗАД" : "клавиша R"}`;
+  if (reverseGate) status = `Задним ходом под эстакаду · ${touch ? "джойстик ↓" : "S / ↓"}`;
   if (crossing) {
     const detour = crossing.canBypass
       ? crossing.onApproach ? " · для объезда вернись к развилке"

@@ -36,8 +36,9 @@ function sampleHud() {
   let weight = 0, cx = 0, cz = 0;
   for (let i = 0; i < pixels.length; i += 4) {
     const [r, g, b] = [pixels[i], pixels[i + 1], pixels[i + 2]];
-    if (r - g < 38 || r < 67 || b < 60 || r < b) continue;
-    const w = Math.min(1, (r - g) / 210);
+    // The player arrow is ice white, distinct from the mint and amber route markers.
+    if (r < 92 || g < r || b < g || g - r > 20 || b - g > 20) continue;
+    const w = Math.min(1, (r - 58) / 182);
     const x = (i / 4) % canvas.width + 0.5, z = Math.floor(i / 4 / canvas.width) + 0.5;
     car.push([x, z, w]);
     weight += w;
@@ -82,7 +83,7 @@ function guidance(pose, segment) {
   const goal = path.at(-1);
   const distance = Math.hypot(pose.x - goal[0], pose.z - goal[1]);
   const near = remaining < 8;
-  const targetSpeed = near ? clamp(distance * 0.78, 0, 4.0) : Math.max(5, 12.2 - 15 * Math.abs(error));
+  const targetSpeed = near ? clamp(distance * 0.78, 0, 4.0) : Math.max(5, 12.8 - 15 * Math.abs(error));
   const hold = near && distance < 1.8;
   return { ...nearest, error, distance, remaining, keys: {
     ArrowLeft: !hold && error > 0.09, ArrowRight: !hold && error < -0.09,

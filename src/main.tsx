@@ -12,6 +12,7 @@ import "./race-shell.css";
 import "./reward-puzzle.css";
 import "./season.css";
 import "./dispatch.css";
+import "./season-career.css";
 import App from './App.tsx'
 import { stagingBase } from './staging'
 

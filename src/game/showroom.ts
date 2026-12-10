@@ -5,17 +5,17 @@ import type { LoadedModel } from "./assets";
 import { applyUpgradeLooks, buildHeroMesh, disposeCarVisual } from "./car";
 import type { CarSpec, UpgradeLevels } from "./types";
 
-export function createShowroom() {
+export function createShowroom(neutral = false) {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(0x101929);
   scene.fog = new THREE.Fog(0x101929, 12, 32);
 
-  scene.add(new THREE.HemisphereLight(0x9eaccb, 0x303052, 1.6));
-  const key = new THREE.DirectionalLight(0xfff0dd, 1.85);
+  scene.add(new THREE.HemisphereLight(neutral ? 0xcfdae0 : 0x9eaccb, neutral ? 0x5b6368 : 0x303052, 1.6));
+  const key = new THREE.DirectionalLight(neutral ? 0xf0f6f7 : 0xfff0dd, 1.85);
   key.position.set(2, 6, -5);
-  const rim = new THREE.DirectionalLight(0x70c8ff, 1.7);
+  const rim = new THREE.DirectionalLight(neutral ? 0xc3d3d9 : 0x70c8ff, neutral ? 1.25 : 1.7);
   rim.position.set(-5, 3, 5);
-  const fill = new THREE.DirectionalLight(0xff587e, 0.55);
+  const fill = new THREE.DirectionalLight(neutral ? 0xe7eeed : 0xff587e, 0.55);
   fill.position.set(5, 2, 3);
   scene.add(key, rim, fill);
 

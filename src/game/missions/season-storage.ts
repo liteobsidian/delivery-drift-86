@@ -5,11 +5,6 @@ import { scopedGameName } from "../../staging";
 
 const TAB_ATTEMPT_KEY = scopedGameName("delivery-drift:season-attempt");
 
-function readTabAttempt(): string | undefined {
-  try { return sessionStorage.getItem(TAB_ATTEMPT_KEY) ?? undefined; }
-  catch { return undefined; }
-}
-
 function rememberTabAttempt(id?: string): void {
   try {
     if (id) sessionStorage.setItem(TAB_ATTEMPT_KEY, id);
@@ -19,28 +14,22 @@ function rememberTabAttempt(id?: string): void {
   }
 }
 
-function matchesLaunch(reserved: RunPlan, requested: RunPlan): boolean {
-  return reserved.missionId === requested.missionId && reserved.launch === requested.launch
-    && reserved.offerId === requested.offerId && reserved.routeVersion === requested.routeVersion
-    && reserved.rulesVersion === requested.rulesVersion && reserved.vehicle.carId === requested.vehicle.carId;
-}
-
-export async function reserveSeasonAttempt(repository: ProfileRepository, plan: RunPlan, previous?: SeasonRun) {
-  const replacement = previous && previous.state.phase !== "result" ? previous.state.attemptId : undefined;
-  let response = await repository.beginAttempt(plan, { replaceAttemptId: replacement });
-  if (response.kind === "activeAttempt" && !previous && response.attemptId === readTabAttempt()
-    && matchesLaunch(response.plan, plan)) {
-    response = await repository.beginAttempt(response.plan, { replaceAttemptId: response.attemptId });
-  }
+export async function reserveSeasonAttempt(repository: ProfileRepository, plan: RunPlan, replaceAttemptId?: string) {
+  const response = await repository.beginAttempt(plan, { replaceAttemptId });
   if (response.kind === "started") rememberTabAttempt(response.attemptId);
   return response;
 }
 
-export async function abandonSeasonAttempt(repository: ProfileRepository, run: SeasonRun): Promise<boolean> {
-  const response = await repository.abandonAttempt(run.state.attemptId);
+export async function closeSeasonAttempt(repository: ProfileRepository, attemptId: string): Promise<boolean> {
+  const response = await repository.abandonAttempt(attemptId);
   if (response.kind !== "abandoned") return false;
-  run.abandon();
   rememberTabAttempt();
+  return true;
+}
+
+export async function abandonSeasonAttempt(repository: ProfileRepository, run: SeasonRun): Promise<boolean> {
+  if (!await closeSeasonAttempt(repository, run.state.attemptId)) return false;
+  run.abandon();
   return true;
 }
 
