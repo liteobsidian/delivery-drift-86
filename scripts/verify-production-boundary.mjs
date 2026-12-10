@@ -7,6 +7,7 @@ const markers = [
   "delivery-drift-staging-profile-tools",
   "staging-profile-tools",
   "staging-profile-form",
+  "Админ-панель",
   "Управление тестовым профилем",
   "Сохранить и перезапустить",
   "sourceMappingURL=",
