@@ -11,10 +11,12 @@ export interface Choice {
   options: readonly [id: string, label: string][];
 }
 
+export type Mood = "neutral" | "focused" | "relieved";
+
 export interface Beat {
   id: string;
   speaker: Speaker;
-  pose?: 1 | 2;
+  mood?: Mood;
   line: string | ((memory: StoryMemory) => string);
   choice?: Choice;
 }

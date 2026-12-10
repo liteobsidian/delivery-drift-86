@@ -1,32 +1,26 @@
 import type { SeasonProfile } from "../profile/model";
 import { button, controls, element, optionalImage } from "../ui/elements";
-import { expression, gesture, location, photoDecision, portrait, pose } from "./media";
+import { expression, gesture, location, photoDecision, portrait } from "./media";
 import { resolveScene } from "./resolve";
 import type { ResolvedScene, SceneId, StoryAction, StoryCommand, StoryMemory } from "./types";
 
-function frameImage(scene: ResolvedScene, index: number, memory: StoryMemory) {
+function frameImages(scene: ResolvedScene, index: number, memory: StoryMemory, reduced: boolean) {
   const beat = scene.beats[index];
-  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const neutral = portrait(beat.speaker);
   const cue = index === 1 ? gesture(scene.sceneId) : undefined;
-  const gestureImage = reduced ? cue?.still : cue?.motion ?? cue?.still;
   const photo = scene.sceneId === "P-B" && index === 0 ? photoDecision(memory.publicPhoto === "include") : undefined;
-  const last = index === scene.beats.length - 1;
-  const poseSlot = beat.pose ?? (index === 0 ? 1 : last ? 2 : undefined);
-  const posture = !gestureImage && !photo && poseSlot ? pose(beat.speaker, poseSlot) : undefined;
-  const mood = beat.choice ? "concerned" : index === 0 ? "attentive" : last ? "relieved" : "focused";
-  const face = expression(beat.speaker, mood);
-  const fallback = portrait(beat.speaker);
   return {
-    url: gestureImage ?? photo ?? posture ?? face ?? fallback,
-    variant: gestureImage ? "shift-gesture" : photo ? "shift-insert" : posture ? "shift-pose" : "shift-portrait",
-    fallback: reduced ? undefined : cue?.still,
-    portrait: fallback,
+    cast: expression(beat.speaker, beat.mood ?? "neutral", scene.sceneId) ?? neutral,
+    neutral,
+    cutaway: (reduced ? cue?.still : cue?.motion ?? cue?.still) ?? photo,
+    still: cue?.still,
   };
 }
 
 export class StoryPlayer {
   private id?: SceneId;
   private beatId?: string;
+  private backdrop?: HTMLElement;
   private skipChoice = false;
   private archive = false;
   private busy = false;
@@ -51,6 +45,7 @@ export class StoryPlayer {
 
   open(id: SceneId, archive = false): void {
     this.id = id;
+    this.backdrop = undefined;
     this.opening++;
     this.taps = [];
     this.archive = archive;
@@ -118,17 +113,35 @@ export class StoryPlayer {
 
     const section = element("section", this.profile().settings.largeSubtitles ? "shift-scene large-subtitles" : "shift-scene");
     section.setAttribute("aria-label", scene.title);
-    const art = element("div", "shift-scene-art");
-    const backdrop = optionalImage(location(scene.sceneId), "shift-scene-backdrop");
-    if (backdrop) art.append(backdrop);
-    const artwork = frameImage(scene, index, memory);
-    const figure = optionalImage(artwork.url, `shift-scene-figure ${artwork.variant}`, artwork.fallback, artwork.portrait);
-    if (figure) art.append(figure);
-    const nextArtwork = next && frameImage(scene, index + 1, memory).url;
-    if (nextArtwork) {
-      const preload = new Image();
-      preload.src = nextArtwork;
-      void preload.decode().catch(() => undefined);
+    section.dataset.scene = scene.sceneId;
+    if (!this.backdrop) {
+      const art = element("div", "shift-scene-art");
+      const place = location(scene.sceneId);
+      const image = optionalImage(place.url, "shift-scene-backdrop", place.fallback);
+      if (image) art.append(image);
+      this.backdrop = art;
+    }
+    const stage = element("div", "shift-scene-stage");
+    const cast = element("div", "shift-scene-cast");
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const artwork = frameImages(scene, index, memory, reduced);
+    const figure = optionalImage(artwork.cast, "shift-scene-figure", artwork.neutral);
+    if (figure) cast.append(figure);
+    stage.append(cast);
+    const cutaway = optionalImage(artwork.cutaway, "shift-scene-detail", artwork.still);
+    if (cutaway) {
+      const inset = element("div", "shift-scene-cutaway");
+      inset.append(cutaway);
+      stage.append(inset);
+    }
+    if (next) {
+      const incoming = frameImages(scene, index + 1, memory, reduced);
+      for (const url of [incoming.cast, incoming.cutaway]) {
+        if (!url) continue;
+        const preload = new Image();
+        preload.src = url;
+        void preload.decode().catch(() => undefined);
+      }
     }
 
     const frame = element("div", "shift-script");
@@ -225,8 +238,8 @@ export class StoryPlayer {
     }
     tools.append(back);
     header.append(locationLabel, tools);
-    section.prepend(art);
-    section.append(frame, header);
+    section.prepend(this.backdrop);
+    section.append(header, stage, frame);
     this.root.style.display = "flex";
     this.root.replaceChildren(section);
     if (focus) section.querySelector<HTMLElement>(".shift-advance:enabled, .shift-choices")?.focus({ preventScroll: true });

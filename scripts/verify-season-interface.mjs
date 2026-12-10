@@ -32,7 +32,12 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.keyboard.press("Enter");
     await scene.getByText("Саня", { exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelector(".shift-scene")?.getAttribute("aria-busy") !== "true");
-    const initialFigure = await scene.locator(".shift-scene-figure").getAttribute("src");
+    const figure = scene.locator(".shift-scene-figure");
+    const initialFigure = await figure.getAttribute("src");
+    assert.deepEqual(await figure.evaluate(node => {
+      const style = getComputedStyle(node);
+      return { mask: style.maskImage, opacity: style.opacity };
+    }), { mask: "none", opacity: "1" });
     if (shots) {
       await scene.locator(".shift-scene-figure").evaluate(node => node.decode());
       await page.screenshot({ path: `${shots}/${name}-opening.png` });
@@ -46,8 +51,20 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.keyboard.press("ArrowRight");
     await scene.getByText("Лёха", { exact: true }).waitFor();
     await scene.getByText("Саня протягивает Лёхе стяжной ремень.", { exact: true }).waitFor();
-    const still = scene.locator(".shift-gesture");
-    assert.notEqual(await still.getAttribute("src"), initialFigure);
+    const still = scene.locator(".shift-scene-cutaway img");
+    await still.evaluate(node => node.decode());
+    assert.notEqual(await figure.getAttribute("src"), initialFigure);
+    assert.notEqual(await still.getAttribute("src"), await figure.getAttribute("src"));
+    const backdrop = scene.locator(".shift-scene-backdrop");
+    assert.ok(await backdrop.evaluate(async node => { await node.decode(); return node.naturalWidth >= 1000; }));
+    await page.setViewportSize({ width: 568, height: 256 });
+    assert.ok(await scene.evaluate(node => {
+      const cutaway = node.querySelector(".shift-scene-cutaway img").getBoundingClientRect();
+      const subtitle = node.querySelector(".shift-subtitle").getBoundingClientRect();
+      return node.scrollHeight === node.clientHeight && node.scrollWidth === node.clientWidth
+        && cutaway.height > 0 && cutaway.bottom <= subtitle.top && subtitle.bottom <= innerHeight;
+    }), "Dialogue and the cutaway must fit a short landscape screen");
+    await page.setViewportSize({ width: 667, height: 375 });
     assert.equal(await still.evaluate(node => getComputedStyle(node).animationName), "none");
     assert.doesNotMatch(await still.getAttribute("src"), /motion/);
     if (shots) await page.screenshot({ path: `${shots}/${name}-gesture.png` });
@@ -57,8 +74,33 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.getByRole("button", { name: "Продолжить смену", exact: true }).click();
     await scene.getByText("Лёха", { exact: true }).waitFor();
 
-    const storyImages = /\/src\/assets\/story\/|\/assets\/(?:strap|flag|phone|signature|tire|schedule|lyokha|sanya|krasnodar)-.*\.webp/;
-    await page.route(storyImages, route => route.request().resourceType() === "image" ? route.abort() : route.continue());
+    const failedGesture = /\/strap-motion(?:-[^/]+)?\.webp/;
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    const motionRequest = page.waitForRequest(request => request.resourceType() === "image" && failedGesture.test(request.url()));
+    const abortImage = route => route.request().resourceType() === "image" ? route.abort() : route.continue();
+    await page.route(failedGesture, abortImage);
+    await page.reload();
+    await page.getByRole("button", { name: "Продолжить смену", exact: true }).click();
+    await motionRequest;
+    await page.waitForFunction(() => {
+      const image = document.querySelector(".shift-scene-cutaway img");
+      return /\/strap(?:-[^/]+)?\.webp/.test(image?.src) && !image.src.includes("strap-motion") && image.naturalWidth > 0;
+    });
+    await page.unroute(failedGesture);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+
+    const failedExpression = /\/lyokha-focused(?:-[^/]+)?\.webp/;
+    await page.route(failedExpression, abortImage);
+    await page.reload();
+    await page.getByRole("button", { name: "Продолжить смену", exact: true }).click();
+    await page.waitForFunction(() => {
+      const image = document.querySelector(".shift-scene-figure");
+      return /lyokha-neutral/.test(image?.src) && image.naturalWidth > 0;
+    });
+    await page.unroute(failedExpression);
+
+    const storyImages = /\/src\/assets\/story\/|\/assets\/(?:strap|flag|phone|signature|tire|schedule|lyokha|sanya|krasnodar|career-krasnodar)-.*\.webp|\/src\/assets\/ui\/career-krasnodar\.webp/;
+    await page.route(storyImages, abortImage);
     await page.reload();
     await page.getByRole("button", { name: "Продолжить смену", exact: true }).click();
     await scene.getByText("Лёха", { exact: true }).waitFor();
@@ -212,8 +254,51 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     assert.equal(await page.locator("#turn-phone").isVisible(), false);
     await page.getByRole("button", { name: "Квитанции", exact: true }).click();
     await page.getByText("Сохранённых квитанций пока нет.").waitFor();
-    assert.deepEqual(errors, []);
     if (shots) await page.screenshot({ path: `${shots}/${name}-phone.png` });
+
+    // Seed an existing archive entry so the artwork check need not replay the earlier races.
+    await page.evaluate(() => new Promise((resolve, reject) => {
+      const open = indexedDB.open("delivery-drift-profile");
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const db = open.result;
+        const tx = db.transaction("profiles", "readwrite");
+        tx.oncomplete = () => { db.close(); resolve(); };
+        tx.onabort = () => { db.close(); reject(tx.error); };
+        const profiles = tx.objectStore("profiles");
+        const get = profiles.get("local");
+        get.onsuccess = () => {
+          const profile = get.result;
+          profile.story.eventIds.push("K-C");
+          profile.story.choices["state:K-C"] = "seen";
+          profiles.put(profile, "local");
+        };
+      };
+    }));
+    await page.reload();
+    await page.getByRole("button", { name: /^Телефон/ }).click();
+    await page.getByRole("button", { name: "Сцены", exact: true }).click();
+    await page.getByRole("article").filter({ has: page.getByRole("heading", { name: "Две подписи" }) })
+      .getByRole("button", { name: "Открыть сцену", exact: true }).click();
+    await scene.getByText("Лёха", { exact: true }).waitFor();
+    assert.match(await figure.getAttribute("src"), /lyokha-loading-focused/);
+    assert.match(await backdrop.getAttribute("src"), /krasnodar-loading/);
+    assert.ok(await backdrop.evaluate(async node => { await node.decode(); return node.naturalWidth >= 1200; }));
+    assert.ok(await figure.evaluate(async node => {
+      await node.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 64;
+      const context = canvas.getContext("2d");
+      context.drawImage(node, 0, 0, 64, 64);
+      const alpha = context.getImageData(0, 0, 64, 64).data.filter((_, i) => i % 4 === 3);
+      return alpha.some(value => value === 0) && alpha.some(value => value === 255);
+    }), "Lyokha's portrait must contain real transparency and opaque pixels");
+    if (shots) {
+      await page.screenshot({ path: `${shots}/${name}-two-signatures-compact.png` });
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.screenshot({ path: `${shots}/${name}-two-signatures-wide.png` });
+    }
+    assert.deepEqual(errors, []);
     console.log(`${name}: narrow landscape keyboard, saved scene after reload, missing artwork and audio, two-axis joystick, separate service brake and manual keyboard controls, mirrored pedals, blur/pause, journal retained beneath the portrait gate.`);
   } finally {
     await browser.close();
