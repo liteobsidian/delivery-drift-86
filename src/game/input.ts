@@ -20,9 +20,9 @@ export class Input {
   private joy: { id: number; x0: number; y0: number } | null = null;
   private joySteer = 0;
   private joyThrottle = 0;
-  private joyBrake = 0;
+  private joyReverse = 0;
   private focused = true;
-  private pedalAction: "brake" | "reverse" | null = null;
+  private keyboardDownAction: "brake" | "reverse" | null = null;
   private brakeTouch: number | null = null;
   private hb = false;
   private nitroTouch: number | null = null;
@@ -71,17 +71,13 @@ export class Input {
 
   private keyUp = (e: KeyboardEvent): void => {
     this.keys.delete(e.code);
-    this.releasePedalAction();
+    if (!this.keys.has("KeyS") && !this.keys.has("ArrowDown")) this.keyboardDownAction = null;
   };
-
-  private releasePedalAction(): void {
-    if (!this.keys.has("KeyS") && !this.keys.has("ArrowDown") && this.joyBrake === 0) this.pedalAction = null;
-  }
 
   private clear = (): void => {
     this.keys.clear();
     this.state = { ...COAST };
-    this.pedalAction = null;
+    this.keyboardDownAction = null;
     for (const release of this.releaseTouchPointers) release();
   };
 
@@ -92,24 +88,24 @@ export class Input {
     if (k.has("KeyA") || k.has("ArrowLeft")) steer -= 1;
     if (k.has("KeyD") || k.has("ArrowRight")) steer += 1;
     let throttle = k.has("KeyW") || k.has("ArrowUp") ? 1 : 0;
-    let brake = k.has("KeyS") || k.has("ArrowDown") || (!this.independentTouch && this.brakeTouch !== null) ? 1 : 0;
-    let reverse = this.independentTouch ? 0 : Number(k.has("KeyS") || k.has("ArrowDown"));
+    const keyboardDown = k.has("KeyS") || k.has("ArrowDown");
+    let brake = Number(keyboardDown || (!this.independentTouch && this.brakeTouch !== null));
+    let reverse = Number(!this.independentTouch && keyboardDown);
     // joystick takes over when the finger is down
     if (this.joy) {
       steer = this.joySteer;
       throttle = Math.max(throttle, this.joyThrottle);
-      brake = Math.max(brake, this.joyBrake);
-      if (!this.independentTouch) reverse = Math.max(reverse, this.joyBrake);
+      reverse = Math.max(reverse, this.joyReverse);
+      if (!this.independentTouch) brake = Math.max(brake, this.joyReverse);
     }
     if (this.independentTouch) {
-      const stopped = Math.abs(speed) < STOP_SPEED;
-      if (brake) {
-        // Keep the action of this joystick or keyboard press through a stop.
-        this.pedalAction ??= stopped ? "reverse" : "brake";
-        throttle = 0;
-        reverse = this.pedalAction === "reverse" ? brake : 0;
-        if (reverse) brake = 0;
+      if (keyboardDown) {
+        this.keyboardDownAction ??= Math.abs(speed) < STOP_SPEED ? "reverse" : "brake";
+        brake = Number(this.keyboardDownAction === "brake");
+        if (!brake) reverse = 1;
       }
+      if (reverse > 0) brake = 0;
+      if (brake || reverse) throttle = 0;
       if (this.brakeTouch !== null) {
         throttle = 0;
         brake = 1;
@@ -217,8 +213,7 @@ export class Input {
       dy *= visualScale;
       this.joySteer = Math.max(-1, Math.min(1, lateral));
       this.joyThrottle = Math.max(0, Math.min(1, -axial)); // finger up = forward
-      this.joyBrake = Math.max(0, Math.min(1, axial));
-      this.releasePedalAction();
+      this.joyReverse = Math.max(0, Math.min(1, axial));
       // knob follows the finger, clamped to the rim
       this.joyKnob?.style.setProperty(
         "transform",
@@ -237,8 +232,7 @@ export class Input {
         this.joy = null;
         this.joySteer = 0;
         this.joyThrottle = 0;
-        this.joyBrake = 0;
-        this.releasePedalAction();
+        this.joyReverse = 0;
         this.joyKnob?.style.setProperty("transform", "translate(0px, 0px)");
       }
     );
@@ -251,7 +245,6 @@ export class Input {
       undefined,
       () => {
         this.brakeTouch = null;
-        this.releasePedalAction();
         brake.classList.remove("on");
       }
     );

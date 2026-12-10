@@ -19,8 +19,8 @@ it.each<ControlDevice>(["keyboard", "touch"])("requires active gas and coasts on
   }
 });
 
-it.each<ControlDevice>(["keyboard", "touch"])("keeps a held brake engaged through a stop, then backs up on the next press (%s)", device => {
-  const input = new PhysicalInput(device);
+it("keeps the keyboard brake engaged through a stop, then backs up on the next press", () => {
+  const input = new PhysicalInput("keyboard");
   try {
     expect(input.drive({ ...COAST, brake: 1, throttle: 1 }, 6)).toEqual({ ...COAST, brake: 1 });
     expect(input.drive({ ...COAST, brake: 1 }, 0)).toEqual({ ...COAST, brake: 1 });
@@ -32,4 +32,21 @@ it.each<ControlDevice>(["keyboard", "touch"])("keeps a held brake engaged throug
   } finally {
     input.dispose();
   }
+});
+
+
+it("keeps one continuous joystick direction request through the stop, and gives the brake pedal priority", () => {
+  const input = new PhysicalInput("touch");
+  try {
+    const down = { ...COAST, reverse: 1 };
+    expect(input.drive(down, 6)).toEqual(down);
+    expect(input.drive(down, 0)).toEqual(down);
+    expect(input.drive(down, -4)).toEqual(down);
+    const brake = { ...COAST, brake: 1 };
+    expect(input.drive({ ...down, brake: 1 }, -4)).toEqual(brake);
+    expect(input.drive({ ...down, brake: 1 }, 0)).toEqual(brake);
+    expect(input.drive(down, 0)).toEqual(down);
+    expect(input.drive(brake, 0)).toEqual(brake);
+    expect(input.drive(COAST)).toEqual(COAST);
+  } finally { input.dispose(); }
 });

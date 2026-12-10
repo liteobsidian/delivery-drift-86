@@ -87,13 +87,13 @@ export class PhysicalInput {
 
   drive(wanted: Readonly<DriveCommand>, speed = 0): DriveCommand {
     const gas = this.dither("gas", wanted.throttle) > 0;
-    const brake = this.dither("brake", wanted.brake) > 0 || wanted.reverse > 0;
+    const brake = this.dither("brake", wanted.brake) > 0;
     if (this.device === "keyboard") {
       const steer = this.dither("steer", wanted.steer);
       this.toggleKey("KeyA", steer === -1);
       this.toggleKey("KeyD", steer === 1);
       this.toggleKey("KeyW", gas);
-      this.toggleKey("KeyS", brake);
+      this.toggleKey("KeyS", brake || wanted.reverse > 0);
       this.toggleKey("Space", wanted.handbrake);
       this.toggleKey("ShiftLeft", wanted.nitro);
     } else {
@@ -102,11 +102,12 @@ export class PhysicalInput {
         this.pointer("#tc-wheel", "pointerdown", 1);
       }
       const x = wanted.steer ? Math.sign(wanted.steer) * (8 + 44 * Math.min(1, Math.abs(wanted.steer))) : 0;
-      const y = brake ? 52 : gas ? -52 : 0;
+      const y = wanted.reverse ? 8 + 44 * Math.min(1, wanted.reverse) : gas ? -52 : 0;
       if (x !== this.wheelPosition.x || y !== this.wheelPosition.y) {
         this.wheelPosition = { x, y };
         this.pointer("#tc-wheel", "pointermove", 1, x, y);
       }
+      this.togglePedal("#tc-brake", 3, brake);
       this.togglePedal("#tc-hb", 4, wanted.handbrake);
       this.togglePedal("#tc-nitro", 5, wanted.nitro);
     }

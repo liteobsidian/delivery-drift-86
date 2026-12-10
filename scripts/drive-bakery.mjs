@@ -41,6 +41,7 @@ export async function driveBakery(page, touchMode = false) {
       if (!car || car.phase !== "running") {
         if (touchMode) {
           pointer("#tc-wheel", "pointerup", 10);
+          pointer("#tc-brake", "pointerup", 30);
         } else {
           for (const code of keys) key(code, false);
         }
@@ -75,7 +76,12 @@ export async function driveBakery(page, touchMode = false) {
       const gas = !brake && car.speed < maxSpeed;
       if (touchMode) {
         const steer = Math.max(-1, Math.min(1, -error * 2.8));
-        pointer("#tc-wheel", "pointermove", 10, 52 + (Math.abs(steer) > 0.02 ? Math.sign(steer) * 8 + steer * 44 : 0), brake ? 52 : gas ? -52 : 0);
+        pointer("#tc-wheel", "pointermove", 10, 52 + (Math.abs(steer) > 0.02 ? Math.sign(steer) * 8 + steer * 44 : 0), gas ? -52 : 0);
+        if (brake !== keys.has("pedal")) {
+          pointer("#tc-brake", brake ? "pointerdown" : "pointerup", 30);
+          if (brake) keys.add("pedal");
+          else keys.delete("pedal");
+        }
       } else {
         key("ArrowLeft", error > 0.065 && goalDist > 1);
         key("ArrowRight", error < -0.065 && goalDist > 1);

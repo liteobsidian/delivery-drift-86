@@ -126,7 +126,7 @@
   margin: auto;
   padding: clamp(12px, 3.8dvh, 32px);
   border: 0;
-  border-top: 4px solid #506786;
+  border-top: 4px solid #8f402d;
   border-radius: 0;
   color: #222831;
   background: #e4e6e9;
@@ -146,9 +146,9 @@
   box-shadow: none;
   font: bold clamp(13px, 2dvh, 16px)/1.15 system-ui, sans-serif;
 }
-#ui-overlay .shift-pause .btn.primary { color: #edf2f8; background: #425975; border-color: #425975; }
+#ui-overlay .shift-pause .btn.primary { color: #edf2f8; background: #96412c; border-color: #96412c; }
 #ui-overlay .shift-pause .btn:hover { color: #edf2f8; background: #303b4b; }
-#ui-overlay .shift-pause .btn:focus-visible { outline: 2px solid #506786; outline-offset: 2px; }
+#ui-overlay .shift-pause .btn:focus-visible { outline: 2px solid #8f402d; outline-offset: 2px; }
 
 .screen-wrap[data-screen="season-scene"] {
   display: block;
@@ -214,7 +214,7 @@
   gap: .3rem .8rem;
   pointer-events: none;
 }
-.shift-scene-head .shift-context { margin-bottom: .2rem; color: #c8d8ec; font-size: clamp(.63rem, 1.4vw, .73rem); letter-spacing: .07em; }
+.shift-scene-head .shift-context { margin-bottom: .2rem; color: #f2d9d0; font-size: clamp(.63rem, 1.4vw, .73rem); letter-spacing: .07em; }
 .shift-scene-head .shift-title { margin: 0; font-size: clamp(1rem, 3vw, 1.9rem); }
 .shift-scene-tools { margin: 0; flex-wrap: nowrap; }
 .shift-scene-tools .shift-button {
@@ -226,7 +226,7 @@
   font-size: .79rem;
   pointer-events: auto;
 }
-.shift-scene-tools .shift-button:first-child:not(:only-child)::before { content: "»"; color: #c8d8ec; margin-right: .25rem; }
+.shift-scene-tools .shift-button:first-child:not(:only-child)::before { content: "»"; color: #f2d9d0; margin-right: .25rem; }
 .shift-advance, .shift-rewind {
   position: absolute;
   z-index: 1;
@@ -250,7 +250,7 @@
   position: absolute;
   inset-inline-end: .4em;
   top: 50%;
-  color: #c8d8ec;
+  color: #f2d9d0;
   font: bold 1.15rem/1 sans-serif;
   transform: translateY(-50%);
 }
@@ -272,13 +272,13 @@
   margin: 0;
   padding: clamp(12px, 2.2vw, 24px);
   border: 0;
-  border-inline-start: 3px solid #b6c8df;
+  border-inline-start: 3px solid #f5b39a;
   border-radius: 0;
   color: #eff1f4;
   background: linear-gradient(100deg, #242b35f8, #2a333feb 80%, #2a333fd9);
 }
 .shift-subtitle p { margin: 0; line-height: 1.42; }
-.shift-subtitle .shift-speaker { color: #c8d8ec; font-size: clamp(.83rem, 1.75vw, 1rem); font-weight: 850; margin-bottom: .25rem; }
+.shift-subtitle .shift-speaker { color: #f2d9d0; font-size: clamp(.83rem, 1.75vw, 1rem); font-weight: 850; margin-bottom: .25rem; }
 .shift-subtitle .shift-line { font-size: clamp(.95rem, 1.9vw, 1.25rem); }
 .shift-subtitle .shift-gesture-caption { margin-top: .33rem; color: var(--shift-caption); font-size: .82rem; }
 .shift-choices { gap: .45rem; }
@@ -295,7 +295,7 @@
 }
 .shift-choices .shift-button:hover:not(:disabled) { background: #f0f2f6; color: #222831; }
 .shift-choices .shift-button:last-child { background: #303b4b; color: #eff1f4; }
-.shift-choices .shift-button:focus-visible, .shift-scene-tools .shift-button:focus-visible { outline-color: #c8d8ec; }
+.shift-choices .shift-button:focus-visible, .shift-scene-tools .shift-button:focus-visible { outline-color: #f2d9d0; }
 
 .shift-scene.large-subtitles .shift-line { font-size: clamp(1.2rem, 2.4vw, 1.55rem); }
 .shift-scene .shift-status:empty { display: none; }
@@ -348,9 +348,9 @@
   border-bottom: 3px solid #4c5c74;
   border-radius: 3px;
   background: linear-gradient(155deg, #394659, #242d3b 85%);
-  color: #c8d8ec;
+  color: #f2d9d0;
 }
-#touch-controls.independent-pedals #tc-nitro.on { transform: translateY(2px); background: #425975; }
+#touch-controls.independent-pedals #tc-nitro.on { transform: translateY(2px); background: #96412c; }
 .hud[data-season="true"] :is(.hud-top, .hud-lap-split, .hud-pause),
 #game-root:has(.hud[data-season="true"]) #minimap {
   border-color: #8999af99;
@@ -358,12 +358,12 @@
   background-color: #191e25cc;
   color: #eff1f4;
 }
-.hud[data-season="true"] :is(.hud-timer:not(.low), .hud-route-distance) { color: #c8d8ec; }
+.hud[data-season="true"] :is(.hud-timer:not(.low), .hud-route-distance) { color: #f2d9d0; }
 .hud[data-season="true"] .hud-route-caption { color: #e1e6ef; }
 .hud[data-season="true"] .hud-money { color: #e5ecf6; }
 #game-root:has(.hud[data-season="true"]) .race-countdown-digit {
   color: #eff1f4;
-  text-shadow: 0 3px 0 #40536d, 0 6px 0 #273342, 0 6px 18px #102025;
+  text-shadow: 0 3px 0 #613d37, 0 6px 0 #273342, 0 6px 18px #102025;
 }
 .hud-season-objective {
   display: none;
@@ -443,7 +443,7 @@
   content: "";
   position: absolute;
   inset: 0;
-  background: #9dc4ff;
+  background: #ff9870;
   clip-path: polygon(50% 5%, 89% 85%, 50% 66%, 11% 85%);
 }
 #game-root[data-release="season"] .toast {
@@ -460,7 +460,7 @@
 }
 #game-root[data-release="season"] .hud-speed,
 #game-root[data-release="season"] .hud-speed small { text-shadow: none; color: #eff1f4; }
-#game-root[data-release="season"] :is(.hud-drift, .hud-combo-multiplier, .hud-nitro, #tc-hb) { color: #c8d8ec; }
+#game-root[data-release="season"] :is(.hud-drift, .hud-combo-multiplier, .hud-nitro, #tc-hb) { color: #f2d9d0; }
 #game-root[data-release="season"] :is(.hud-combo, .hud[data-sochi-drift] .hud-drift[data-chain]) {
   background: #191e25e8;
   border-color: #8999af99;
@@ -468,7 +468,7 @@
 }
 
 #game-root[data-release="season"] .nitro-track { background: #2b374b; border-color: #75869e; }
-#game-root[data-release="season"] .nitro-track i { background: #79a8ef; box-shadow: none; }
+#game-root[data-release="season"] .nitro-track i { background: #ff9870; box-shadow: none; }
 #game-root[data-release="season"] #tc-hb::after { filter: grayscale(1); }
 
 #game-root[data-release="season"] {
@@ -476,10 +476,10 @@
   --surface: #29313e;
   --edge: #75869e;
   --paper: #eff1f4;
-  --signal-blue: #c8d8ec;
+  --signal-blue: #f2d9d0;
   --selected-violet: #b7c9df;
-  --action-pink: #c8d8ec;
-  --action-fill: #285fba;
+  --action-pink: #f2d9d0;
+  --action-fill: #a93821;
   --action-ink: #f7faff;
   --muted-ink: #c5ccd7;
 }
@@ -493,8 +493,8 @@
   border-radius: 2px;
 }
 #game-root[data-release="season"] :is(.screen-wrap .panel, .tutorial-box) .btn.primary {
-  background: #c8d8ec;
-  border-color: #c8d8ec;
+  background: #f2d9d0;
+  border-color: #f2d9d0;
   color: #202936;
   border-radius: 2px;
   box-shadow: none;

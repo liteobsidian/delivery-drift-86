@@ -4,7 +4,7 @@
   --dispatch-ink: #222831;
   --dispatch-muted: #4b5668;
   --dispatch-rule: #8994a6;
-  --dispatch-accent: #285fba;
+  --dispatch-accent: #a93821;
   --dispatch-stock: #cdd5e0;
   --dispatch-type: "Arial Narrow", "Roboto Condensed", Arial, sans-serif;
   --dispatch-mono: "Courier New", monospace;
@@ -78,7 +78,7 @@
 }
 
 #ui-overlay .screen-wrap > :is(.dispatch-home, .dispatch-sheet, .dispatch-brief, .dispatch-receipt, .dispatch-settings, .dispatch-pit, .dispatch-roster) :focus-visible {
-  outline: 2px solid #526c90;
+  outline: 2px solid #a93821;
   outline-offset: 2px;
 }
 
@@ -106,7 +106,7 @@
 }
 .dispatch-home::before { background: linear-gradient(90deg, #10181cdf 0%, #111b229e 36%, transparent 76%), linear-gradient(0deg, #11181de8, transparent 49%); }
 .dispatch-home .shift-home-art { object-position: 63% 55%; }
-.dispatch-home > .shift-context { grid-area: city; color: #9dc4ff; margin: 0; }
+.dispatch-home > .shift-context { grid-area: city; color: #ff9870; margin: 0; }
 #ui-overlay .dispatch-home > .shift-title {
   grid-area: brand;
   position: relative;
@@ -300,10 +300,10 @@
 }
 .dispatch-pit .pit-head :is(strong, span, button), .dispatch-roster .garage-header :is(h2, span, button) { color: #e9eef4; }
 .dispatch-pit .pit-rack button { border-radius: 0; background-color: #29313e; color: #e9eef4; border-color: #68778c; }
-.dispatch-pit .pit-rack button[aria-pressed=true] { border-color: #b6c8df; box-shadow: inset 0 -3px #b6c8df; background-color: #40536d; }
+.dispatch-pit .pit-rack button[aria-pressed=true] { border-color: #f5b39a; box-shadow: inset 0 -3px #f5b39a; background-color: #613d37; }
 .dispatch-pit .pit-detail, .dispatch-roster .garage-display .garage-detail {
   --dispatch-ink: #222831;
-  --dispatch-accent: #285fba;
+  --dispatch-accent: #a93821;
   --dispatch-rule: #8994a6;
   background: #e4e6e9;
   color: var(--dispatch-ink);
@@ -380,7 +380,7 @@
   background: #242b35;
   border-bottom: 3px solid var(--dispatch-accent);
 }
-.dispatch-brief > header .shift-context { color: #9dc4ff; flex-shrink: 0; }
+.dispatch-brief > header .shift-context { color: #ff9870; flex-shrink: 0; }
 .dispatch-brief-grid {
   grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr);
   grid-template-areas: "route brief";
@@ -476,7 +476,7 @@
 #ui-overlay .dispatch-roster .garage-purchase .btn { min-height: 44px; min-width: 0; clip-path: none; padding: 3px 4px; letter-spacing: 0; }
 #ui-overlay .dispatch-roster .garage-purchase:not([data-test-drive]) .garage-compare { grid-column: auto; }
 #ui-overlay .dispatch-roster .garage-purchase .btn:disabled { background: var(--dispatch-stock); color: var(--dispatch-muted); }
-#ui-overlay .dispatch-roster .garage-roster .garage-tab[aria-pressed=true] { border-color: #b6c8df; background: #40536d; }
+#ui-overlay .dispatch-roster .garage-roster .garage-tab[aria-pressed=true] { border-color: #f5b39a; background: #613d37; }
 .dispatch-car-notes { display: grid; gap: .2em; }
 #ui-overlay .dispatch-roster :is(.garage-role, .garage-unlock, .garage-credit) { margin: 0; font-size: 11px; line-height: 1.18; }
 #ui-overlay .dispatch-roster .garage-specs { font-variant-numeric: tabular-nums; }
@@ -484,10 +484,10 @@
 #ui-overlay .dispatch-roster .garage-specs dd { font-size: clamp(14px, 3.2dvh, 25px); }
 #ui-overlay .dispatch-roster .garage-specs dd small { font-size: .64em; }
 #ui-overlay .dispatch-roster .garage-display .garage-detail { padding: clamp(6px, 1.4dvh, 16px); }
-#ui-overlay .dispatch-pit .pit-rack button[aria-pressed=true]::after { background: #b6c8df; }
+#ui-overlay .dispatch-pit .pit-rack button[aria-pressed=true]::after { background: #f5b39a; }
 #ui-overlay .dispatch-pit button.pit-install { background: var(--dispatch-accent); color: #f5f7fa; clip-path: none; }
 #ui-overlay .dispatch-pit button.pit-install[disabled] { background: var(--dispatch-stock); color: var(--dispatch-muted); }
-#ui-overlay .dispatch-pit .pit-level { background: linear-gradient(90deg, #536d8f, #839bbb) left / var(--completed) 100% no-repeat, #8994a6; }
+#ui-overlay .dispatch-pit .pit-level { background: linear-gradient(90deg, #a24c33, #cf896d) left / var(--completed) 100% no-repeat, #8994a6; }
 #ui-overlay .dispatch-pit .pit-car { background: linear-gradient(transparent, #152127ed); }
 #ui-overlay .dispatch-pit .pit-head button { background: #29313e; }
 #ui-overlay .dispatch-pit .pit-car button { color: #d8e2ef; border-color: #8994a6; }
@@ -593,7 +593,7 @@
 #ui-overlay .dispatch-roster .garage-roster .garage-tab[aria-pressed=true],
 #ui-overlay .dispatch-pit .pit-rack button[aria-pressed=true] {
   background: var(--dispatch-accent);
-  border-color: #b6c8df;
+  border-color: #f5b39a;
 }
 #ui-overlay .dispatch-roster .garage-specs > div {
   border-radius: 0;

@@ -102,13 +102,24 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await touchStick(0);
     await page.waitForTimeout(250);
     assert.ok(await speed() > 0, "The car should coast when the joystick is released");
+    const mapPose = () => page.locator("#minimap").evaluate(canvas => {
+      const { width, height } = canvas;
+      const pixels = canvas.getContext("2d").getImageData(0, 0, width, height).data;
+      let total = 0, x = 0;
+      for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] < 235 || pixels[i + 1] < 246 || pixels[i + 2] < 248) continue;
+        total++;
+        x += (i / 4) % width;
+      }
+      return x / total;
+    });
     await touchStick(1);
-    await stopped();
-    await page.waitForTimeout(300);
-    assert.equal(await speed(), 0, "Holding down through a stop should keep braking");
-    await touchStick(0);
-    await touchStick(1);
+    await page.waitForFunction(() => Number.parseInt(document.querySelector(".hud-speed")?.textContent, 10) <= 2);
+    const turnaround = await mapPose();
     await atSpeed(15);
+    await page.waitForTimeout(300);
+    assert.ok(await mapPose() < turnaround,
+      "A single held downward gesture must move the car back toward the start after braking");
     const brake = page.getByLabel("ТОРМОЗ", { exact: true });
     const pedal = (down) => brake.dispatchEvent(down ? "pointerdown" : "pointerup", {
       pointerId: 55, pointerType: "touch", bubbles: true, cancelable: true,
