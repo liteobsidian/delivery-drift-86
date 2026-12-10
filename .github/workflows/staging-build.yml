@@ -1,0 +1,79 @@
+name: Staging Build
+
+on:
+  push:
+    branches-ignore: [main]
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+      branch:
+        required: true
+        type: string
+      artifact:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    name: verify
+    if: github.event_name != 'push' || !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout branch commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.sha || github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Record staging build identity
+        env:
+          STAGING_BRANCH: ${{ inputs.branch || github.ref_name }}
+          STAGING_SHA: ${{ inputs.sha || github.sha }}
+        run: |
+          python3 - <<'PYTHON'
+          import json
+          import os
+          from pathlib import Path
+
+          env = os.environ
+          run_url = f'{env["GITHUB_SERVER_URL"]}/{env["GITHUB_REPOSITORY"]}/actions/runs/{env["GITHUB_RUN_ID"]}'
+          version = {"sha": env["STAGING_SHA"], "branch": env["STAGING_BRANCH"], "run_url": run_url}
+          Path("dist/staging-version.json").write_text(json.dumps(version) + "\n", encoding="utf-8")
+          PYTHON
+
+      - name: Install Chromium
+        run: npx playwright install --with-deps --only-shell chromium
+
+      - name: Verify isolation and asset manifest in Chromium
+        run: node scripts/verify-staging-isolation.mjs --dist dist
+
+      - name: Verify production flow where supported
+        run: |
+          if [[ -f scripts/verify-production.mjs ]]; then
+            node scripts/verify-production.mjs
+          fi
+
+      - name: Upload verified staging build
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.artifact || format('staging-dist-{0}-{1}', github.run_id, github.run_attempt) }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7
