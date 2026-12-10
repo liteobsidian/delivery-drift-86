@@ -8,7 +8,7 @@ import { COAST, type DriveCommand } from "../vehicle/drive-command";
 import type { World } from "../world";
 import { RaceLine, ScriptedRival } from "./rivals";
 import { beginSprint, sprintResult, stepSprint, type RaceReplayFrame } from "./sprint";
-import { beginPass, scorePass, stepTandem, type ContactVerdict, type Pilot, type ScoreCard, type TandemObservation } from "./tandem";
+import { beginPass, pursuitGap, requiredDriftSeconds, scorePass, stepTandem, type ContactVerdict, type Pilot, type ScoreCard, type TandemObservation } from "./tandem";
 
 const HOLD = { ...COAST, brake: 1 };
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -64,6 +64,7 @@ export class CompetitionDriving {
   private scoredContactActive = false;
   private playerStation = 0;
   private rivalStation = 0;
+  private leaderPaceScale = 1;
   private readonly rivalLeadHistory: TandemObservation[] = [];
   private readonly playerLeadHistory: TandemObservation[] = [];
 
@@ -117,13 +118,14 @@ export class CompetitionDriving {
     const role = this.playerChases ? "Преследующий" : "Ведущий";
     const arc = this.scenario.arcs.findIndex(entry => this.playerArcs.has(entry.entry));
     const gap = this.rivalStation - this.playerStation - this.player.trafficFootprint.halfLength - this.rival.trafficFootprint.halfLength;
-    const target = 2 * this.player.trafficFootprint.halfLength;
+    const [near, far] = pursuitGap(2 * this.player.trafficFootprint.halfLength);
+    const required = requiredDriftSeconds(this.playerPass);
     return [
       `Проезд ${this.passIndex + 1}/2 · ${role}`,
-      arc >= 0 ? `Дуга ${arc + 1} · ${Math.min(0.7, this.playerPass.zones[arc].longestStreak).toFixed(2)}/0,70 с` : "",
+      arc >= 0 ? `Дуга ${arc + 1} · ${Math.min(required, this.playerPass.zones[arc].longestStreak).toFixed(2)}/${required.toLocaleString("ru-RU", { minimumFractionDigits: 2 })} с` : "",
       this.playerPass.complete ? "Ждём финиша соперника"
         : this.playerChases && this.rivalStation < this.playerStation ? "Вернись за ведущего"
-          : this.playerChases ? `Зазор ${Math.max(0, gap).toFixed(1)} м · цель ${(target * 0.7).toFixed(1)}–${(target * 2).toFixed(1)} м` : "",
+          : this.playerChases ? `Зазор ${Math.max(0, gap).toFixed(1)} м · цель ${near.toFixed(1)}–${far.toFixed(1)} м` : "",
     ].filter(Boolean).join(" · ");
   }
 
@@ -144,7 +146,8 @@ export class CompetitionDriving {
     this.playerGates = new GateProgress(scenario.gates, tandem ? scenario.firstGates : [scenario.playerStart]);
     this.rivalGates = new GateProgress(scenario.gates, tandem ? scenario.firstGates : [scenario.rivalStart]);
     this.controller = new ScriptedRival(this.line, tandem ? swap ? scenario.lead : scenario.chase : scenario.sprint, this.rivalPace);
-    this.playerPass = beginPass(swap ? "chase" : "lead", tandem ? scenario.arcs : []);
+    this.playerPass = beginPass(swap ? "chase" : "lead", tandem ? scenario.arcs : [], swap);
+    this.leaderPaceScale = 1;
     this.rivalPass = beginPass(swap ? "lead" : "chase", tandem ? scenario.arcs : []);
     this.playerArcs.clear();
     this.rivalArcs.clear();
@@ -199,8 +202,15 @@ export class CompetitionDriving {
       if (beyond >= 10) return HOLD;
       return { ...COAST, steer, throttle: car.speed < 7 ? 0.6 : 0 };
     };
+    if (this.playerChases && !countdown && !rivalDone) {
+      const bodyLength = player.trafficFootprint.halfLength * 2;
+      const gap = this.rivalStation - this.playerStation - player.trafficFootprint.halfLength - rival.trafficFootprint.halfLength;
+      const assistance = (gap - bodyLength * 2.5) / (bodyLength * 4);
+      const target = 1 - 0.34 * Math.max(0, Math.min(1, assistance));
+      this.leaderPaceScale = lerp(this.leaderPaceScale, target, Math.min(1, dt * 2));
+    }
     const rivalCommand = countdown ? HOLD : this.rivalPass.complete || this.sprint.rival.finish ? clearFinish(rival)
-      : this.controller.command(rival, player, this.tick, rivalGate, rivalDone, grip);
+      : this.controller.command(rival, player, this.tick, rivalGate, rivalDone, grip, this.leaderPaceScale);
     const playerCommand = this.playerPass.complete || this.sprint.player.finish ? clearFinish(player)
       : playerDone || countdown && scenario.family === "tandem" ? HOLD : input;
     const pre = [
@@ -322,12 +332,12 @@ export class CompetitionDriving {
     const leaderHistory = playerLeads ? this.playerLeadHistory : this.rivalLeadHistory;
     const leader = playerLeads ? a : b;
     leaderHistory.push(leader);
-    if (leaderHistory.length > 120) leaderHistory.shift();
+    if (leaderHistory.length > (this.playerChases ? 240 : 120)) leaderHistory.shift();
     const nearest = (chaser: TandemObservation) => {
       const match = leaderHistory.filter(sample => sample.wheelsOut < 2 && sample.trackSpeed > 3 && Math.abs(sample.headingError) < 0.8)
         .reduce((best, sample) => !best || Math.abs(sample.station - chaser.station) < Math.abs(best.station - chaser.station)
           ? sample : best, undefined as TandemObservation | undefined);
-      return { ...(match ?? leader), matched: !!match && Math.abs(match.station - chaser.station) < 4, station: leader.station };
+      return { ...(match ?? leader), matched: !!match && Math.abs(match.station - chaser.station) < (this.playerChases ? 6 : 4), station: leader.station };
     };
     this.playerPass.transition ||= a.crossings.some(gate => gate.gateId === scenario.transition);
     this.rivalPass.transition ||= b.crossings.some(gate => gate.gateId === scenario.transition);
@@ -345,7 +355,7 @@ export class CompetitionDriving {
     const pair = this.pairs[this.pairIndex];
     if (this.incident?.initiator) {
       const offender = this.incident.initiator === "player" ? this.playerPass : this.rivalPass;
-      offender.fault = "contact";
+      if (!offender.relaxedChase) offender.fault = "contact";
       offender.contacts.unshift(this.incident);
     }
     pair.push({ player: scorePass(this.playerPass, "player"), rival: scorePass(this.rivalPass, "rival") });
@@ -368,8 +378,9 @@ export class CompetitionDriving {
       this.setupPass();
       return { restartCountdown: "Равные баллы · дополнительная пара проездов" };
     }
-    const qualified = pair.every(pass => pass.player.completed && pass.player.score > 0
-      && pass.player.perZone.every(zone => zone.requiredDrift));
+    const qualified = pair.every(({ player }) => player.completed && player.score > 0
+      && (player.role === "chase" ? player.perZone.some(zone => zone.requiredDrift)
+        : player.perZone.every(zone => zone.requiredDrift)));
     return { judge: this.tandemResult(playerTotal > rivalTotal && qualified ? "won" : "lost",
       playerTotal > rivalTotal && !qualified ? "required-arcs" : "tandem-score", playerTotal) };
   }

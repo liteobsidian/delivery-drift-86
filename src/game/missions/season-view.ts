@@ -222,7 +222,7 @@ export function renderSeasonBrief(root: HTMLElement, card: SeasonCard, busy: boo
       stat("Приз клуба", `${rules.prize.toLocaleString("ru-RU")} ₽`);
       stat("Соперник", rules.rival);
       drivingNotes.push(competition?.family === "tandem"
-        ? "Веди первым, затем преследуй. Учитываются обе дуги и обе роли. При близком итоге возможна ещё одна пара."
+        ? "Два проезда со сменой ролей. В погоне держись за ведущим и пройди в заносе хотя бы одну дугу."
         : "Проезжай створы по порядку. Итоговое время учитывает штрафы, результат подтверждается после обоих финишей.");
     }
     showBriefAssistance(root, options.assistance, options.aidSelected ?? false);

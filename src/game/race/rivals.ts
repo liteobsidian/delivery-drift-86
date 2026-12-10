@@ -92,7 +92,7 @@ export class ScriptedRival {
     validateScript(script, line);
   }
 
-  command(car: PilotCar, other: PilotCar, tick: number, next: GateDef | undefined, finished: boolean, grip: number): DriveCommand {
+  command(car: PilotCar, other: PilotCar, tick: number, next: GateDef | undefined, finished: boolean, grip: number, paceScale = 1): DriveCommand {
     if (finished || car.hp <= 0) return { ...COAST, brake: 1 };
     const station = this.line.project(car.pos, Math.max(0, this.segment - 1), Math.min(this.line.points.length - 2, this.segment + 2));
     this.segment = station.index;
@@ -136,10 +136,11 @@ export class ScriptedRival {
     const drift = !this.recover && this.script.drift ? sample(this.script.drift, this.line, station) : 0;
     const aimHeading = Math.atan2(aim.x - car.pos.x, aim.z - car.pos.z);
     const steer = -clamp(angle(aimHeading + drift - car.heading) * 2.35, -1, 1);
-    let target = sample(this.script.speed, this.line, station) * this.pace;
+    const pace = this.pace * paceScale;
+    let target = sample(this.script.speed, this.line, station) * pace;
     const braking = car.spec.brake * grip * 0.5;
     for (let i = station.index + 1; i < Math.min(this.script.speed.length, station.index + 4); i++) {
-      const cornerSpeed = this.script.speed[i] * this.pace;
+      const cornerSpeed = this.script.speed[i] * pace;
       target = Math.min(target, Math.sqrt(cornerSpeed ** 2 + 2 * braking * (this.line.stations[i] - station.s)));
     }
     if (this.recover) target = 6;

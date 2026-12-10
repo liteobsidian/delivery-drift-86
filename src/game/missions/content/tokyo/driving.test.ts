@@ -216,15 +216,18 @@ it("runs both T03 routes against Kirill and physically overtakes in the common c
   expect(report.scores.rival.adjusted).toBeLessThan(report.scores.player.adjusted!);
 });
 
-function tandem(final: boolean, mode: "win" | "omit-arc" | "mirror" | "left-line" = "win") {
+function tandem(final: boolean, mode: "win" | "omit-arc" | "tie" | "left-line" = "win") {
   const scenario = final ? T06_COMPETITION : T05_COMPETITION;
   if (scenario.family !== "tandem") throw new Error("Missing tandem");
-  const car = qa02Car(mode === "mirror" ? STARTER_CAR : SEASON_STARTER_CAR);
+  const car = qa02Car(mode === "tie" ? STARTER_CAR : SEASON_STARTER_CAR);
   const race = new CompetitionDriving(scenario, car);
   const script = () => {
     const chasing = race.hudText.includes("Преследующий");
     const rival = chasing ? scenario.chase : scenario.lead;
-    if (mode === "mirror") return rival;
+    if (mode === "tie") {
+      // The chase judge is more forgiving for the player, so identical inputs would win.
+      return chasing ? { ...rival, drift: rival.drift?.map(angle => angle * 0.4) } : rival;
+    }
     const mediumFinal = final && car.spec.glb !== SEASON_STARTER_CAR.glb;
     return {
       ...rival, speed: rival.speed.map(speed => speed + (chasing ? 1 : 0.2)),
@@ -244,7 +247,7 @@ function tandem(final: boolean, mode: "win" | "omit-arc" | "mirror" | "left-line
     for (let tick = 0; tick < 240 * 60 && !frame?.judge; tick++) {
       const previousZ = car.pos.z;
       const command = driver.command(car, race.rival, tick, race.nextGate, false, 1);
-      const mediumChaser = final && car.spec.glb !== SEASON_STARTER_CAR.glb && mode !== "mirror"
+      const mediumChaser = final && car.spec.glb !== SEASON_STARTER_CAR.glb && mode !== "tie"
         && race.hudText.includes("Преследующий");
       if (mediumChaser) {
         const gap = race.line.project(race.rival.pos).s - race.line.project(car.pos).s;
@@ -318,7 +321,7 @@ it("drives the other T06 entrance through both physical roles", () => {
 });
 
 it("runs the physically mirrored T06 additional pair after a tie", () => {
-  const result = tandem(true, "mirror");
+  const result = tandem(true, "tie");
   expect(result.judge.status, JSON.stringify(result.summary)).toBe("tied");
   expect(result.report).toHaveLength(2);
   expect(result.restarts).toBe(3);

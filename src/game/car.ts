@@ -7,7 +7,7 @@ import type { ReplayPose } from "./race-replay";
 import type { TrafficPlayerFootprint } from "./traffic";
 import type { World } from "./world";
 import type { LoadedModel } from "./assets";
-import { handbrakeGrip } from "./handling";
+import { driftSaturation, handbrakeGrip } from "./handling";
 import { prepareCarLivery, prepareHeroLivery, setCarLiveryColor, setCarLiveryVisible, type PaintSurface } from "./car-livery";
 import { prepareVehicleAppearance, setVehicleAppearance } from "./vehicle-materials";
 import { FACTORY_LOOK, type VehicleLook } from "./vehicle-customization";
@@ -377,7 +377,11 @@ export class Car {
     const speedFactor = THREE.MathUtils.clamp(speed / 8, -1, 1);
     const highSpeedDamp = 1 / (1 + Math.abs(speed) * 0.028 * this.spec.massFeel);
     const steerInput = -input.steer; // D (right) => heading decreases => +x travel
-    const desiredYaw = steerInput * this.spec.steerRate * speedFactor * highSpeedDamp;
+    const lateralSpeed = this.vel.x * fwd.z - this.vel.z * fwd.x;
+    const saturation = this.inFlight ? 0 : driftSaturation(speed, lateralSpeed);
+    // Keep countersteer available. Saturated tires lose authority to tighten the slide.
+    const yawGrip = steerInput * lateralSpeed < 0 ? 1 - 0.78 * saturation : 1;
+    const desiredYaw = steerInput * this.spec.steerRate * speedFactor * highSpeedDamp * yawGrip;
     this.yawRate += (desiredYaw - this.yawRate) * Math.min(1, (this.inFlight ? 3 : 24) * dt);
     this.heading += this.yawRate * dt;
 
@@ -443,7 +447,8 @@ export class Car {
       this.spec.grip *
       surfaceGrip *
       (this.gripPenalty ? 0.72 : 1) *
-      this.lateralGripScale;
+      this.lateralGripScale *
+      (1 - 0.30 * saturation);
     const kill = this.inFlight ? 0 : Math.min(1, gripRate * dt);
     this.vel.addScaledVector(tmpLat, -kill);
     res.drift = latMag;

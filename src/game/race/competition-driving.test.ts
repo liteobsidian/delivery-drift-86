@@ -6,7 +6,7 @@ import { generateCityBuildingSites } from "../city-building-layout";
 import { K03_COMPETITION, K05_COMPETITION } from "../missions/content/krasnodar/competition";
 import { KRASNODAR_LAYOUT } from "../missions/content/krasnodar/layout";
 import { RoadSpatialIndex } from "../road-spatial-index";
-import { COAST } from "../vehicle/drive-command";
+import { COAST, type DriveCommand } from "../vehicle/drive-command";
 import { World } from "../world";
 import { CompetitionDriving, type TandemPassReport } from "./competition-driving";
 import { ScriptedRival } from "./rivals";
@@ -50,18 +50,16 @@ it("finishes K03 in two physical cars and records their exact finish samples", (
 });
 
 it.each([
-  { mode: "standard", paceBonus: 3, angleScale: 1, outcome: "won", restarts: 1, rivalPace: undefined },
-  { mode: "standard", paceBonus: 1.8, angleScale: 1.18, outcome: "tied", restarts: 3, rivalPace: undefined },
-  { mode: "calmer", paceBonus: 3, angleScale: 1, outcome: "won", restarts: 1, rivalPace: K05_COMPETITION.calmerPace },
-])("runs both K05 roles at $mode pace for outcome $outcome", ({ paceBonus, angleScale, outcome, restarts, rivalPace }) => {
+  { mode: "standard", rivalPace: undefined },
+  { mode: "calmer", rivalPace: K05_COMPETITION.calmerPace },
+])("wins both K05 roles at $mode pace", ({ rivalPace }) => {
   const scenario = K05_COMPETITION;
   if (scenario.family !== "tandem") throw new Error("Missing K05");
   const car = new Car(SEASON_STARTER_CAR);
   const race = new CompetitionDriving(scenario, car, undefined, rivalPace);
   const playerScript = (chasing: boolean) => {
     const script = chasing ? scenario.chase : scenario.lead;
-    return { ...script, drift: script.drift?.map(angle => angle * angleScale),
-      speed: script.speed.map(speed => speed + (chasing ? paceBonus : 0)) };
+    return { ...script, speed: script.speed.map(speed => speed + (chasing ? 3 : 0)) };
   };
   let driver = new ScriptedRival(race.line, playerScript(false));
   let frame;
@@ -75,9 +73,9 @@ it.each([
     }
   }
   const pairs = frame?.judge?.metrics.tandem as TandemPassReport[][] | undefined;
-  expect(frame?.judge?.status, JSON.stringify(pairs?.map(pair => pair.map(pass => [pass.player.score, pass.rival.score])))).toBe(outcome);
-  expect(transitions).toBe(restarts);
-  expect(pairs?.length).toBe(outcome === "tied" ? 2 : 1);
+  expect(frame?.judge?.status, JSON.stringify(pairs?.map(pair => pair.map(pass => [pass.player.score, pass.rival.score])))).toBe("won");
+  expect(transitions).toBe(1);
+  expect(pairs?.length).toBe(1);
   expect(frame?.judge?.metrics.score).toBe(pairs?.at(-1)?.reduce((total, pass) => total + pass.player.score, 0));
   expect(pairs?.[0], JSON.stringify(pairs?.map(pair => pair.map(pass => [pass.player.faults, pass.rival.faults])))).toMatchObject([
     { player: { role: "lead", completed: true, perZone: [{ requiredDrift: true }, { requiredDrift: true }] },
@@ -87,6 +85,73 @@ it.each([
   ]);
   car.dispose();
   race.rival.dispose();
+});
+
+it.each([
+  { error: "a late start and a lift", startDelay: 48, correctionTicks: 36, holdTicks: 8, brake: false, chaseSpeedBonus: 0, outcome: "won" },
+  { error: "an unexpected brake", startDelay: 45, correctionTicks: 35, holdTicks: 5, brake: true, chaseSpeedBonus: 3, outcome: "won" },
+  { error: "a longer late start and lift", startDelay: 54, correctionTicks: 42, holdTicks: 8, brake: false, chaseSpeedBonus: 0, outcome: "tied" },
+])("finishes both K05 roles after $error with a $outcome verdict", ({ startDelay, correctionTicks, holdTicks, brake, chaseSpeedBonus, outcome }) => {
+  const scenario = K05_COMPETITION;
+  if (scenario.family !== "tandem") throw new Error("Missing K05");
+  const car = new Car(SEASON_STARTER_CAR);
+  const race = new CompetitionDriving(scenario, car);
+  const pilotForRole = () => {
+    const script = chasing ? scenario.chase : scenario.lead;
+    return new ScriptedRival(race.line, {
+      ...script,
+      speed: script.speed.map(speed => speed + (chasing ? chaseSpeedBonus : 0)),
+    });
+  };
+  let chasing = false;
+  let pilot = pilotForRole();
+  let elapsed = 0;
+  let remainingCorrection = correctionTicks;
+  let correcting = false;
+  let held: DriveCommand = COAST;
+  let frame;
+  try {
+    for (let tick = 0; tick < 8 * 60 * 60 && !frame?.judge; tick++) {
+      if (chasing && race.nextGate?.id === "k05-arc-a-inner") correcting = true;
+      if (elapsed % holdTicks === 0) held = pilot.command(car, race.rival, elapsed, race.nextGate, false, 1);
+      let command = held;
+      if (chasing && elapsed < startDelay) command = COAST;
+      else if (chasing && correcting && remainingCorrection > 0) {
+        remainingCorrection--;
+        command = { ...held, throttle: 0, handbrake: false, brake: brake ? 1 : held.brake };
+      }
+      // Keyboard buttons have a single pressed value and are held across consecutive ticks.
+      frame = race.step(DT, {
+        ...command,
+        steer: Math.abs(command.steer) < 0.26 ? 0 : Math.sign(command.steer),
+        throttle: Number(command.throttle >= 0.32),
+        brake: Number(command.brake >= 0.32),
+      }, world, false);
+      elapsed++;
+      if (frame.restartCountdown) {
+        chasing = race.hudText.includes("Преследующий");
+        pilot = pilotForRole();
+        elapsed = 0;
+        remainingCorrection = correctionTicks;
+        correcting = false;
+        held = COAST;
+        for (let pause = 0; pause < 180; pause++) race.step(DT, COAST, world, true);
+      }
+    }
+    const pairs = frame?.judge?.metrics.tandem as TandemPassReport[][] | undefined;
+    const diagnostic = JSON.stringify(pairs?.map(pair => pair.map(({ player, rival }) => ({
+      role: player.role, score: player.score, rival: rival.score, faults: player.faults, zones: player.perZone,
+    }))));
+    expect(pairs?.[0], diagnostic).toMatchObject([
+      { player: { role: "lead", completed: true, perZone: [{ requiredDrift: true }, { requiredDrift: true }] } },
+      { player: { role: "chase", completed: true, perZone: [{ requiredDrift: true }, { requiredDrift: true }] } },
+    ]);
+    expect(frame?.judge?.status, diagnostic).toBe(outcome);
+    expect(pairs, diagnostic).toHaveLength(outcome === "tied" ? 2 : 1);
+  } finally {
+    car.dispose();
+    race.rival.dispose();
+  }
 });
 
 it("reports a real K03 nose crossing during the countdown as a one-time two-second penalty", () => {

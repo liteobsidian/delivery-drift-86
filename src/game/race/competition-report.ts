@@ -157,7 +157,7 @@ export function appendCompetitionReport(parent: HTMLElement, result: RaceResult)
       row(breakdown, `Повтор из-за удара · ${labels[contact.reason]}${contact.initiator
         ? ` · виновник ${contact.initiator === "player" ? "вы" : rival}` : ""}`);
     }
-    if (result.reason === "required-arcs") row(breakdown, "Для победы зачти обе дуги в каждой роли.");
+    if (result.reason === "required-arcs") row(breakdown, "Зачти обе дуги ведущим и хотя бы одну в погоне.");
     if (result.reason === "undetermined-contact") row(breakdown, "Повторный спорный удар прервал матч.");
     details.append(breakdown);
     parent.append(list, details);

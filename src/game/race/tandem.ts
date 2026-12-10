@@ -28,6 +28,8 @@ export interface ZoneEvidence {
 }
 export interface PassEvidence {
   role: TandemRole;
+  relaxedChase: boolean;
+  offCourseSeconds: number;
   zones: ZoneEvidence[];
   complete: boolean;
   transition: boolean;
@@ -55,12 +57,15 @@ export interface TandemObservation {
 }
 export type TandemArcs = readonly { entry: string; apex: string; exit: string; sign?: -1 | 1 }[];
 
-export function beginPass(role: TandemRole, arcs: TandemArcs): PassEvidence {
-  return { role, complete: false, transition: false, contacts: [], zones: arcs.map(({ entry }) => ({
+export function beginPass(role: TandemRole, arcs: TandemArcs, relaxedChase = false): PassEvidence {
+  return { role, relaxedChase: role === "chase" && relaxedChase, offCourseSeconds: 0, complete: false, transition: false, contacts: [], zones: arcs.map(({ entry }) => ({
     id: entry, traveled: 0, line: 0, angle: 0, continuity: 0, pace: 0, proximity: 0, overtake: false,
     correction: 0, longestCorrection: 0, streak: 0, longestStreak: 0, clipping: false, direction: 0, clean: true, highStation: -Infinity,
   })) };
 }
+
+export const requiredDriftSeconds = (pass: PassEvidence): number => pass.relaxedChase ? 0.45 : 0.7;
+export const pursuitGap = (bodyLength: number): readonly [number, number] => [bodyLength * 0.55, bodyLength * 4];
 
 const quality = (value: number, inner: number, outer: number) => Math.max(0, Math.min(1, (outer - Math.abs(value)) / (outer - inner)));
 const crossingFraction = (sample: TandemObservation, id: string) => sample.crossings.find(crossing => crossing.gateId === id)?.fraction;
@@ -70,7 +75,9 @@ export function stepTandem(
   arcs: TandemArcs, active: Set<string>, dt: number, bodyLength: number, opposingBodyLength: number,
 ): void {
   if (evidence.complete || evidence.fault) return;
-  if (sample.wheelsOut === 4) evidence.fault = "off-course";
+  const relaxed = evidence.relaxedChase;
+  evidence.offCourseSeconds = sample.wheelsOut === 4 ? evidence.offCourseSeconds + dt : 0;
+  if (evidence.offCourseSeconds > (relaxed ? 0.35 : 0)) evidence.fault = "off-course";
   if (sample.speed >= 3 && Math.abs(sample.headingError) > Math.PI * 0.65) evidence.fault = "spin";
   for (const [index, arc] of arcs.entries()) {
     const entry = crossingFraction(sample, arc.entry);
@@ -81,7 +88,8 @@ export function stepTandem(
     if (exit !== undefined) active.delete(arc.entry);
     const elapsed = dt * Math.max(0, (exit ?? 1) - (entry ?? 0));
     const direction = Math.sign(sample.angle);
-    const controlled = sample.speed >= 6 && sample.trackSpeed >= 3 && Math.abs(sample.angle) >= 0.17
+    const controlled = sample.speed >= (relaxed ? 5 : 6) && sample.trackSpeed >= 3
+      && Math.abs(sample.angle) >= (relaxed ? 0.13 : 0.17)
       && Math.abs(sample.angle) <= 0.96 && sample.wheelsOut < 2 && (!arc.sign || direction === arc.sign);
     if (controlled && zone.direction === 0) zone.direction = direction;
     zone.streak = controlled ? zone.streak + elapsed : 0;
@@ -95,12 +103,19 @@ export function stepTandem(
     zone.highStation = Math.max(zone.highStation, sample.station);
     zone.traveled += traveled;
     const gap = leader ? leader.station - sample.station - (bodyLength + opposingBodyLength) / 2 : 0;
-    zone.overtake ||= Boolean(leader && leader.station < sample.station);
-    zone.line += traveled * (leader ? Number(leader.matched) * quality(sample.lateral - leader.lateral, 1, 5) : quality(sample.lateral, 1.5, 6));
-    zone.angle += traveled * Number(controlled) * (leader ? Number(leader.matched) * quality(sample.angle - leader.angle, 0.13, 0.60) : 1);
+    zone.overtake ||= Boolean(leader && leader.station + (relaxed ? bodyLength * 0.35 : 0) < sample.station);
+    const ownLine = quality(sample.lateral, 1.5, 6);
+    const followLine = leader?.matched ? quality(sample.lateral - leader.lateral, relaxed ? 1.5 : 1, relaxed ? 6.5 : 5) : 0;
+    zone.line += traveled * (!leader ? ownLine : relaxed ? Math.max(followLine, ownLine * 0.65) : followLine);
+    const followAngle = leader?.matched ? quality(sample.angle - leader.angle, relaxed ? 0.2 : 0.13, relaxed ? 0.76 : 0.60) : 0;
+    zone.angle += traveled * Number(controlled) * (!leader ? 1 : relaxed ? Math.max(followAngle, 0.65) : followAngle);
     zone.continuity += traveled * Number(controlled);
     zone.pace += traveled * Number(sample.speed >= 9 && sample.speed <= 19);
-    zone.proximity += traveled * Number(controlled && gap >= 0.7 * bodyLength && gap <= 2 * bodyLength);
+    const [near, far] = relaxed ? pursuitGap(bodyLength) : [0.7 * bodyLength, 2 * bodyLength];
+    const outsideGap = Math.max(0, near - gap, gap - far);
+    const falloff = gap > far ? 3 * bodyLength : bodyLength;
+    const distance = relaxed ? Math.max(0, 1 - outsideGap / falloff) : Number(outsideGap === 0);
+    zone.proximity += traveled * Number(controlled && gap >= 0) * distance;
   }
 }
 
@@ -109,14 +124,17 @@ export function scorePass(evidence: PassEvidence, pilot: Pilot): ScoreCard {
     && evidence.zones.every((zone, index, zones) => zone.direction !== 0 && (index === 0 || zone.direction !== zones[index - 1].direction));
   const perZone = evidence.zones.map(zone => {
     const normal = (sum: number) => zone.traveled > 0 ? sum / zone.traveled : 0;
-    const correction = zone.longestCorrection > 0.4 + 1e-9;
-    const requiredDrift = zone.longestStreak >= 0.7 - 1e-9;
+    const correction = zone.longestCorrection > (evidence.relaxedChase ? 0.65 : 0.4) + 1e-9;
+    const requiredDrift = zone.longestStreak >= requiredDriftSeconds(evidence) - 1e-9;
+    const lineWeight = zone.clean ? (evidence.role === "lead" && !zone.clipping ? 0.5 : 1)
+      : (evidence.relaxedChase ? 0.75 : 0);
+    const continuityWeight = correction ? (evidence.relaxedChase ? 0.65 : 0) : 1;
     return {
       id: zone.id, driftSeconds: zone.longestStreak, requiredDrift,
       features: {
-        line: zone.clean ? normal(zone.line) * (evidence.role === "chase" ? 1 : zone.clipping ? 1 : 0.5) : 0,
+        line: normal(zone.line) * lineWeight,
         angle: evidence.role === "chase" ? normal(zone.angle) * 0.85 + Number(transitioned) * 0.15 : normal(zone.angle),
-        continuity: correction ? 0 : normal(zone.continuity) * 0.85 + Number(transitioned) * 0.15,
+        continuity: (normal(zone.continuity) * 0.85 + Number(transitioned) * 0.15) * continuityWeight,
         pace: normal(zone.pace), proximity: zone.overtake ? 0 : normal(zone.proximity),
       },
       faults: [
@@ -128,7 +146,8 @@ export function scorePass(evidence: PassEvidence, pilot: Pilot): ScoreCard {
   const score = perZone.reduce((total, { features: f }) => total + (evidence.role === "lead"
     ? 40 * f.line + 30 * f.angle + 20 * f.continuity + 10 * f.pace
     : 30 * f.line + 25 * f.angle + 35 * f.proximity + 10 * f.continuity), 0) / perZone.length;
-  const penalty = evidence.contacts.filter(event => event.severity === "light" && event.initiator === pilot).length * 10;
+  const penalty = evidence.contacts.reduce((total, event) => event.initiator !== pilot ? total
+    : total + (event.severity === "light" ? 10 : evidence.relaxedChase ? 15 : 0), 0);
   const faults = evidence.fault ? [evidence.fault] : [];
   const completed = evidence.complete && !evidence.fault;
   return { role: evidence.role, completed, score: completed ? Math.max(0, Math.min(100, score - penalty)) : 0,
