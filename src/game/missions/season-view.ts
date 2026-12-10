@@ -256,7 +256,7 @@ export function renderSeasonPaused(root: HTMLElement, busy: boolean, error: stri
   root.style.display = "flex";
   root.innerHTML = `<section class="${season ? "shift-panel shift-pause" : "panel"}" aria-labelledby="season-pause-title">
     <h2 id="season-pause-title">Пауза</h2>
-    ${season ? `<p>${touch ? "Джойстик вверх — газ, в стороны — руль, вниз — тормоз. После остановки верни джойстик в центр и снова потяни вниз для заднего хода."
+    ${season ? `<p>${touch ? "Джойстик вверх — газ, в стороны — руль. Тормози педалью или джойстиком вниз. После остановки верни джойстик в центр и снова потяни вниз для заднего хода."
       : "W / ↑ газ · A / D или ← / → руль · S / ↓ тормоз · повторное S / ↓ после остановки включает задний ход · пробел ручник · Shift нитро при разгоне вперёд · Esc пауза"}</p>` : ""}
     <p role="status" data-season-status></p>
     <button type="button" class="btn primary" data-a="resume">Продолжить</button>

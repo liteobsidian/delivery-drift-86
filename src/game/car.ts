@@ -398,13 +398,18 @@ export class Car {
       const speedGain = Math.min(push, topSpeed - speed);
       this.vel.addScaledVector(fwd, (speedGain + forwardSpeed * drag * dt) * input.throttle / dragFactor);
     }
-    // DO NOT BREAK REVERSE: never apply service-brake force while reverse is
-    // engaged; the opposing forces cancel and make the car crawl backwards.
+    // Reverse is exclusive with the service brake. Preserve braking while
+    // changing direction and compensate for drag once the car is backing up.
     if (!this.inFlight && input.reverse > 0) {
       if (speed > 0.8) {
         this.vel.addScaledVector(fwd, -this.spec.brake * brakingGrip * input.reverse * dt);
-      } else if (speed > -topSpeed * 0.5) {
-        this.vel.addScaledVector(fwd, -this.spec.accel * 0.78 * input.reverse * dt);
+      } else {
+        const backwardSpeed = Math.max(0, -speed);
+        const reverseLimit = this.spec.topSpeed * 0.5;
+        if (backwardSpeed <= reverseLimit) {
+          const gain = Math.min(this.spec.accel * 1.05 * dt, reverseLimit - backwardSpeed);
+          this.vel.addScaledVector(fwd, -(gain + backwardSpeed * drag * dt) * input.reverse / dragFactor);
+        }
       }
     } else if (input.brake > 0) {
       const longitudinalSpeed = this.vel.dot(fwd);

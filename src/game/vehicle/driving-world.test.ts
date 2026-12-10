@@ -67,6 +67,18 @@ it("adds 15–35% under braking on a wet surface and does not reverse at a stop"
   expect(ratio).toBeLessThanOrEqual(1.35);
 });
 
+it("backs up briskly from rest and keeps the reverse speed limit", () => {
+  const car = stock();
+  const reverse = { ...COAST, reverse: 1 };
+  try {
+    for (let tick = 0; tick < 60; tick++) car.step(DT, reverse, flatRoad);
+    expect(car.pos.z).toBeLessThan(0);
+    expect(speedKmh(car.vel.length())).toBeGreaterThan(20);
+    for (let tick = 0; tick < 600; tick++) car.step(DT, reverse, flatRoad);
+    expect(speedKmh(car.vel.length())).toBe(speedKmh(car.spec.topSpeed * 0.5));
+  } finally { car.dispose(); }
+});
+
 it("replays the same buffered tick commands at 30 and 60 render frames per second", () => {
   const sample = (fps: number) => {
     const car = stock();

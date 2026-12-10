@@ -305,6 +305,18 @@
   --control-bottom: calc(12px + env(safe-area-inset-bottom));
 }
 #touch-controls.independent-pedals #tc-hb.on { background: none; }
+#touch-controls.independent-pedals #tc-brake {
+  right: calc(22px + var(--pedal-space) + env(safe-area-inset-right));
+  bottom: var(--control-bottom);
+  width: var(--pedal-space);
+  height: calc(var(--pedal-space) * .94);
+  background: transparent url("./assets/ui/brake-pedal.webp") center / 100% 100% no-repeat;
+  font-size: clamp(10px, 2.8dvh, 13px);
+}
+#touch-controls.independent-pedals.mirrored-pedals #tc-brake {
+  left: calc(22px + var(--pedal-space) + env(safe-area-inset-left));
+  right: auto;
+}
 #touch-controls.independent-pedals #tc-hb {
   right: calc(10px + env(safe-area-inset-right));
   bottom: var(--control-bottom);

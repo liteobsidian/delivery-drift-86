@@ -94,7 +94,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
       await event("pointermove", x + dx, y + direction * 52);
     };
     await stick.waitFor();
-    assert.equal(await page.locator("#tc-gas, #tc-brake, #tc-reverse").count(), 0);
+    assert.equal(await page.locator("#tc-gas, #tc-reverse").count(), 0);
     await page.waitForTimeout(500);
     assert.equal(await speed(), 0);
     await touchStick(-1);
@@ -108,8 +108,21 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     assert.equal(await speed(), 0, "Holding down through a stop should keep braking");
     await touchStick(0);
     await touchStick(1);
-    await atSpeed(5);
+    await atSpeed(15);
+    const brake = page.getByLabel("ТОРМОЗ", { exact: true });
+    const pedal = (down) => brake.dispatchEvent(down ? "pointerdown" : "pointerup", {
+      pointerId: 55, pointerType: "touch", bubbles: true, cancelable: true,
+    });
+    await pedal(true);
+    await stopped();
+    await page.waitForTimeout(300);
+    assert.equal(await speed(), 0, "The service brake must override held reverse");
     await touchStick(0);
+    await pedal(false);
+    await pedal(true);
+    await page.waitForTimeout(300);
+    assert.equal(await speed(), 0, "The service brake must not engage reverse");
+    await pedal(false);
     await page.evaluate(() => {
       const touch = (target, type, pointerId, clientX, clientY = 0) => document.querySelector(target).dispatchEvent(new PointerEvent(type, {
         pointerId, pointerType: "touch", clientX, clientY, bubbles: true, cancelable: true,
@@ -132,7 +145,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     assert.equal(await page.locator("#touch-controls .on").count(), 0);
     assert.equal(await page.locator("#tc-wheel-knob").evaluate(node => node.style.transform), "translate(0px, 0px)");
     await page.getByRole("button", { name: "Настройки", exact: true }).click();
-    await page.getByLabel("Ручник и нитро слева").check();
+    await page.getByLabel("Кнопки слева").check();
     await page.getByText("Настройки сохранены.").waitFor();
     await page.getByRole("button", { name: "Назад", exact: true }).click();
     await page.getByRole("button", { name: "Продолжить", exact: true }).focus();
@@ -190,7 +203,7 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.getByText("Сохранённых квитанций пока нет.").waitFor();
     assert.deepEqual(errors, []);
     if (shots) await page.screenshot({ path: `${shots}/${name}-phone.png` });
-    console.log(`${name}: narrow landscape keyboard, saved scene after reload, missing artwork and audio, two-axis joystick and manual keyboard controls, mirrored pedals, blur/pause, journal retained beneath the portrait gate.`);
+    console.log(`${name}: narrow landscape keyboard, saved scene after reload, missing artwork and audio, two-axis joystick, separate service brake and manual keyboard controls, mirrored pedals, blur/pause, journal retained beneath the portrait gate.`);
   } finally {
     await browser.close();
   }

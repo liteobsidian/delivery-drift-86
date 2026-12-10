@@ -92,7 +92,7 @@ export class Input {
     if (k.has("KeyA") || k.has("ArrowLeft")) steer -= 1;
     if (k.has("KeyD") || k.has("ArrowRight")) steer += 1;
     let throttle = k.has("KeyW") || k.has("ArrowUp") ? 1 : 0;
-    let brake = k.has("KeyS") || k.has("ArrowDown") || this.brakeTouch !== null ? 1 : 0;
+    let brake = k.has("KeyS") || k.has("ArrowDown") || (!this.independentTouch && this.brakeTouch !== null) ? 1 : 0;
     let reverse = this.independentTouch ? 0 : Number(k.has("KeyS") || k.has("ArrowDown"));
     // joystick takes over when the finger is down
     if (this.joy) {
@@ -104,11 +104,16 @@ export class Input {
     if (this.independentTouch) {
       const stopped = Math.abs(speed) < STOP_SPEED;
       if (brake) {
-        // Keep the action of this press so braking to a stop never engages reverse.
+        // Keep the action of this joystick or keyboard press through a stop.
         this.pedalAction ??= stopped ? "reverse" : "brake";
         throttle = 0;
         reverse = this.pedalAction === "reverse" ? brake : 0;
         if (reverse) brake = 0;
+      }
+      if (this.brakeTouch !== null) {
+        throttle = 0;
+        brake = 1;
+        reverse = 0;
       }
     }
     this.state.steer = steer;
@@ -152,7 +157,7 @@ export class Input {
     const hb = document.createElement("div");
     hb.id = "tc-hb";
     hb.textContent = "РУЧНИК";
-    if (!this.independentTouch) root.appendChild(brake);
+    root.appendChild(brake);
     root.appendChild(hb);
     const nitro = document.createElement("div");
     nitro.id = "tc-nitro";
@@ -237,7 +242,7 @@ export class Input {
         this.joyKnob?.style.setProperty("transform", "translate(0px, 0px)");
       }
     );
-    if (!this.independentTouch) onPointer(
+    onPointer(
       brake,
       (id) => {
         this.brakeTouch = id;
