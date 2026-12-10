@@ -59,8 +59,10 @@ it.each(["include", "private"] as const)("P02 retains the %s photo permission in
   expect(applyStoryCommand(profile, { sceneId: "K-D", sceneVersion: 1, opId: "original-consent", kind: "choose",
     beatId: "choice", key: "publicPhoto", option })).toBe(true);
   const reloaded = JSON.parse(JSON.stringify(profile)) as typeof profile;
-  expect(resolveScene("P-B", reloaded)?.beats[0].line).toMatch(option === "include" ? /добавила фотографию/ : /закрытом конверте/);
-  expect(resolveScene("P-D", reloaded)?.beats[0].line).toMatch(/полную запись/);
+  expect(reloaded.story.choices.publicPhoto).toBe(option);
+  expect(resolveScene("P-B", reloaded)?.beats[0].line).toMatch(option === "include"
+    ? /разрешение на публикацию/i : /в закрытом конверте/);
+  expect(resolveScene("P-D", reloaded)?.beats[0].line).toMatch(/оба проезда целиком/i);
   expect(applyStoryCommand(reloaded, { sceneId: "K-D", sceneVersion: 1, opId: "overwrite-consent", kind: "choose",
     beatId: "choice", key: "publicPhoto", option: option === "include" ? "private" : "include" })).toBe(false);
 });

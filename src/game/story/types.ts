@@ -1,6 +1,7 @@
 export type Chapter = "K" | "S" | "Q" | "P" | "Y" | "T";
 export type SceneId = `${Chapter}-${"A" | "B" | "C" | "D"}`;
-export type Speaker = "Илья" | "Тимур" | "Даша" | "Лера" | "Кирилл" | "Аня" | "Мика Сато" | "Ника" | "Кэн" | "Рустам" | "Вера";
+export type Speaker = "Лёха" | "Саня" | "Лысый" | "Андрюха" | "Костян" | "Никитос"
+  | "Алёна" | "Соня" | "Ржавый" | "Дэнчик" | "Славик" | "Мика Сато" | "Кэн";
 export type ChoiceKey = "publicPhoto" | "anyaUpdate" | "leraNotice";
 export type SceneState = "queued" | "inProgress" | "seen" | "skipped";
 export type StoryMemory = Readonly<Record<string, string>>;
@@ -13,6 +14,7 @@ export interface Choice {
 export interface Beat {
   id: string;
   speaker: Speaker;
+  pose?: 1 | 2;
   line: string | ((memory: StoryMemory) => string);
   choice?: Choice;
 }

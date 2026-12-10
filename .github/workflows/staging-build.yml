@@ -39,8 +39,11 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build
+      - name: Build production control
         run: npm run build
+
+      - name: Build the staging preview
+        run: npm run build:staging
 
       - name: Record staging build identity
         env:
@@ -55,11 +58,11 @@ jobs:
           env = os.environ
           run_url = f'{env["GITHUB_SERVER_URL"]}/{env["GITHUB_REPOSITORY"]}/actions/runs/{env["GITHUB_RUN_ID"]}'
           version = {"sha": env["STAGING_SHA"], "branch": env["STAGING_BRANCH"], "run_url": run_url}
-          Path("dist/staging-version.json").write_text(json.dumps(version) + "\n", encoding="utf-8")
+          Path("dist-staging/staging-version.json").write_text(json.dumps(version) + "\n", encoding="utf-8")
           PYTHON
 
       - name: Record exact staging file checksums
-        working-directory: dist
+        working-directory: dist-staging
         run: |
           set -o pipefail
           find . -type f ! -path './SHA256SUMS' -printf '%P\0' |
@@ -70,8 +73,11 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps --only-shell chromium
 
+      - name: Verify profile transactions and repeat awards
+        run: node scripts/check-profile-transactions.mjs
+
       - name: Verify isolation and asset manifest in Chromium
-        run: node scripts/verify-staging-isolation.mjs --dist dist
+        run: node scripts/verify-staging-isolation.mjs --dist dist-staging --production dist
 
       - name: Verify production flow where supported
         run: |
@@ -80,14 +86,14 @@ jobs:
           fi
 
       - name: Confirm verified files are unchanged
-        working-directory: dist
+        working-directory: dist-staging
         run: sha256sum --strict --check --quiet SHA256SUMS
 
       - name: Upload verified staging build
         uses: actions/upload-artifact@v4
         with:
           name: ${{ inputs.artifact || format('staging-dist-{0}-{1}', github.run_id, github.run_attempt) }}
-          path: dist/
+          path: dist-staging/
           if-no-files-found: error
           include-hidden-files: true
           retention-days: 7

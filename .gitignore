@@ -11,6 +11,7 @@ node_modules
 dist
 dist-ssr
 dist-season
+dist-staging
 dist-legacy
 *.local
 
@@ -37,6 +38,7 @@ __pycache__/
 
 # Local build cleanup history
 .game-build-files.json
+.game-staging-build-files.json
 
 # Local isolated feature worktrees
 .worktrees/

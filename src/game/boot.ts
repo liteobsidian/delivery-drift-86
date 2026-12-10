@@ -28,20 +28,49 @@ export function startGame(canvas: HTMLCanvasElement): void {
   status.closest(".startup-panel")?.append(recovery);
   let slowTimer: number | undefined;
 
-  const portrait = matchMedia("(orientation: portrait)");
+  const orientation = "(orientation: portrait)";
+  const portrait = matchMedia(orientation);
+  const isPortrait = () => matchMedia(orientation).matches;
   const turn = document.querySelector<HTMLDialogElement>("#turn-phone")!;
+  let ready = false;
+  let suspended = false;
+  let initialFocus = true;
+  const focusInitialButton = () => {
+    if (!initialFocus) return;
+    initialFocus = false;
+    overlay.querySelector<HTMLButtonElement>(PRODUCTION_SEASON ? ".shift-actions .is-primary" : '[data-a="event-dismiss"]')
+      ?.focus({ preventScroll: true });
+  };
   const syncOrientation = () => {
-    const blocked = !PRODUCTION_SEASON && portrait.matches && loading.hidden;
-    if (blocked && !turn.open) {
-      game?.suspendForRotation();
-      turn.showModal();
-    } else if (!blocked && turn.open) {
-      turn.close();
-      if (loading.hidden) game?.resumeAfterRotation();
+    if (isPortrait()) {
+      if (ready && !suspended) {
+        game?.suspendForRotation();
+        suspended = true;
+      }
+      if (!turn.matches(":modal")) {
+        turn.close();
+        turn.showModal();
+      }
+    } else {
+      if (turn.open) turn.close();
+      if (ready && suspended) {
+        game?.resumeAfterRotation();
+        suspended = false;
+        focusInitialButton();
+      }
     }
   };
-  turn.addEventListener("cancel", e => e.preventDefault(), { signal });
+  document.addEventListener("cancel", event => {
+    if (isPortrait() && event.target instanceof HTMLDialogElement) event.preventDefault();
+  }, { capture: true, signal });
+  window.addEventListener("keydown", event => {
+    if (!isPortrait() || event.ctrlKey || event.metaKey || event.altKey) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, { capture: true, signal });
   portrait.addEventListener("change", syncOrientation, { signal });
+  window.addEventListener("resize", syncOrientation, { signal });
+  syncOrientation();
 
   const waiting = document.createElement("div");
   waiting.className = "screen-wrap";
@@ -163,10 +192,13 @@ export function startGame(canvas: HTMLCanvasElement): void {
       action.onclick = null;
       action.hidden = true;
       status.textContent = "Готовим первый кадр…";
-      game.start();
+      ready = true;
       loading.hidden = true;
       root.inert = false;
-      overlay.querySelector<HTMLButtonElement>(PRODUCTION_SEASON ? ".shift-actions .is-primary" : '[data-a="event-dismiss"]')?.focus({ preventScroll: true });
+      if (!isPortrait()) {
+        game.start();
+        focusInitialButton();
+      }
       syncOrientation();
       await released;
     } catch (error) {

@@ -1,3 +1,4 @@
+import { PILOTS } from "../manifest";
 import { SEASON_STARTER_CAR, STARTER_CAR } from "../../../config";
 import type { CompetitionScenario } from "../../../race/scenario";
 import type { SeasonCard } from "../../season-entry";
@@ -17,7 +18,7 @@ const sprintGates = [
   gate("t03-finish", ringFinish, 7, 0.56, [], { probe: "nose" }),
 ];
 export const T03_COMPETITION: CompetitionScenario = {
-  family: "sprint", routeVersion: 1, name: "Кирилл", referenceTime: 43, calmerPace: 0.88,
+  family: "sprint", routeVersion: 1, name: PILOTS.kirill, referenceTime: 43, calmerPace: 0.88,
   line: [...ringGrid.points, ...ringOuter.points.slice(1), ...ringFinish.points.slice(1)],
   alternativeLine: ringInner.points, gates: sprintGates, playerStart: "t03-grid-player", rivalStart: "t03-grid-rival",
   playerSpawn: { x: 80, z: 29, heading: 0 }, rivalSpawn: { x: 72, z: 29, heading: 0 }, merge: "t03-merge",
@@ -47,7 +48,7 @@ const t05Pace = [14, 15, 14, 13, 12, 12, 12, 13, 13, 12, 12, 12, 13, 13, 14, 15]
 const t05Offset = [0, 0, 0, -0.5, -1.5, -1.5, -1, 0, 0, 1, 2.9, 3.2, 2.5, 1.3, 0, 0];
 const t05Angle = [0, 0, -0.22, -0.26, -0.32, -0.32, -0.28, -0.10, 0.04, 0.21, 0.31, 0.31, 0.28, 0.14, 0, 0];
 export const T05_COMPETITION: CompetitionScenario = {
-  family: "tandem", routeVersion: 1, name: "Кирилл", roleTimeLimit: 60, calmerPace: 0.95,
+  family: "tandem", routeVersion: 1, name: PILOTS.kirill, roleTimeLimit: 60, calmerPace: 0.95,
   line: club.points, gates: t05Gates, firstGates: ["t05-grid"], transition: "t05-diagonal", arcs: t05Arcs,
   playerSpawn: { x: -103, z: 31, heading: Math.PI / 2 }, rivalSpawn: { x: -112.5, z: 31, heading: Math.PI / 2 },
   rivalSpec: kirill,

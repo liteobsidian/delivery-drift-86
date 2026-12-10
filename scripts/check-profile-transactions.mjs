@@ -16,7 +16,7 @@ const server = await createServer({
 });
 await server.listen();
 const url = `http://127.0.0.1:${server.httpServer.address().port}/profile-check`;
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
 try {
   const context = await browser.newContext();
   const first = await context.newPage();
@@ -68,6 +68,14 @@ try {
   const attempts = await Promise.all([first, second].map(page => page.evaluate(() => window.repo.beginAttempt(window.plan))));
   assert.deepEqual(attempts.map(result => result.kind).sort(), ["activeAttempt", "started"]);
   const { attemptId } = attempts.find(result => result.kind === "started");
+  const idleEdit = await first.evaluate(async () => {
+    const { snapshot } = await window.repo.load();
+    return window.repo.updateProfile(snapshot.revision, profile => {
+      profile.wallet.earnedRub = 1;
+      return true;
+    }, snapshot.profileId, { requireIdle: true });
+  });
+  assert.equal(idleEdit.kind, "conflict");
   const sound = await first.evaluate(async id => {
     window.abortWrite = true;
     const failure = await window.repo.commitResult(window.result(id));
@@ -96,6 +104,23 @@ try {
   });
   assert.equal(repeat.receipt.walletDelta, 0);
   assert.equal(repeat.receipt.zeroReason, "unpaidLaunch");
+
+  const restoredStage = await second.evaluate(async () => {
+    const { snapshot } = await window.repo.load();
+    const { applyProfileStage } = await import("/src/game/staging-tools/profile-stage.ts");
+    const saved = await window.repo.updateProfile(snapshot.revision, profile => applyProfileStage(profile, {
+      stage: "K02", rub: snapshot.wallet.earnedRub + snapshot.wallet.legacyRub,
+      cars: Object.keys(snapshot.garage.ownedById), selected: snapshot.garage.selectedCarId,
+    }), snapshot.profileId, { requireIdle: true });
+    const retry = await window.repo.beginAttempt(window.plan);
+    const committed = await window.repo.commitResult(window.result(retry.attemptId));
+    return { saved, committed };
+  });
+  assert.equal(restoredStage.saved.kind, "saved");
+  assert.equal(restoredStage.committed.kind, "committed");
+  assert.deepEqual(restoredStage.committed.snapshot.career.completedMissionIds, ["K01", "K02"]);
+  assert.deepEqual(restoredStage.committed.snapshot.wallet, restoredStage.saved.snapshot.wallet);
+  assert.equal(restoredStage.committed.receipt.zeroReason, "rewardClaimed");
 
   const repair = await second.evaluate(async () => {
     const { snapshot } = await window.repo.load();
@@ -132,6 +157,32 @@ try {
   const foreign = { ...finalEnvelope, profile: { ...finalEnvelope.profile, profileId: "foreign" }, attempts: [], offers: [] };
   assert.equal((await target.evaluate(envelope => window.repo.importSnapshot(envelope), foreign)).kind, "conflict");
   assert.deepEqual((await target.evaluate(() => window.repo.exportSnapshot())).attempts, finalEnvelope.attempts);
+  const renamedPilot = await target.evaluate(async () => {
+    const card = window.catalog.getStoryCard("K03");
+    const plan = window.catalog.compileRunPlan(card, window.vehicle);
+    const started = await window.repo.beginAttempt(plan);
+    const active = await window.repo.beginAttempt(plan);
+    const wrongAlias = await window.repo.beginAttempt({ ...plan, rules: { ...plan.rules, rival: "Ржавый" } },
+      { replaceAttemptId: started.attemptId });
+    const resumed = await window.repo.beginAttempt(active.plan, { replaceAttemptId: active.attemptId });
+    const { appendCompetitionReport } = await import("/src/game/race/competition-report.ts");
+    const report = document.createElement("section");
+    const pose = { x: 0, y: 0, z: 0, heading: 0 };
+    appendCompetitionReport(report, {
+      family: "sprint",
+      metrics: { rivalName: "Кирилл", replay: [{ label: "Фотофиниш · Кирилл",
+        frames: [{ tick: 0, player: pose, rival: pose }] }] },
+    });
+    return { started, active, wrongAlias, resumed, report: report.textContent };
+  });
+  assert.equal(renamedPilot.started.plan.rules.rival, "Костян");
+  assert.equal(renamedPilot.active.plan.rules.rival, "Кирилл");
+  assert.equal(renamedPilot.wrongAlias.kind, "invalid");
+  assert.equal(renamedPilot.resumed.kind, "started");
+  assert.equal(renamedPilot.resumed.plan.rules.rival, "Костян");
+  assert.match(renamedPilot.report, /Фотофиниш · Костян/);
+  assert.match(renamedPilot.report, /Жёлтый · Костян/);
+  assert.doesNotMatch(renamedPilot.report, /Кирилл/);
   const offerContext = await browser.newContext();
   const offerPages = [await offerContext.newPage(), await offerContext.newPage()];
   await Promise.all(offerPages.map(open));

@@ -1,3 +1,4 @@
+import { PILOTS } from "./content/manifest";
 import { STARTER_CAR_ID } from "../garage/catalog";
 import { publishedCity } from "./content/registry";
 import { publishedCard } from "../ui/models";
@@ -12,8 +13,8 @@ export function renderSeasonMenu(root: HTMLElement): void {
   root.innerHTML = `<section class="panel" aria-labelledby="season-menu-title">
     <h2 id="season-menu-title">Сезон Delivery Drift</h2>
     ${SEASON_FIXTURE ? `<button class="btn primary" data-a="season-card">${INTEGRATION_DELIVERY.title}</button>
-      <button class="btn" data-a="season-k03">Кирилл · спринт</button>
-      <button class="btn" data-a="season-k05">Тимур · тандем</button>`
+      <button class="btn" data-a="season-k03">${PILOTS.kirill} · спринт</button>
+      <button class="btn" data-a="season-k05">${PILOTS.timur} · тандем</button>`
       : '<p>Задания сезона ещё готовятся.</p>'}
     <button class="btn" data-a="season-history">Последний результат</button>
     <p role="status" data-season-status></p>
@@ -67,6 +68,7 @@ export function renderSeasonBrief(root: HTMLElement, card: SeasonCard, busy: boo
       lines.push(`Минимальная целостность груза ${Math.round(rules.minimumCargo * 100)}%`);
       if (rules.optionalSector) lines.push(
         `Добровольный сектор · ${rules.optionalSector.timeLimit} с · груз от ${Math.round(rules.optionalSector.minimumCargo * 100)}% · запись в журнале`);
+      lines.push("На жёлтой зоне держи тормоз до конца приёмки.");
       if (rules.showZones.length) lines.push("Показ по размеченной дуге добровольный. Чаевые за него начисляются только после приёмки.");
     } else {
       root.querySelector("[data-season-rules]")!.textContent = `${rules.rival} · ${time}`;
@@ -103,11 +105,12 @@ export function showSeasonOperation(root: HTMLElement, busy: boolean, message: s
   }
 }
 
-export function renderSeasonPaused(root: HTMLElement, busy: boolean, error: string, season = false): void {
+export function renderSeasonPaused(root: HTMLElement, busy: boolean, error: string, season = false, touch = false): void {
   root.style.display = "flex";
   root.innerHTML = `<section class="${season ? "shift-panel shift-pause" : "panel"}" aria-labelledby="season-pause-title">
     <h2 id="season-pause-title">Пауза</h2>
-    ${season ? '<p>W / ↑ газ · S / ↓ тормоз · A D / ← → руль · пробел ручник · Esc пауза</p>' : ""}
+    ${season ? `<p>${touch ? "Автогаз · руль · тормоз · «Назад» · ручник · нитро при разгоне вперёд"
+      : "Автогаз · A / D или ← / → руль · S / ↓ тормоз · R задний ход · пробел ручник · Shift нитро при разгоне вперёд · Esc пауза"}</p>` : ""}
     <p role="status" data-season-status></p>
     <button type="button" class="btn primary" data-a="resume">Продолжить</button>
     <button type="button" class="btn" data-a="retry">Заново</button>

@@ -44,7 +44,7 @@ export function wrongFinish(card: SeasonCard, world: World, witnessedRoute: read
   const trace = [];
   try {
     for (; tick < 240 && !crossed; tick++) {
-      const command = input.drive({ ...COAST, throttle: 0.7 }, car.speed);
+      const command = input.drive({ ...COAST, throttle: 0.7 });
       const movement = car.step(DT, command, world);
       if (tick % 12 === 0) trace.push([tick, car.pos.x, car.airY, car.pos.z]);
       if (!movement.motion) continue;
@@ -102,7 +102,7 @@ export function physicalCrash(plan: RunPlan, card: SeasonCard, world: World) {
     for (let tick = 0; tick < plan.rules.timeLimit * 60 && !run.result; tick++) {
       const aim = Math.atan2(nearest.x - car.pos.x, nearest.z - car.pos.z);
       const steer = obstacle ? 0 : turn(aim, car.heading);
-      const command = input.drive({ ...COAST, steer, throttle: Math.abs(steer) > 0.77 && car.speed > 5 ? 0 : 1 }, car.speed);
+      const command = input.drive({ ...COAST, steer, throttle: Math.abs(steer) > 0.77 && car.speed > 5 ? 0 : 1 });
       const raceFrame = competition?.step(DT, command, terrain, false);
       const move = competition ? undefined : car.step(DT, command, world);
       const flooded = car.airY <= 0 && world.isOpenWater(car.pos.x, car.pos.z);

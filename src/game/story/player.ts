@@ -2,7 +2,27 @@ import type { SeasonProfile } from "../profile/model";
 import { button, controls, element, optionalImage } from "../ui/elements";
 import { expression, gesture, location, photoDecision, portrait, pose } from "./media";
 import { resolveScene } from "./resolve";
-import type { SceneId, StoryAction, StoryCommand } from "./types";
+import type { ResolvedScene, SceneId, StoryAction, StoryCommand, StoryMemory } from "./types";
+
+function frameImage(scene: ResolvedScene, index: number, memory: StoryMemory) {
+  const beat = scene.beats[index];
+  const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const cue = index === 1 ? gesture(scene.sceneId) : undefined;
+  const gestureImage = reduced ? cue?.still : cue?.motion ?? cue?.still;
+  const photo = scene.sceneId === "P-B" && index === 0 ? photoDecision(memory.publicPhoto === "include") : undefined;
+  const last = index === scene.beats.length - 1;
+  const poseSlot = beat.pose ?? (index === 0 ? 1 : last ? 2 : undefined);
+  const posture = !gestureImage && !photo && poseSlot ? pose(beat.speaker, poseSlot) : undefined;
+  const mood = beat.choice ? "concerned" : index === 0 ? "attentive" : last ? "relieved" : "focused";
+  const face = expression(beat.speaker, mood);
+  const fallback = portrait(beat.speaker);
+  return {
+    url: gestureImage ?? photo ?? posture ?? face ?? fallback,
+    variant: gestureImage ? "shift-gesture" : photo ? "shift-insert" : posture ? "shift-pose" : "shift-portrait",
+    fallback: reduced ? undefined : cue?.still,
+    portrait: fallback,
+  };
+}
 
 export class StoryPlayer {
   private id?: SceneId;
@@ -38,24 +58,38 @@ export class StoryPlayer {
 
   private async dispatch(
     payload: StoryAction,
-    { rerender = true, exit = false } = {},
+    { rerender = true, exit = false, previewBeat = false } = {},
   ): Promise<void> {
     const scene = this.id && resolveScene(this.id, this.profile());
     if (!scene || this.busy) return;
     this.busy = true;
     const opening = this.opening;
+    const preview = previewBeat && payload.kind === "show";
+    if (preview) {
+      this.beatId = payload.beatId;
+      this.render(true);
+    }
     const region = this.root.querySelector<HTMLElement>(".shift-scene");
     if (region) region.setAttribute("aria-busy", "true");
-    const saved = await this.save({ ...payload, sceneId: scene.sceneId, sceneVersion: scene.sceneVersion, opId: crypto.randomUUID() });
-    this.busy = false;
-    region?.removeAttribute("aria-busy");
+    let saved = false;
+    try {
+      saved = await this.save({ ...payload, sceneId: scene.sceneId, sceneVersion: scene.sceneVersion, opId: crypto.randomUUID() });
+    } catch (error) {
+      console.error("Could not save scene", error);
+    } finally {
+      this.busy = false;
+      region?.removeAttribute("aria-busy");
+    }
     if (!this.isOpen() || this.opening !== opening) return;
+    if (preview) this.beatId = undefined;
     if (!saved) {
-      this.root.querySelector<HTMLElement>("[role=status]")!.textContent = "Не удалось сохранить сцену. Повтори действие.";
+      if (preview) this.render(true);
+      const status = this.root.querySelector<HTMLElement>("[role=status]");
+      if (status) status.textContent = "Не удалось сохранить сцену. Повтори действие.";
       return;
     }
     if (exit) this.leave(true);
-    else if (rerender) this.render(true);
+    else if (rerender && !preview) this.render(true);
   }
 
   render(focus = false): void {
@@ -74,51 +108,59 @@ export class StoryPlayer {
     const art = element("div", "shift-scene-art");
     const backdrop = optionalImage(location(scene.sceneId), "shift-scene-backdrop");
     if (backdrop) art.append(backdrop);
-    const portraitUrl = portrait(beat.speaker);
-    const keyArtwork = index === 1 ? gesture(scene.sceneId) : undefined;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const gestureImage = reduced ? keyArtwork?.still : keyArtwork?.motion ?? keyArtwork?.still;
-    const choiceFrame = scene.sceneId === "P-B" && index === 0 ? photoDecision(memory.publicPhoto === "include") : undefined;
-    const posture = !gestureImage && !choiceFrame && (index === 0 || index === scene.beats.length - 1) ? pose(beat.speaker, index === 0 ? 1 : 2) : undefined;
-    const mood = beat.choice ? "concerned" : index === 0 ? "attentive" : next ? "focused" : "relieved";
-    const face = expression(beat.speaker, mood);
-    const figure = optionalImage(
-      gestureImage ?? choiceFrame ?? posture ?? face ?? portraitUrl,
-      `shift-scene-figure${gestureImage ? " shift-gesture" : posture ? " shift-pose" : ""}`,
-      reduced ? undefined : keyArtwork?.still, portraitUrl,
-    );
+    const artwork = frameImage(scene, index, memory);
+    const figure = optionalImage(artwork.url, `shift-scene-figure ${artwork.variant}`, artwork.fallback, artwork.portrait);
     if (figure) art.append(figure);
-    if (posture && face) {
-      const insert = optionalImage(face, "shift-scene-face");
-      if (insert) art.append(insert);
+    const nextArtwork = next && frameImage(scene, index + 1, memory).url;
+    if (nextArtwork) {
+      const preload = new Image();
+      preload.src = nextArtwork;
+      void preload.decode().catch(() => undefined);
     }
+
     const frame = element("div", "shift-script");
+    const header = element("header", "shift-scene-head");
     const place = element("p", "shift-context", scene.place);
     const title = element("h1", "shift-title", scene.title);
+    const locationLabel = element("div");
+    locationLabel.append(place, title);
     const line = element("div", "shift-subtitle");
+    line.id = "shift-dialogue";
     line.setAttribute("aria-live", "polite");
     line.append(element("p", "shift-speaker", beat.speaker), element("p", "shift-line", beat.line));
     if (index === 1 && scene.gesture) line.append(element("p", "shift-gesture-caption", scene.gesture));
     const status = element("p", "shift-status");
     status.setAttribute("role", "status");
-    frame.append(place, title, line, status);
+    frame.append(line, status);
     const displayNext = () => {
       if (!next || this.busy) return;
       if (next.id === "exchange" && scene.gesture) this.cue(scene.sceneId);
       if (archived || this.archive) {
         this.beatId = next.id;
         this.render(true);
-      } else void this.dispatch({ kind: "show", beatId: next.id });
+      } else void this.dispatch({ kind: "show", beatId: next.id }, { previewBeat: true });
     };
     const close = (state: "seen" | "skipped") => {
       if (archived) this.leave(true);
       else void this.dispatch({ kind: "exit", state }, { exit: true });
     };
+    const tools = controls();
+    tools.classList.add("shift-scene-tools");
+    const back = button({ label: this.archive ? "К журналу" : "Выйти", action: () => {
+      if (!this.busy) this.leave(false);
+    } });
+    back.setAttribute("aria-label", this.archive ? "К журналу" : "Выйти из сцены");
     if (beat.choice && !memory[beat.choice.key]) {
       const row = controls();
+      row.classList.add("shift-choices");
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", "Выбери ответ");
+      row.setAttribute("aria-describedby", line.id);
+      row.tabIndex = -1;
       const choice = beat.choice;
       for (const [option, label] of choice.options) row.append(button({
         label, primary: true, action: () => {
+          if (this.busy) return;
           const choose = async () => {
             this.skipChoice = false;
             if (archived) this.beatId = next?.id;
@@ -131,18 +173,37 @@ export class StoryPlayer {
       row.append(button({ label: "Решить позже", action: () => close(this.skipChoice ? "skipped" : "seen") }));
       frame.append(row);
     } else {
-      frame.append(controls(
-        { label: next ? "Дальше" : "Продолжить", primary: true, action: next ? displayNext : () => close("seen") },
-        !archived && { label: "Пропустить сцену", action: () => {
+      const advance = button({ label: "", action: next ? displayNext : () => close("seen") });
+      advance.className = "shift-advance";
+      advance.setAttribute("aria-label", next ? "Дальше" : "Продолжить");
+      advance.setAttribute("aria-describedby", line.id);
+      advance.setAttribute("aria-keyshortcuts", "Enter Space ArrowRight");
+      advance.addEventListener("keydown", event => {
+        if (event.repeat && (event.key === "Enter" || event.key === " ")) event.preventDefault();
+        if (event.key !== "ArrowRight") return;
+        event.preventDefault();
+        if (!event.repeat) advance.click();
+      });
+      section.append(advance);
+      const prompt = element("span", "shift-prompt", next ? "Дальше" : "Продолжить");
+      prompt.setAttribute("aria-hidden", "true");
+      line.append(prompt);
+      if (!archived) {
+        const skip = button({ label: "Пропустить", action: () => {
+          if (this.busy) return;
           if (choiceBeat) { this.skipChoice = true; this.render(true); }
           else close("skipped");
-        } },
-      ));
+        } });
+        skip.setAttribute("aria-label", "Пропустить сцену");
+        tools.append(skip);
+      }
     }
-    frame.append(controls({ label: this.archive ? "К журналу" : "Выйти из сцены", action: () => this.leave(false) }));
-    section.append(art, frame);
+    tools.append(back);
+    header.append(locationLabel, tools);
+    section.prepend(art);
+    section.append(frame, header);
     this.root.style.display = "flex";
     this.root.replaceChildren(section);
-    if (focus) frame.querySelector<HTMLButtonElement>(".is-primary")?.focus({ preventScroll: true });
+    if (focus) section.querySelector<HTMLElement>(".shift-advance, .shift-choices")?.focus({ preventScroll: true });
   }
 }

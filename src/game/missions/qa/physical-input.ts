@@ -42,14 +42,14 @@ export class PhysicalInput {
   private wheelPosition = 0;
   events = 0;
 
-  constructor(readonly device: ControlDevice) {
+  constructor(readonly device: ControlDevice, private readonly autoThrottle = false) {
     const document = Object.assign(new EventTarget(), {
       hidden: false, createElement: () => new EventElement(), getElementById: () => this.root,
     });
     this.replace("window", Object.assign(this.window, { matchMedia: () => ({ matches: device === "touch" }) }));
     this.replace("document", document);
     this.replace("Element", EventElement);
-    this.input = new Input(true);
+    this.input = new Input(autoThrottle ? "arcade" : "manual");
     this.input.setDriving(true);
   }
 
@@ -85,18 +85,16 @@ export class PhysicalInput {
     return step;
   }
 
-  drive(wanted: Readonly<DriveCommand>, signedSpeed: number): DriveCommand {
-    // The shared pedal brakes before it reverses. Release a braking-only
-    // request near rest before the production input changes direction.
-    const wantedBrake = wanted.reverse || (signedSpeed > 0.8 ? wanted.brake : 0);
+  drive(wanted: Readonly<DriveCommand>): DriveCommand {
     const gas = this.dither("gas", wanted.throttle) > 0;
-    const brake = this.dither("brake", wantedBrake) > 0;
+    const brake = this.dither("brake", wanted.brake) > 0;
     if (this.device === "keyboard") {
       const steer = this.dither("steer", wanted.steer);
       this.toggleKey("KeyA", steer === -1);
       this.toggleKey("KeyD", steer === 1);
       this.toggleKey("KeyW", gas);
       this.toggleKey("KeyS", brake);
+      this.toggleKey("KeyR", wanted.reverse > 0);
       this.toggleKey("Space", wanted.handbrake);
       this.toggleKey("ShiftLeft", wanted.nitro);
     } else {
@@ -109,8 +107,9 @@ export class PhysicalInput {
         this.wheelPosition = x;
         this.pointer("#tc-wheel", "pointermove", 1, x);
       }
-      this.togglePedal("#tc-gas", 2, gas);
+      if (!this.autoThrottle) this.togglePedal("#tc-gas", 2, gas);
       this.togglePedal("#tc-brake", 3, brake);
+      this.togglePedal("#tc-reverse", 6, wanted.reverse > 0);
       this.togglePedal("#tc-hb", 4, wanted.handbrake);
       this.togglePedal("#tc-nitro", 5, wanted.nitro);
     }

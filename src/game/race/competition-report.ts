@@ -1,3 +1,4 @@
+import { pilotDisplayName } from "../missions/content/manifest";
 import { TICKS_PER_SECOND } from "../missions/delivery";
 import type { RaceResult } from "../missions/types";
 import type { ReplayRun, TandemPassReport } from "./competition-driving";
@@ -29,7 +30,10 @@ function showReplay(parent: HTMLElement, runs: ReplayRun[], name: string): void 
   const selector = document.createElement("select");
   selector.setAttribute("aria-label", "Запись проезда");
   for (const [index, run] of runs.entries()) {
-    selector.add(new Option(run.label, String(index)));
+    // Archived photo finishes and incident replays contain the pilot's former label.
+    const label = run.label.replace(/( · (?:виновник )?)([^·]+)$/, (_, prefix: string, name: string) =>
+      prefix + pilotDisplayName(name));
+    selector.add(new Option(label, String(index)));
   }
   selector.value = String(runs.length - 1);
   const range = document.createElement("input");
@@ -113,7 +117,7 @@ function showReplay(parent: HTMLElement, runs: ReplayRun[], name: string): void 
 
 export function appendCompetitionReport(parent: HTMLElement, result: RaceResult): void {
   if (result.family === "delivery") return;
-  const rival = String(result.metrics.rivalName ?? "Соперник");
+  const rival = pilotDisplayName(String(result.metrics.rivalName ?? "Соперник"));
   const list = document.createElement("ul");
   const sprint = result.metrics.sprint as SprintState | undefined;
   if (sprint) {

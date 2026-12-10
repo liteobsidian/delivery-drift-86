@@ -1,0 +1,50 @@
+#turn-phone {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #f3f3ff;
+  background: #090b1c url("./assets/ui/turn-phone.webp") center / cover no-repeat;
+  align-items: end;
+  overflow: hidden;
+  touch-action: none;
+}
+
+#turn-phone::backdrop { background: #090b1c; }
+
+.turn-caption {
+  padding: 12vh max(24px, env(safe-area-inset-right)) max(9vh, env(safe-area-inset-bottom)) max(24px, env(safe-area-inset-left));
+  background: linear-gradient(transparent, #0d102de8 40%);
+  text-align: center;
+}
+
+.turn-caption h2 {
+  margin: 16px 0 8px;
+  font: italic 950 clamp(28px, 8vw, 52px)/1.05 "Arial Narrow", system-ui, sans-serif;
+  letter-spacing: -.045em;
+}
+
+.turn-caption p { margin: 0; color: #e4def3; font-size: 15px; }
+
+.turn-caption i {
+  display: inline-block;
+  width: 40px;
+  height: 20px;
+  border: 2px solid #71caff;
+  border-radius: 5px;
+  box-shadow: inset 4px 0 #71caff;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .turn-caption i { animation: quarter-turn 2.8s ease-in-out infinite; }
+  @keyframes quarter-turn {
+    0%, 16% { transform: rotate(-90deg); }
+    55%, 100% { transform: rotate(0); }
+  }
+}

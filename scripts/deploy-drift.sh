@@ -3,6 +3,7 @@ set -euo pipefail
 
 dist_dir="${1:?Provide a path to the verified build}"
 key_file="${2:?Provide a path to the SFTP private key}"
+node "${BASH_SOURCE[0]%/*}/verify-production-boundary.mjs" "$dist_dir" --allow-legacy-marker
 deploy_host=77.91.79.89
 site=https://drift-game.liteobsidian.ru
 umask 077

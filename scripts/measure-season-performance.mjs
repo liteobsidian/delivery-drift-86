@@ -225,9 +225,11 @@ async function missingIllustration() {
   await appReady(page);
   await page.getByRole("button", { name: /^(Начать|Продолжить) смену$/ }).click();
   await btn(page, "Дальше").click();
-  await btn(page, "Добавить кадр Даши").waitFor();
+  await page.getByText("Я теперь с Костяном, ты с Алёной.", { exact: false }).waitFor();
+  await btn(page, "Дальше").click();
+  await btn(page, "Добавить кадр Сони").waitFor();
   await btn(page, "Оставить запись клуба").click();
-  await page.getByText(/Приглашение в Сочи уже в телефоне/).waitFor();
+  await page.getByText(/Сочи подтвердил площадку/).waitFor();
   assert.ok(refused > 0);
   report.missingIllustration = { refused, subtitleAndChoiceAvailable: true };
   await page.close();

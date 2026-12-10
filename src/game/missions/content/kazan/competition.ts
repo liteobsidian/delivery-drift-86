@@ -1,3 +1,4 @@
+import { PILOTS } from "../manifest";
 import { SEASON_STARTER_CAR } from "../../../config";
 import type { SeasonCard } from "../../season-entry";
 import type { CompetitionScenario } from "../../../race/scenario";
@@ -17,7 +18,7 @@ const q03Gates = [
 const rustam = { ...SEASON_STARTER_CAR, color: 0xe7ddd0 };
 const kirill = { ...SEASON_STARTER_CAR, color: 0xf0b346 };
 export const Q03_COMPETITION: CompetitionScenario = {
-  family: "sprint", routeVersion: 1, name: "Рустам", referenceTime: 32, calmerPace: 0.9,
+  family: "sprint", routeVersion: 1, name: PILOTS.rustam, referenceTime: 32, calmerPace: 0.9,
   line: [...interchangeStart.points, ...interchangeWide.points.slice(1), ...interchangeFinish.points.slice(1)],
   alternativeLine: interchangeInner.points,
   gates: q03Gates,
@@ -49,7 +50,7 @@ const pace = [14, 15, 14, 13, 12, 12, 12, 13, 13, 12, 12, 12, 13, 13, 14, 15];
 const offset = [0, 0, 0, -0.5, -1.5, -1.5, -1, 0, 0, 1, 2.9, 3.2, 2.5, 1.3, 0, 0];
 const drift = [0, 0, -0.22, -0.26, -0.32, -0.32, -0.28, -0.10, 0.04, 0.21, 0.31, 0.31, 0.28, 0.14, 0, 0];
 export const Q05_COMPETITION: CompetitionScenario = {
-  family: "tandem", routeVersion: 1, name: "Рустам", roleTimeLimit: 52, calmerPace: 0.95,
+  family: "tandem", routeVersion: 1, name: PILOTS.rustam, roleTimeLimit: 52, calmerPace: 0.95,
   line: tandem.points, gates: q05Gates, firstGates: ["q05-grid"], transition: "q05-diagonal", arcs: q05Arcs,
   playerSpawn: { x: 9, z: 73, heading: Math.PI / 2 }, rivalSpawn: { x: -0.5, z: 73, heading: Math.PI / 2 },
   rivalSpec: rustam,
@@ -66,7 +67,7 @@ const q06Gates = [
   gate("q06-finish", nightSprint, 22, 0.53, [], { probe: "nose" }),
 ];
 export const Q06_COMPETITION: CompetitionScenario = {
-  family: "sprint", routeVersion: 1, name: "Кирилл", referenceTime: 46, calmerPace: 0.9,
+  family: "sprint", routeVersion: 1, name: PILOTS.kirill, referenceTime: 46, calmerPace: 0.9,
   line: nightSprint.points, gates: q06Gates,
   playerSpawn: { x: 158, z: 155, heading: Math.PI }, rivalSpawn: { x: 150, z: 155, heading: Math.PI },
   playerStart: "q06-player", rivalStart: "q06-rival", merge: "q06-merge", rivalSpec: kirill,

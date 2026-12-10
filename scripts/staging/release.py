@@ -101,13 +101,6 @@ def plan_event(event_name, event):
         # On a failed-job retry, the original successful plan remains bound to
         # its selected artifact. Rerunning the whole workflow creates a new plan.
         run_id, attempt = os.environ['GITHUB_RUN_ID'], os.environ['GITHUB_RUN_ATTEMPT']
-    elif event_name == 'pull_request_target':
-        pull = event['pull_request']
-        head, base = pull['head'], pull['base']
-        if (event['action'] != 'closed' or not pull['merged'] or base['ref'] != 'main'
-                or (head['repo'] or {}).get('id') != repo['id']):
-            return None
-        action, branch, sha = 'remove-merged', head['ref'], head['sha']
     elif event_name == 'delete' and event['ref_type'] == 'branch':
         action, branch = 'remove-deleted', event['ref']
     else:
@@ -165,6 +158,27 @@ def plan_main_push(event, *, cwd=None):
             plans.append({
                 'action': 'remove-main', 'branch': branch, 'sha': sha, 'slot': slot_for_branch(branch),
             })
+    # Squash and rebase produce different commit IDs than the source tip.
+    # GitHub records the PR that introduced each resulting main commit.
+    revisions = subprocess.check_output(
+        ['git', 'rev-list', '--first-parent', f'{before}..{after}'],
+        cwd=cwd, encoding='ascii',
+    ).splitlines()
+    known = {(plan['branch'], plan['sha']) for plan in plans}
+    for revision in revisions:
+        pulls = api(f'/commits/{revision}/pulls')
+        for pull in pulls:
+            head = pull['head']
+            branch, sha = head['ref'], head['sha']
+            if (not pull['merged_at'] or pull['merge_commit_sha'] != revision
+                    or pull['base']['ref'] != 'main'
+                    or (head['repo'] or {}).get('id') != event['repository']['id']
+                    or branch == 'main' or (branch, sha) in known):
+                continue
+            plans.append({
+                'action': 'remove-merged', 'branch': branch, 'sha': sha, 'slot': slot_for_branch(branch),
+            })
+            known.add((branch, sha))
     return plans
 
 

@@ -1,3 +1,4 @@
+import { PILOTS } from "../manifest";
 import { SEASON_STARTER_CAR } from "../../../config";
 import type { RoadPath } from "../../../map-layouts";
 import type { CompetitionScenario } from "../../../race/scenario";
@@ -7,7 +8,7 @@ import { SPB_RU } from "./ru";
 
 const sprint = roads.sprint;
 const sprintScenario: CompetitionScenario = {
-  family: "sprint", line: sprint.points, name: "Вера", routeVersion: 1, calmerPace: 0.88, referenceTime: 40,
+  family: "sprint", line: sprint.points, name: PILOTS.vera, routeVersion: 1, calmerPace: 0.88, referenceTime: 40,
   playerSpawn: { x: -216, z: -159, heading: 0 }, rivalSpawn: { x: -206, z: -159, heading: 0 },
   rivalSpec: { ...SEASON_STARTER_CAR, color: 0x879bd4 },
   playerStart: "p03-start-player", rivalStart: "p03-start-vera", merge: "p03-merge",
@@ -55,7 +56,7 @@ function pair(id: "p05" | "p06", road: RoadPath): CompetitionScenario {
   const offsets = speed.map((_, i) => (i >= 3 && i <= 6 ? -1.65 : i >= 8 && i <= 11 ? 1.5 : 0) * (final ? -1 : 1));
   const start = road.points[0];
   return { family: "tandem", line: road.points, playerSpawn: { x: start.x + 10, z: start.z, heading: Math.PI / 2, elevation: road.elevations![0] },
-    rivalSpawn: { ...start, heading: Math.PI / 2, elevation: road.elevations![0] }, name: final ? "Кирилл" : "Вера", routeVersion: 1,
+    rivalSpawn: { ...start, heading: Math.PI / 2, elevation: road.elevations![0] }, name: final ? PILOTS.kirill : PILOTS.vera, routeVersion: 1,
     calmerPace: 0.94, rivalSpec: { ...SEASON_STARTER_CAR, color: final ? 0xffc248 : 0x879bd4 },
     firstGates: [name("grid")], roleTimeLimit: 52, gates, arcs, transition,
     lead: { id: `${id}-lead-v1`, role: "lead", speed, drift, offset: offsets },

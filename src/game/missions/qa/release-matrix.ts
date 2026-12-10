@@ -62,7 +62,7 @@ export function qa02Car(original: CarSpec): Car {
   };
   const step = car.step.bind(car);
   car.step = (dt, wanted, world) => {
-    const command: DriveCommand = flight.input.drive(wanted, car.speed);
+    const command: DriveCommand = flight.input.drive(wanted);
     flight.tick++;
     const sample: InputSample = [flight.tick, command.steer, command.throttle, command.brake, command.reverse,
       Number(command.handbrake), Number(command.nitro)];

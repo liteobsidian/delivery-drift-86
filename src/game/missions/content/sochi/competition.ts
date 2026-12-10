@@ -1,3 +1,4 @@
+import { PILOTS } from "../manifest";
 import { SEASON_STARTER_CAR } from "../../../config";
 import type { RoadPath } from "../../../map-layouts";
 import type { CompetitionScenario } from "../../../race/scenario";
@@ -7,7 +8,7 @@ import { SOCHI_RU } from "./ru";
 
 const sprint = roads.sprint;
 const sprintScenario: CompetitionScenario = {
-  family: "sprint", line: sprint.points, name: "Ника", routeVersion: 1, calmerPace: 0.88, referenceTime: 38,
+  family: "sprint", line: sprint.points, name: PILOTS.nika, routeVersion: 1, calmerPace: 0.88, referenceTime: 38,
   playerSpawn: { x: 102, z: -148, heading: Math.PI / 2 },
   rivalSpawn: { x: 102, z: -158, heading: Math.PI / 2 },
   rivalSpec: { ...SEASON_STARTER_CAR, color: 0x37bddb },
@@ -28,7 +29,7 @@ const sprintScenario: CompetitionScenario = {
   },
 };
 
-function tandem(id: "s05" | "s06", road: RoadPath, rival: "Ника" | "Кирилл", chaseFirst: boolean): CompetitionScenario {
+function tandem(id: "s05" | "s06", road: RoadPath, rival: typeof PILOTS.nika | typeof PILOTS.kirill, chaseFirst: boolean): CompetitionScenario {
   const final = id === "s06";
   const name = (part: string) => `${id}-${part}`;
   const arcs = [
@@ -81,7 +82,7 @@ function card(id: string, seed: number, scenario: CompetitionScenario): SeasonCa
   };
 }
 
-const shelf = tandem("s05", roads.shelf, "Ника", false);
-const finale = tandem("s06", roads.final, "Кирилл", true);
+const shelf = tandem("s05", roads.shelf, PILOTS.nika, false);
+const finale = tandem("s06", roads.final, PILOTS.kirill, true);
 export const SOCHI_COMPETITIONS = [card("S03", 862003, sprintScenario), card("S05", 862005, shelf), card("S06", 862006, finale)];
 export const SOCHI_REMATCHES = [card("RM-S-SP", 862201, sprintScenario), card("RM-S-TD", 862202, finale)];

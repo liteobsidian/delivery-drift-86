@@ -2,11 +2,12 @@ import path from "path"
 import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 import seasonContent from "./scripts/season-content.mjs"
+import stagingPreview from "./scripts/staging-preview"
 import gameBuildOutput from "./scripts/build-output"
 import { compressVehicleModels } from "./scripts/vehicles/compress-models"
 
 // https://vite.dev/config/
-export default defineConfig({
+export default defineConfig(({ command, mode }) => ({
   base: './',
   build: {
     license: { fileName: "dependency-licenses.md" },
@@ -18,7 +19,8 @@ export default defineConfig({
     react(),
     seasonContent(),
     { name: "vehicle-meshopt", buildStart: () => compressVehicleModels() },
-    gameBuildOutput(),
+    gameBuildOutput(mode === "staging-preview" ? ".game-staging-build-files.json" : undefined),
+    stagingPreview(command === "build" && mode === "staging-preview"),
   ],
   server: {
     port: 3000,
@@ -28,4 +30,4 @@ export default defineConfig({
       "@": path.resolve(__dirname, "./src"),
     },
   },
-});
+}));

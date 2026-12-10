@@ -2,6 +2,15 @@ import type { SeasonProfile } from "../profile/model";
 import { scenes, startSheet } from "./catalog";
 import type { ResolvedScene, SceneId, SceneState } from "./types";
 
+// Existing profiles store these lines as prose. Preserve the chosen reply and update its cast.
+const legacyClosingNames = {
+  "Аня, освобожусь": "Алёна, освобожусь",
+  "Передайте Ане": "Передайте Алёне",
+  "Кирилл подтвердит": "Костян подтвердит",
+  "Лера внесла изменение": "Лысый внёс изменение",
+  "встречу Аню": "встречу Алёну",
+} as const;
+
 export function isSceneId(id: string): id is SceneId {
   return Object.hasOwn(scenes, id);
 }
@@ -22,12 +31,17 @@ export function resolveScene(id: SceneId, profile: SeasonProfile): ResolvedScene
     resumeBeat: scene.beats.some(node => node.id === beat) ? beat : scene.beats[0].id,
     beats: scene.beats.map(node => ({
       ...node,
-      line: node.id === "close" && memory[`last:${id}`] ? memory[`last:${id}`]
+      line: node.id === "close" && memory[`last:${id}`]
+        ? Object.entries(legacyClosingNames).reduce((line, [before, after]) => line.replace(before, after), memory[`last:${id}`])
         : typeof node.line === "function" ? node.line(memory) : node.line,
     })),
   };
 }
 
 export function resolveStartSheet(profile: SeasonProfile): string {
-  return profile.story.choices["brief:T03"] ?? startSheet(profile.story.choices);
+  const memory = profile.story.choices;
+  const reply = memory["brief:T03"];
+  if (reply === "Ты лично сказал Лере новое время. Она успела поправить нашу очередь.") return startSheet({ leraNotice: "direct" });
+  if (reply === "Тимур передал Лере новое время. Она внесла нас в очередь.") return startSheet({ leraNotice: "timur" });
+  return reply ?? startSheet(memory);
 }

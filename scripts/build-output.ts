@@ -32,7 +32,7 @@ async function regularFile(root: string, file: string): Promise<boolean> {
  * generated files after every file from this build can be read back correctly.
  * This is a completeness check, not an atomic deployment or a filesystem fix.
  */
-export default function gameBuildOutput(): Plugin {
+export default function gameBuildOutput(manifestName = ".game-build-files.json"): Plugin {
   let config: ResolvedConfig;
   return {
     name: 'game-build-output',
@@ -84,7 +84,7 @@ export default function gameBuildOutput(): Plugin {
       // External --outDir builds can be checked, but must not change the
       // project's cleanup history (e.g. a one-off build under /tmp).
       if (relativeOutDir.startsWith('..') || path.isAbsolute(relativeOutDir) || !relativeOutDir) return;
-      const manifestPath = path.join(config.root, '.game-build-files.json');
+      const manifestPath = path.join(config.root, manifestName);
       let previous: Manifest | undefined;
       try { previous = JSON.parse(await readFile(manifestPath, 'utf8')); } catch { /* first build */ }
       const migration = previous?.outDir === 'dist' && relativeOutDir === 'dist/public';

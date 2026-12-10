@@ -2,6 +2,7 @@ import { assistanceFor } from "../missions/assistance";
 import { advanceCampaign, arriveChapter, completeCredits, getMissionAccess, unreadInvitationScene } from "../missions/campaign";
 import type { FreeOffer } from "../missions/content/free";
 import type { CityId } from "../missions/content/manifest";
+import { pilotStorageName } from "../missions/content/manifest";
 import { compileRunPlan, getBoardSlots, getOfferCard, getStoryCard } from "../missions/content/registry";
 import { INTEGRATION_DELIVERY, SEASON_FIXTURE } from "../missions/season-entry";
 import { applyGarageCommand, type GarageCommand, type GarageReceipt, type GarageRejection } from "../garage/commands";
@@ -104,6 +105,12 @@ function canonical(value: unknown): string {
     return `{${Object.keys(data).filter(key => data[key] !== undefined).sort().map(key => `${JSON.stringify(key)}:${canonical(data[key])}`).join(",")}}`;
   }
   return JSON.stringify(value) ?? "null";
+}
+
+function storedPlan(plan: RunPlan): RunPlan {
+  return plan.family === "delivery" ? plan : {
+    ...plan, rules: { ...plan.rules, rival: pilotStorageName(plan.rules.rival) },
+  };
 }
 
 function validWallet(profile: SeasonProfile): boolean {
@@ -348,18 +355,20 @@ export class ProfileRepository {
         const rows = await readRows<AttemptRow>(tx, "attempts", profileId);
         if (plan.assistance && (assistanceFor(plan.missionId, plan.family, plan.launch, rows) !== plan.assistance
           || plan.assistance === "calmer-pace" && !card.route.competition?.calmerPace)) return { kind: "invalid" };
-        if (canonical(compileRunPlan(card, plan.vehicle, plan.assistance)) !== canonical(plan)) return { kind: "invalid" };
+        const compiled = compileRunPlan(card, plan.vehicle, plan.assistance);
+        const persisted = storedPlan(compiled);
+        if (canonical(persisted) !== canonical(storedPlan(plan))) return { kind: "invalid" };
         const active = rows.find(row => row.state === "active");
         if (active && active.attemptId !== options.replaceAttemptId) return { kind: "activeAttempt", attemptId: active.attemptId, plan: active.plan };
         if (!active && options.replaceAttemptId) return { kind: "staleAttempt" };
-        if (active && canonical(active.plan) !== canonical(plan)) return { kind: "staleAttempt" };
+        if (active && canonical(storedPlan(active.plan)) !== canonical(persisted)) return { kind: "staleAttempt" };
         const attempts = tx.objectStore("attempts");
         if (active) await request(attempts.put({ ...active, state: "abandoned" }, [profileId, active.attemptId]));
         const body = active?.body ?? (ownedLaunch && owned ? owned.body : intactBody());
-        const row: AttemptRow = { profileId, attemptId, state: "active", plan, body };
+        const row: AttemptRow = { profileId, attemptId, state: "active", plan: persisted, body };
         await request(attempts.add(row, [profileId, attemptId]));
         changed();
-        return { kind: "started", attemptId, body, snapshot, plan };
+        return { kind: "started", attemptId, body, snapshot, plan: compiled };
       });
     } catch {
       return { kind: "unavailable" };
@@ -460,7 +469,8 @@ export class ProfileRepository {
         const claims = tx.objectStore("rewardClaims");
         const claimKey = paidLaunch(plan) && result.rewardKey ? [profileId, result.rewardKey] : undefined;
         const paid = claimKey ? Boolean(await request(claims.get(claimKey))) : false;
-        const advancement = !paid && plan.launch === "story" ? advanceCampaign(snapshot.career, result) : undefined;
+        // A restored campaign can advance even when its award was already claimed.
+        const advancement = plan.launch === "story" ? advanceCampaign(snapshot.career, result) : undefined;
         const receipt = applySettlement(snapshot, result, paid, paidLaunch(plan) || plan.launch === "archive", {
           chapterCost: advancement?.chapterCost,
           recordKey: JSON.stringify([plan.missionId, plan.routeVersion, plan.rulesVersion, plan.routeVariant,
@@ -625,14 +635,16 @@ export class ProfileRepository {
 
   async updateProfile(
     expectedRevision: number, mutate: (snapshot: SeasonProfile) => boolean, expectedProfileId?: string,
+    { requireIdle = false } = {},
   ): Promise<ProfileWrite> {
     try {
-      return await this.write(["profiles"], async (tx, changed) => {
+      return await this.write(requireIdle ? ["profiles", "attempts"] : ["profiles"], async (tx, changed) => {
         const snapshot = await readProfile(tx);
         if (!snapshot || !validProfile(snapshot)) return { kind: "invalid" };
         if (snapshot.revision !== expectedRevision || (expectedProfileId && snapshot.profileId !== expectedProfileId)) {
           return { kind: "conflict" };
         }
+        if (requireIdle && await attemptActive(tx, snapshot.profileId)) return { kind: "conflict" };
         if (!mutate(snapshot)) return { kind: "invalid" };
         snapshot.revision++;
         if (!validProfile(snapshot)) return { kind: "invalid" };

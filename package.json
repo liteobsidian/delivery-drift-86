@@ -8,6 +8,7 @@
     "dev:season": "VITE_GAME_RELEASE=season VITE_SEASON_FIXTURE=0 vite",
     "dev:legacy": "VITE_GAME_RELEASE=legacy vite",
     "build": "tsc -b && VITE_GAME_RELEASE=season VITE_SEASON_FIXTURE=0 vite build",
+    "build:staging": "tsc -b && VITE_GAME_RELEASE=season VITE_SEASON_FIXTURE=0 vite build --mode staging-preview --outDir dist-staging",
     "build:season": "tsc -b && VITE_GAME_RELEASE=season VITE_SEASON_FIXTURE=0 vite build --outDir dist-season",
     "build:legacy": "tsc -b && VITE_GAME_RELEASE=legacy VITE_SEASON_FIXTURE=0 vite build --outDir dist-legacy",
     "check": "tsc -b",

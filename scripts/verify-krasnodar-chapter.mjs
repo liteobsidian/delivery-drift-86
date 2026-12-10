@@ -132,7 +132,7 @@ window.KrasnodarAcceptance = KrasnodarAcceptance;` });
         assert(player.raw >= 30 && player.raw <= 45);
         assert.equal(player.splits.filter(split => split.gateId.startsWith("k06-split")).length, 2);
         assert(rival.raw - player.raw < 4);
-        console.log(`K06 player ${player.raw.toFixed(3)} s · Kirill ${rival.raw.toFixed(3)} s · margin ${(rival.raw - player.raw).toFixed(3)} s`);
+        console.log(`K06 player ${player.raw.toFixed(3)} s · Костян ${rival.raw.toFixed(3)} s · margin ${(rival.raw - player.raw).toFixed(3)} s`);
       }
       if (id === "K02" && k02Only) break;
     } catch (error) {
@@ -142,8 +142,18 @@ window.KrasnodarAcceptance = KrasnodarAcceptance;` });
 
     if (id === "K06") {
       await button("Продолжить смену").click();
-      await button("Дальше").click();
-      await button(migrated ? "Оставить запись клуба" : "Добавить кадр Даши").click();
+      if (migrated) {
+        await button("Дальше").click();
+        await page.getByText("Я теперь с Костяном, ты с Алёной.", { exact: false }).waitFor();
+        await button("Дальше").click();
+      } else {
+        await button("Пропустить сцену").click();
+      }
+      const choice = page.getByRole("group", { name: "Выбери ответ" });
+      await choice.waitFor();
+      await page.mouse.click(100, 100);
+      assert.equal(await choice.isVisible(), true);
+      await button(migrated ? "Оставить запись клуба" : "Добавить кадр Сони").click();
       await button("Продолжить").click();
       const saved = await readSave();
       assert.equal(saved.profile.career.pendingInvitationId, "invite:S01");

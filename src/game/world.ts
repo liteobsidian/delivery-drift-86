@@ -156,6 +156,9 @@ export class World {
   private flickerT = 0;
   private marker = new THREE.Group();
   private markerRing!: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  private markerStopDisk!: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
+  private markerStopSign!: THREE.Sprite;
+  private markerFinish!: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private markerBeam!: THREE.Mesh<THREE.CylinderGeometry, THREE.MeshBasicMaterial>;
   private markerScale = 1;
   private time = 0;
@@ -425,8 +428,20 @@ export class World {
 
   // ---------- marker ----------
 
-  setDestination(x: number, z: number, color = 0x22ffcc, radius = 3.1, height = 0): void {
+  setDestination(x: number, z: number, color = 0x22ffcc, radius = 3.1, height = 0,
+    style?: "stop" | { halfWidth: number; forwardXZ: { x: number; z: number } }): void {
     this.marker.position.set(x, height, z);
+    const stop = style === "stop";
+    const finish = style !== undefined && style !== "stop";
+    this.markerStopDisk.visible = this.markerStopSign.visible = stop;
+    this.markerRing.visible = this.markerBeam.visible = !finish;
+    this.markerFinish.visible = finish;
+    this.markerBeam.material.opacity = stop ? 0.14 : 0.35;
+    this.markerStopDisk.scale.set(radius, radius, 1);
+    if (finish) {
+      this.markerFinish.scale.set(style.halfWidth * 2, 1, 1);
+      this.markerFinish.rotation.y = Math.atan2(style.forwardXZ.x, style.forwardXZ.z);
+    }
     this.markerScale = radius / 3.1;
     this.markerRing.scale.set(this.markerScale, this.markerScale, 1);
     this.markerRing.material.color.setHex(color);
@@ -505,7 +520,7 @@ export class World {
     }
     // destination marker pulse + spin
     this.markerRing.rotation.z += dt * 1.5;
-    const s = this.markerScale * (1 + Math.sin(this.time * 4) * 0.12);
+    const s = this.markerScale * (this.markerStopDisk.visible ? 1 : 1 + Math.sin(this.time * 4) * 0.12);
     this.markerRing.scale.set(s, s, 1);
     // rooftop billboards scroll their text
     for (const t of this.billboardTex) {
@@ -2318,6 +2333,62 @@ export class World {
     this.markerRing.rotation.x = -Math.PI / 2;
     this.markerRing.position.y = 0.06;
     this.marker.add(this.markerRing);
+
+    this.markerStopDisk = new THREE.Mesh(new THREE.CircleGeometry(1, 48), new THREE.MeshBasicMaterial({
+      color: 0xffc64c, transparent: true, opacity: 0.23, depthWrite: false,
+    }));
+    this.markerStopDisk.rotation.x = -Math.PI / 2;
+    this.markerStopDisk.position.y = 0.045;
+    this.marker.add(this.markerStopDisk);
+
+    const sign = document.createElement("canvas");
+    sign.width = 256;
+    sign.height = 96;
+    const label = sign.getContext("2d")!;
+    label.fillStyle = "#ffc64c";
+    label.beginPath();
+    label.moveTo(20, 0);
+    label.lineTo(236, 0);
+    label.lineTo(256, 20);
+    label.lineTo(256, 65);
+    label.lineTo(236, 85);
+    label.lineTo(144, 85);
+    label.lineTo(128, 96);
+    label.lineTo(112, 85);
+    label.lineTo(20, 85);
+    label.lineTo(0, 65);
+    label.lineTo(0, 20);
+    label.closePath();
+    label.fill();
+    label.textAlign = "center";
+    label.textBaseline = "middle";
+    label.font = "900 55px system-ui";
+    label.fillStyle = "#221600";
+    label.fillText("СТОП", 128, 43);
+    const signTexture = new THREE.CanvasTexture(sign);
+    signTexture.colorSpace = THREE.SRGBColorSpace;
+    this.markerStopSign = new THREE.Sprite(new THREE.SpriteMaterial({ map: signTexture, depthWrite: false }));
+    this.markerStopSign.position.y = 4;
+    this.markerStopSign.scale.set(6, 2.25, 1);
+    this.marker.add(this.markerStopSign);
+
+    const checker = document.createElement("canvas");
+    checker.width = 256;
+    checker.height = 32;
+    const pattern = checker.getContext("2d")!;
+    for (let row = 0; row < 2; row++) for (let col = 0; col < 16; col++) {
+      pattern.fillStyle = (row + col) % 2 ? "#111927" : "#eefaff";
+      pattern.fillRect(col * 16, row * 16, 16, 16);
+    }
+    const checkerTexture = new THREE.CanvasTexture(checker);
+    checkerTexture.colorSpace = THREE.SRGBColorSpace;
+    this.markerFinish = new THREE.Mesh(new THREE.PlaneGeometry(1, 1.2), new THREE.MeshBasicMaterial({
+      map: checkerTexture,
+    }));
+    this.markerFinish.rotation.order = "YXZ";
+    this.markerFinish.rotation.x = -Math.PI / 2;
+    this.markerFinish.position.y = 0.07;
+    this.marker.add(this.markerFinish);
     this.marker.visible = false;
   }
 }

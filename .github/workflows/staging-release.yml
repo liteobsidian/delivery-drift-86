@@ -13,9 +13,6 @@ on:
         description: Existing branch name without refs/heads/
         required: true
         type: string
-  pull_request_target:
-    types: [closed]
-    branches: [main]
   delete:
 
 permissions:
@@ -29,6 +26,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       branch: ${{ steps.plan.outputs.branch }}
       sha: ${{ steps.plan.outputs.sha }}

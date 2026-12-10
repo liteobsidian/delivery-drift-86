@@ -1,3 +1,4 @@
+import { extendSettings } from "virtual:settings-extension";
 import { GARAGE_ROLES, GARAGE_TRIALS, runGarageTrial, type GarageTrial } from "./garage/trials";
 import { TIMUR_LESSONS, practiceForSeasonResult, schoolDriver, SCHOOL_FINISH, SCHOOL_FOLLOW, SCHOOL_LEAD, type TimurLessonId } from "./timur-school";
 import { RaceReplay } from "./race-replay";
@@ -291,7 +292,7 @@ export class Game {
   }
   private get practiceTitle(): string {
     if (this.schoolLesson) {
-      return `${this.schoolDemo ? "Показ" : "Школа Тимура"} · ${TIMUR_LESSONS[this.schoolLesson].title}`;
+      return `${this.schoolDemo ? "Показ" : "Школа Сани"} · ${TIMUR_LESSONS[this.schoolLesson].title}`;
     }
     return this.testDrive ? "Пробный заезд" : PRACTICE_TITLE;
   }
@@ -351,7 +352,7 @@ export class Game {
   private readonly notices = new RaceNotices();
   private hudTimer = 0;
   private seasonNavigation?: SeasonNavigation;
-  private portraitOrientation = window.matchMedia("(orientation: portrait)");
+  private rotationSuspended = false;
   private seasonCard?: SeasonCard;
   private seasonAid?: AttemptAssistance;
   private seasonAidSelected = false;
@@ -460,11 +461,10 @@ export class Game {
     document.addEventListener("visibilitychange", this.visibilityChanged);
     if (PRODUCTION_SEASON) {
       window.addEventListener("blur", this.pauseForBackground);
-      this.portraitOrientation.addEventListener("change", this.pauseOnRotation);
     }
 
 
-    this.input = new Input(PRODUCTION_SEASON);
+    this.input = new Input(PRODUCTION_SEASON ? "arcade" : "legacy");
     if (PRODUCTION_SEASON) this.seasonNavigation = new SeasonNavigation(this.screenEl, profileStore, {
       screen: () => this.screen,
       go: screen => this.showScreen(screen),
@@ -830,6 +830,7 @@ export class Game {
   }
 
   showScreen(s: GameScreen): void {
+    if (s === "playing" && this.rotationSuspended) s = "paused";
     if (this.screen === "season-scene" && s !== "season-scene") this.audio.stopStoryAmbience();
     if (this.screen === "result" && s !== "result") {
       this.finishReplay.stop();
@@ -972,10 +973,6 @@ export class Game {
   private pauseForBackground = (): void => {
     if (this.screen === "season-scene") this.audio.stopStoryAmbience();
     if (this.screen === "playing" && this.seasonRun) this.showScreen("paused");
-  };
-
-  private pauseOnRotation = (event: MediaQueryListEvent): void => {
-    if (event.matches) this.pauseForBackground();
   };
 
   private renderTitle(): void {
@@ -1156,7 +1153,7 @@ export class Game {
 
   private renderSeasonPaused(): void {
     const nav = this.seasonNavigation;
-    renderSeasonPaused(this.screenEl, this.seasonOperation, this.seasonError, !!nav);
+    renderSeasonPaused(this.screenEl, this.seasonOperation, this.seasonError, !!nav, this.input.isTouch);
     this.bindScreen({
       resume: () => this.togglePause(), retry: () => {
         if (PRODUCTION_SEASON && window.matchMedia("(orientation: portrait)").matches) {
@@ -1357,6 +1354,7 @@ export class Game {
     this.notices.reset();
     this.updateToast();
     this.mode = card.mission.family === "delivery" ? "delivery" : "time-attack";
+    this.hDrift.textContent = "";
     Object.assign(this.hudEl.dataset, { mode: this.mode, season: "true", practice: "false",
       sochiDrift: "false", depot: "false", cleanSector: "false" });
     this.countdownLeft = 1000 * this.seasonRun!.countdownTicks / TICKS_PER_SECOND;
@@ -1801,7 +1799,7 @@ export class Game {
           <strong>ГАРАЖ</strong><span>₽ ${formatCompactNumber(this.profile.money)}</span>
         </header>
         <div class="pit-car"><h2>${this.currentCarSpec().name}</h2><button data-a="cars">Сменить машину ›</button>
-          ${PRODUCTION_SEASON ? '<button type="button" data-a="school">Школа Тимура</button>' : ""}</div>
+          ${PRODUCTION_SEASON ? '<button type="button" data-a="school">Школа Сани</button>' : ""}</div>
         <article class="pit-detail" aria-live="polite"></article>
         <nav class="pit-rack" data-style="${customizable}" aria-label="Оборудование машины">${parts.map(part => `
           <button data-a="part:${part.key}" data-part="${part.key}"><i></i><span>${part.name}</span></button>`).join("")}</nav>
@@ -2205,6 +2203,7 @@ export class Game {
             ? '<button type="button" class="btn small" data-a="import-profile">Загрузить профиль из файла</button><input id="profile-file" type="file" accept=".json,application/json" hidden>' : ""}
           <p data-profile-file-status role="status" hidden></p></div></div>
       </section>`;
+    if (PRODUCTION_SEASON && this.settingsFrom !== "paused") extendSettings(this.screenEl, this.profileStore);
     this.bindScreen({
       back: () => {
         const previous = this.seasonNavigation?.backFromOffice ?? (this.settingsFrom === "paused" ? "paused" : "title");
@@ -2905,7 +2904,7 @@ export class Game {
     const lesson = this.schoolLesson && TIMUR_LESSONS[this.schoolLesson];
     this.screenEl.style.display = "flex";
     this.screenEl.innerHTML = `<section class="shift-panel" aria-labelledby="school-heading">
-      <h2 id="school-heading">Школа Тимура</h2>
+      <h2 id="school-heading">Школа Сани</h2>
       <div class="shift-actions">${Object.entries(TIMUR_LESSONS).map(([id, exercise]) =>
         `<button type="button" class="btn${id === this.schoolLesson ? " primary" : ""}" data-a="school:${id}"
           aria-pressed="${id === this.schoolLesson}">${exercise.title}</button>`).join("")}</div>
@@ -3351,6 +3350,7 @@ export class Game {
     this.hComboStatus = el("span", "hud-combo-status");
     this.hCombo.append(this.hComboTotal, this.hComboMultiplier, this.hComboStatus);
     heading.appendChild(this.hCombo);
+    heading.appendChild(el("div", "hud-season-objective"));
     this.hudEl.appendChild(heading);
 
     const right = el("div", "hud-right");
@@ -3428,10 +3428,14 @@ export class Game {
   }
 
   private setTutorialContent(mode: ActivityMode): void {
-    const controls = this.practiceRun ? (this.input.isTouch ? "Джойстик управляет газом и рулём. Справа тормоз и ручник."
-      : "WASD или стрелки для вождения. Пробел включает ручник, Esc ставит игру на паузу.") : this.input.isTouch
-      ? "Газ, задний ход и руль на джойстике. Справа тормоз, ручник и нитро."
-      : "WASD или стрелки для вождения. Пробел включает ручник, Shift включает нитро, Esc ставит игру на паузу.";
+    const controls = PRODUCTION_SEASON
+      ? this.input.isTouch
+        ? "Машина разгоняется сама. Поворачивай рулём и используй кнопки «Тормоз», «Назад» и «Ручник». Значок паузы останавливает заезд."
+        : "Машина разгоняется сама. A / D или ← / → рулят, S / ↓ тормозит, R включает задний ход, пробел включает ручник, Esc ставит игру на паузу."
+      : this.practiceRun ? (this.input.isTouch ? "Джойстик управляет газом и рулём. Для торможения и ручника есть отдельные кнопки."
+        : "WASD или стрелки для вождения. Пробел включает ручник, Esc ставит игру на паузу.") : this.input.isTouch
+        ? "Газ, задний ход и руль на джойстике. Для торможения, ручника и нитро есть отдельные кнопки."
+        : "WASD или стрелки для вождения. Пробел включает ручник, Shift включает нитро, Esc ставит игру на паузу.";
     const activity = this.practiceRun ? [
       ["Дуга", TOKYO_DRIFT.hint],
       ["Цель", `Накопи ${String(PRACTICE_MIN_SECONDS).replace(".", ",")} с заноса между линиями и выезжай вперёд без касаний. Попытка длится ${PRACTICE_LIMIT} с.`],
@@ -3630,7 +3634,8 @@ export class Game {
       g.lineWidth = 3;
       g.stroke();
     }
-    const marker = this.seasonRun ? this.seasonMarker()?.point
+    const seasonTarget = this.seasonRun ? this.seasonMarker() : undefined;
+    const marker = this.seasonRun ? seasonTarget?.point
       : this.mode !== "drift-trial" ? this.order?.dest : undefined;
     if (marker && this.seasonRun?.state.plan.assistance === "navigation") {
       const layout = this.world.navigationLayout;
@@ -3651,7 +3656,8 @@ export class Game {
     }
     if (marker) {
       const pulse = 3 + Math.sin(performance.now() / 200) * 1;
-      g.fillStyle = this.radioRun?.phase === "transmitter" ? "#b899ff" : "#22ffcc";
+      g.fillStyle = seasonTarget?.kind === "stop" ? "#ffc64c" : seasonTarget?.kind === "finish" ? "#fff"
+        : this.radioRun?.phase === "transmitter" ? "#b899ff" : "#22ffcc";
       g.beginPath();
       g.arc(u(marker.x), v(marker.z), pulse + 1.5, 0, Math.PI * 2);
       g.fill();
@@ -3727,12 +3733,16 @@ export class Game {
   }
 
   suspendForRotation(): void {
+    this.rotationSuspended = true;
+    if (this.screen === "playing") this.showScreen("paused");
+    if (this.screen === "season-scene") this.audio.stopStoryAmbience();
     this.input.setDriving(false);
     this.audio.updateEngine(0, 0, 0);
     this.stop();
   }
 
   resumeAfterRotation(): void {
+    this.rotationSuspended = false;
     this.input.setDriving(this.screen === "playing" && !this.tutorialEl.open && this.saveStatus !== "conflict");
     this.acc = 0;
     this.start();
@@ -3751,13 +3761,13 @@ export class Game {
         return;
       }
       if (this.seasonRun.state.phase === "countdown") {
-        this.seasonCompetition?.step(dt, { ...this.input.update(), nitro: false }, this.world, true);
+        this.seasonCompetition?.step(dt, { ...this.input.update(false), nitro: false }, this.world, true);
         this.seasonRun.tickCountdown();
         this.countdownLeft = 1000 * this.seasonRun.countdownTicks / TICKS_PER_SECOND;
         if (this.countdownLeft === 0) this.updateCountdown();
       } else if (this.seasonRun.state.phase === "running") {
         if (this.seasonCompetition && this.countdownLeft > 0) {
-          this.seasonCompetition.step(dt, { ...this.input.update(), nitro: false }, this.world, true);
+          this.seasonCompetition.step(dt, { ...this.input.update(false), nitro: false }, this.world, true);
           this.countdownLeft = Math.max(0, this.countdownLeft - dt * 1000);
           if (this.countdownLeft < 1e-8) {
             this.countdownLeft = 0;
@@ -4088,7 +4098,8 @@ export class Game {
     }
     const { x, z, y, edgeId } = target.point;
     const height = y ?? this.world.roadSupportAt(x, z, Infinity, edgeId ? [edgeId] : undefined)?.height ?? 0;
-    this.world.setDestination(x, z, 0x22ffcc, target.radius, height);
+    this.world.setDestination(x, z, target.kind === "stop" ? 0xffc64c : 0x22ffcc, target.radius, height,
+      target.kind === "stop" ? "stop" : target.finishGate);
   }
 
   private stepSeasonAttempt(dt: number, run: SeasonRun): void {
@@ -4212,13 +4223,25 @@ export class Game {
   }
 
   private updateSeasonHud(run: SeasonRun): void {
-    const target = this.seasonMarker()?.point;
+    const marker = this.seasonMarker();
+    const target = marker?.point;
+    const stop = run.state.plan.family === "delivery"
+      ? activeDeliveryStops(run.state.plan.rules, run.state.delivery?.gates)[run.state.delivery?.stopIndex ?? 0] : undefined;
+    const { car, world } = this;
+    const { x, z } = car.pos;
+    const support = !car.replayAirborne && !car.isFlipping
+      ? world.roadSupportAt(x, z, car.airY, stop?.bay.edgeId ? [stop.bay.edgeId] : undefined) : null;
     const route = this.seasonCard?.route.crossingAlternatives;
     const activeCrossing = route && this.seasonGates?.nextGateIds.includes(route.level) ? this.world.crossing?.status : undefined;
     this.paintSeasonHud({
       attempt: run.state, title: this.seasonCard?.title ?? "",
       gatesComplete: currentStopGatesCleared(run.state) || this.seasonGates?.complete, competition: this.seasonCompetition,
-      speed: this.car.speed, cargo: this.car.cargo, nitro: this.nitroFuel,
+      speed: car.speed, cargo: car.cargo, nitro: this.nitroFuel,
+      countdown: this.countdownLeft > 0,
+      finish: marker?.kind === "finish",
+      touch: this.input.isTouch,
+      location: { x, z, layerId: support?.layerId ?? null, edgeId: support?.edgeId,
+        speed: car.vel.length(), heading: car.heading, brakeDeceleration: car.spec.brake * 0.68 },
       reverseGate: this.seasonCard?.route.gates?.some(gate => gate.gear === "reverse"
         && this.seasonGates?.nextGateIds.includes(gate.id)),
       balance: this.profile.money, hasTarget: !!target,
@@ -4790,7 +4813,7 @@ export class Game {
       this.hCombo.setAttribute("aria-label", "Подсказка тренировки дрифта");
       this.hComboTotal.textContent = `${(Math.floor(time * 10 + 1e-6) / 10).toFixed(1).replace(".", ",")} с`;
       this.hComboMultiplier.textContent = reached ? "✓" : `/ ${shortSeconds(target)} с`;
-      this.hComboStatus.textContent = this.schoolLesson === "follow" ? "Держи 5–15 м за Тимуром" : PRACTICE_PHASES[this.practiceRun.phase];
+      this.hComboStatus.textContent = this.schoolLesson === "follow" ? "Держи 5–15 м за Саней" : PRACTICE_PHASES[this.practiceRun.phase];
       this.hCombo.dataset.state = reached ? "banked" : this.practiceRun.phase === "hold" ? "live" : "ready";
       this.hCombo.style.setProperty("--combo-progress", String(Math.min(1, time / target)));
       return;
@@ -5043,7 +5066,6 @@ export class Game {
     document.removeEventListener("visibilitychange", this.visibilityChanged);
     if (PRODUCTION_SEASON) {
       window.removeEventListener("blur", this.pauseForBackground);
-      this.portraitOrientation.removeEventListener("change", this.pauseOnRotation);
     }
     window.removeEventListener("focus", this.refreshProfile);
     this.profileStore.dispose();

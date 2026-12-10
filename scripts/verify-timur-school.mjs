@@ -105,7 +105,7 @@ try {
   const wallet = (await readProfile()).wallet;
   await page.locator('[data-a="part:tires"]').click();
   await page.getByText("Больше бокового сцепления на входе и на выходе из дуги.", { exact: true }).waitFor();
-  await button("Школа Тимура").click();
+  await button("Школа Сани").click();
 
   const waitVisible = async (target, seconds) => {
     const deadline = Date.now() + 120000;
@@ -124,16 +124,9 @@ try {
       await button("Попробовать самому").click();
       await page.locator('.hud[data-practice="true"]').waitFor();
       await page.clock.runFor(3500);
-      await page.evaluate(() => {
-        document.querySelector("#tc-gas")?.dispatchEvent(new PointerEvent("pointerdown",
-          { pointerId: 31, pointerType: "touch", bubbles: true, cancelable: true }));
-      });
       await page.clock.runFor(1200);
       const moving = await page.evaluate(() => Boolean(window.__gameDebug?.practice?.()) && window.__gameProbe().x > 20);
-      assert(moving, "The manual touch attempt must move the car.");
-      await page.evaluate(() => document.querySelector("#tc-gas")?.dispatchEvent(new PointerEvent("pointerup", {
-        pointerId: 31, pointerType: "touch", bubbles: true, cancelable: true,
-      })));
+      assert(moving, "The touch attempt must accelerate after countdown without a gas pedal.");
       await waitVisible(practiceResult, 0.5);
       assert.equal(await practiceResult.locator(".result-lines li").count(), 1);
       await button("Повторить тренировку").click();

@@ -4,8 +4,9 @@ const files = import.meta.glob<string>("../../assets/story/*.webp", { query: "?u
 function art(name: string): string | undefined { return files[`../../assets/story/${name}.webp`]; }
 
 const portraitNames: Record<Speaker, string> = {
-  "Илья": "ilya", "Тимур": "timur", "Даша": "dasha", "Лера": "lera", "Кирилл": "kirill",
-  "Аня": "anya", "Мика Сато": "mika", "Ника": "nika", "Кэн": "ken", "Рустам": "rustam", "Вера": "vera",
+  "Лёха": "lyokha", "Саня": "sanya", "Соня": "sonya", "Лысый": "lysy", "Костян": "kostyan",
+  "Алёна": "alyona", "Андрюха": "andryukha", "Никитос": "tema", "Ржавый": "rzhavy",
+  "Дэнчик": "denchik", "Славик": "slavik", "Мика Сато": "mika", "Кэн": "ken",
 };
 const locations: Record<SceneId[0], string> = { K: "krasnodar", S: "sochi", Q: "kazan", P: "petersburg", Y: "yokohama", T: "tokyo" };
 const gestureScenes: Partial<Record<SceneId, string>> = { "K-A": "strap", "S-C": "phone", "Q-C": "schedule", "P-D": "signature", "Y-A": "tire", "T-D": "flag" };

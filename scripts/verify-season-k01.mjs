@@ -3,13 +3,14 @@ import assert from "node:assert/strict";
 import { driveBakery } from "./drive-bakery.mjs";
 import { mkdir } from "node:fs/promises";
 import { chromium } from "playwright";
+import { graphicsArgs } from "./verification-graphics.mjs";
 
 const origin = process.argv[2];
 const touchMode = process.argv.includes("--touch-yard");
 if (!origin) throw new Error("Pass the URL of a non-fixture Season development server.");
 const shots = process.env.SEASON_SCREENSHOTS;
 if (shots) await mkdir(shots, { recursive: true });
-const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+const browser = await chromium.launch({ args: graphicsArgs });
 try {
   const page = await browser.newPage({ viewport: { width: 830, height: 465 }, reducedMotion: "reduce", hasTouch: touchMode });
   page.setDefaultTimeout(45000);

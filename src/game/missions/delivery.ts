@@ -1,6 +1,13 @@
-import type { AttemptFrame, AttemptMetrics, DeliveryRules } from "./types";
+import type { AttemptFrame, AttemptMetrics, DeliveryBay, DeliveryRules, RoadPosition } from "./types";
 
 export const TICKS_PER_SECOND = 60;
+export const DELIVERY_STOP_SPEED = 1;
+
+export function isInDeliveryBay(position: RoadPosition, bay: DeliveryBay): boolean {
+  return position.layerId === bay.layerId
+    && (bay.edgeId === undefined || position.edgeId === bay.edgeId)
+    && Math.hypot(position.x - bay.x, position.z - bay.z) <= bay.radius;
+}
 
 export interface DeliveryState {
   stopIndex: number;
@@ -37,11 +44,8 @@ export function evaluateDelivery(state: DeliveryState, frame: AttemptFrame, rule
   if (!stop) return;
   const { position, speed } = frame;
   const { bay } = stop;
-  const inBay = position.layerId === bay.layerId
-    && (bay.edgeId === undefined || position.edgeId === bay.edgeId)
-    && Math.hypot(position.x - bay.x, position.z - bay.z) <= bay.radius
-    && (stop.requiredGates ?? []).every((gate) => state.gates.has(gate));
-  state.holdTicks = inBay && Math.abs(speed) <= 1 ? state.holdTicks + 1 : 0;
+  const inBay = isInDeliveryBay(position, bay) && (stop.requiredGates ?? []).every(gate => state.gates.has(gate));
+  state.holdTicks = inBay && Math.abs(speed) <= DELIVERY_STOP_SPEED ? state.holdTicks + 1 : 0;
   if (state.holdTicks < Math.ceil(stop.holdSeconds * TICKS_PER_SECOND)) return;
 
   const integrity = cargoIntegrity(frame.cargo, rules);

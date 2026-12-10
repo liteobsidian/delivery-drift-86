@@ -1,6 +1,6 @@
 import { hasArrived } from "../missions/campaign";
 import type { FreeOffer } from "../missions/content/free";
-import { CHAPTERS, STORY_BY_ID, type CityId } from "../missions/content/manifest";
+import { CHAPTERS, PILOTS, STORY_BY_ID, type CityId } from "../missions/content/manifest";
 import { getOfferCard, PUBLISHED_CONTENT } from "../missions/content/registry";
 import type { SeasonCard } from "../missions/season-entry";
 import type { ProfileRepository } from "../profile/repository";
@@ -366,8 +366,8 @@ export class SeasonNavigation {
     const art = optionalImage(homeArt("T"), "shift-home-art");
     if (art) section.prepend(art);
     body.append(
-      element("p", "shift-copy", "Аня гасит свет у ворот. Тимур проверяет крепления вишнёвой «семёрки» перед обратной перевозкой."),
-      element("p", "shift-copy", "Лера закрывает счёт за бокс. Даша отдаёт Мике непрерывную запись обеих ролей. В телефоне уже есть заказ из краснодарской пекарни и сообщение Кирилла о реванше."),
+      element("p", "shift-copy", "Алёна гасит свет у ворот. Саня проверяет крепления вишнёвой «семёрки» перед обратной перевозкой."),
+      element("p", "shift-copy", "Лёха закрывает счёт за бокс. Лысый подтверждает обратную перевозку, а Соня отдаёт Мике запись обеих ролей. В телефоне уже есть заказ из краснодарской пекарни и сообщение Костяна о реванше."),
       controls({ label: "К титрам", primary: true, action: () => this.go("season-credits") },
         { label: "К смене", action: () => this.go("season") }),
     );
@@ -377,9 +377,10 @@ export class SeasonNavigation {
     const { body } = panel(this.root, "Delivery Drift", "Титры");
     const list = element("dl", "shift-list");
     for (const [name, role] of [
-      ["Илья", "Водитель и курьер"], ["Аня", "Клубная программа и оборудование"],
-      ["Тимур", "Мастерская"], ["Лера", "Заявки и поездки"], ["Даша", "Фотографии и запись заездов"],
-      ["Кирилл, Ника, Рустам, Вера, Кэн и Мика Сато", "Заезды и площадки клуба"],
+      ["Лёха", "Водитель и курьер"], ["Алёна", "Клубная программа и оборудование"],
+      ["Саня", "Мастерская"], ["Лысый", "Заявки и поездки"], ["Соня", "Фотографии и запись заездов"],
+      [`${PILOTS.kirill}, ${PILOTS.nika}, ${PILOTS.rustam}, ${PILOTS.vera}, Кэн и Мика Сато`, "Заезды и площадки клуба"],
+      ["Андрюха и Дэнчик", "Подготовка заездов и помощь на площадках"],
     ]) {
       const row = element("div", "shift-item");
       row.append(element("dt", "", name), element("dd", "shift-copy", role));

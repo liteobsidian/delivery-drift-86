@@ -9,7 +9,27 @@ const chapters = [
   ["T", "tokyo", "Токио", "left", ["kirill", "kirill", "mika"]],
 ] as const;
 
-export const PILOTS = { kirill: "Кирилл", timur: "Тимур", nika: "Ника", rustam: "Рустам", vera: "Вера", ken: "Кэн", mika: "Мика" } as const;
+const pilotNames = {
+  kirill: ["Костян", "Кирилл"], timur: ["Саня", "Тимур"], nika: ["Никитос «Темщик»", "Ника"],
+  rustam: ["Ржавый", "Рустам"], vera: ["Славик", "Вера"], ken: ["Кэн", "Кэн"], mika: ["Мика", "Мика"],
+} as const;
+
+export const PILOTS = {
+  kirill: pilotNames.kirill[0], timur: pilotNames.timur[0], nika: pilotNames.nika[0],
+  rustam: pilotNames.rustam[0], vera: pilotNames.vera[0], ken: pilotNames.ken[0], mika: pilotNames.mika[0],
+};
+
+const currentNames = new Map<string, string>(Object.values(pilotNames).map(([label, saved]) => [saved, label]));
+const storedNames = new Map<string, string>(Object.values(pilotNames).map(([label, saved]) => [label, saved]));
+
+export function pilotDisplayName(name: string): string {
+  return currentNames.get(name) ?? name;
+}
+
+/** Older releases compare persisted launch plans by value, including the pilot label. */
+export function pilotStorageName(name: string): string {
+  return storedNames.get(name) ?? name;
+}
 
 export type CityId = typeof chapters[number][1];
 

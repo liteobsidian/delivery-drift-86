@@ -58,7 +58,8 @@ function sampleHud() {
   const thirdMoment = car.reduce((sum, [x, z, w]) => sum + w * ((x - cx) * dx + (z - cz) * dz) ** 3, 0);
   if (thirdMoment < 0) { dx = -dx; dz = -dz; }
   const unitsPerPixel = 348.5 / 150;
-  return { x: (cx + dx * (5 / 6) - 75) * unitsPerPixel,
+  return { objective: document.querySelector(".hud-season-objective")?.textContent ?? "",
+    x: (cx + dx * (5 / 6) - 75) * unitsPerPixel,
     z: (cz + dz * (5 / 6) - 75) * unitsPerPixel + 0.25,
     heading: Math.atan2(dx, dz), speed: Number.parseInt(speed.textContent, 10) / 5.4 };
 }
@@ -85,8 +86,7 @@ function guidance(pose, segment) {
   const hold = near && distance < 1.8;
   return { ...nearest, error, distance, remaining, keys: {
     ArrowLeft: !hold && error > 0.09, ArrowRight: !hold && error < -0.09,
-    ArrowUp: !hold && pose.speed < targetSpeed - 0.18,
-    ArrowDown: pose.speed > 0.95 && (hold || pose.speed > targetSpeed + 0.55),
+    ArrowDown: hold || pose.speed > targetSpeed + 0.35,
   } };
 }
 
@@ -94,12 +94,15 @@ async function drive(page) {
   const pressed = new Set();
   const hud = page.locator(".hud[data-season]");
   const trace = [];
-  let nextTrace = 0, segment = 0;
+  let nextTrace = 0, segment = 0, stopPrompt = false, receiving = false, sawAutoThrottle = false;
   const deadline = Date.now() + 210000;
   try {
     while (Date.now() < deadline && await hud.isVisible()) {
       const pose = await page.evaluate(sampleHud);
       if (pose) {
+        sawAutoThrottle ||= !pressed.size && pose.speed >= 2 && segment === 0;
+        stopPrompt ||= /остановись в жёлтой зоне|держи тормоз в жёлтой зоне/iu.test(pose.objective);
+        receiving ||= /держи тормоз · приёмка/iu.test(pose.objective);
         const decision = guidance(pose, segment);
         segment = decision.index;
         for (const [key, down] of Object.entries(decision.keys)) {
@@ -120,6 +123,9 @@ async function drive(page) {
       await page.waitForTimeout(38);
     }
     assert.ok(!(await hud.isVisible()), "The order did not settle before the drive deadline");
+    assert.ok(sawAutoThrottle, "The car did not accelerate with no keys held");
+    assert.ok(stopPrompt, "The HUD did not show an actionable stop instruction");
+    assert.ok(receiving, "The HUD did not show acceptance while the brake was held");
     try {
       await page.locator(".season-receipt-lines").getByText(/Оплата доставки/).waitFor({ timeout: 10000 });
     } catch (error) {

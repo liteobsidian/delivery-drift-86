@@ -61,16 +61,7 @@ class ReleaseTests(unittest.TestCase):
         self.assertEqual('manual', plan['source'])
         self.assertEqual('staging-dist-88-1', plan['artifact'])
 
-    def test_cleanup_is_only_for_same_repository_merged_pull_or_deleted_branch(self):
-        pull = {
-            'merged': True,
-            'head': {'ref': BRANCH, 'sha': SHA, 'repo': {'id': 42}},
-            'base': {'ref': 'main'},
-        }
-        event = {'repository': REPO, 'action': 'closed', 'pull_request': pull}
-        self.assertEqual('remove-merged', plan_event('pull_request_target', event)['action'])
-        pull['head']['repo'] = {'id': 43}
-        self.assertIsNone(plan_event('pull_request_target', event))
+    def test_delete_ignores_tags(self):
         event = {'repository': REPO, 'ref_type': 'branch', 'ref': BRANCH}
         self.assertEqual('remove-deleted', plan_event('delete', event)['action'])
         event['ref_type'] = 'tag'
@@ -98,10 +89,28 @@ class ReleaseTests(unittest.TestCase):
                 git('update-ref', f'refs/remotes/origin/{name}', sha)
             git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/main')
             event = {'repository': REPO, 'ref': 'refs/heads/main', 'before': before, 'after': after}
-            self.assertEqual([{
-                'action': 'remove-main', 'branch': 'feature/Лёд#2', 'sha': merged,
-                'slot': slot_for_branch('feature/Лёд#2'),
-            }], plan_main_push(event, cwd=repo))
+            def pull(branch, sha, repository):
+                return {
+                    'merged_at': '2026-12-10', 'merge_commit_sha': after,
+                    'head': {'ref': branch, 'sha': sha, 'repo': {'id': repository}},
+                    'base': {'ref': 'main'},
+                }
+
+            with patch('release.api', return_value=[
+                pull('feature/Лёд#2', merged, 42),
+                pull('feature/squashed', other, 42),
+                pull('feature/fork', advanced, 123),
+                dict(pull('feature/unmerged', advanced, 42), merged_at=None),
+                dict(pull('feature/old-association', advanced, 42), merge_commit_sha=before),
+            ]) as api:
+                self.assertEqual([{
+                    'action': 'remove-main', 'branch': 'feature/Лёд#2', 'sha': merged,
+                    'slot': slot_for_branch('feature/Лёд#2'),
+                }, {
+                    'action': 'remove-merged', 'branch': 'feature/squashed', 'sha': other,
+                    'slot': slot_for_branch('feature/squashed'),
+                }], plan_main_push(event, cwd=repo))
+                api.assert_called_once_with(f'/commits/{after}/pulls')
             event['before'] = '0' * 40
             self.assertEqual([], plan_main_push(event, cwd=repo))
 

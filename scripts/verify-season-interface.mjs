@@ -29,48 +29,57 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     if (shots) await page.screenshot({ path: `${shots}/${name}-home.png` });
 
     await page.keyboard.press("Enter");
-    await scene.getByText("Тимур", { exact: true }).waitFor();
+    await scene.getByText("Саня", { exact: true }).waitFor();
     await page.waitForFunction(() => document.querySelector(".shift-scene")?.getAttribute("aria-busy") !== "true");
-    await page.keyboard.press("Enter");
-    await scene.getByText("Илья", { exact: true }).waitFor();
-    await scene.getByText("Тимур протягивает Илье стяжной ремень.", { exact: true }).waitFor();
+    const initialFigure = await scene.locator(".shift-scene-figure").getAttribute("src");
+    if (shots) {
+      await scene.locator(".shift-scene-figure").evaluate(node => node.decode());
+      await page.screenshot({ path: `${shots}/${name}-opening.png` });
+    }
+    await page.mouse.click(100, 100);
+    await scene.getByText("Лёха", { exact: true }).waitFor();
+    await scene.getByText("Саня протягивает Лёхе стяжной ремень.", { exact: true }).waitFor();
     const still = scene.locator(".shift-gesture");
+    assert.notEqual(await still.getAttribute("src"), initialFigure);
     assert.equal(await still.evaluate(node => getComputedStyle(node).animationName), "none");
     assert.doesNotMatch(await still.getAttribute("src"), /motion/);
     if (shots) await page.screenshot({ path: `${shots}/${name}-gesture.png` });
 
     await page.reload();
     await page.getByRole("button", { name: "Продолжить смену", exact: true }).click();
-    await scene.getByText("Илья", { exact: true }).waitFor();
+    await scene.getByText("Лёха", { exact: true }).waitFor();
 
-    await page.route(/\/src\/assets\/story\/|\/assets\/(?:strap|flag|phone|signature|tire|schedule|ilya|timur|krasnodar)-.*\.webp/, route => route.request().resourceType() === "image" ? route.abort() : route.continue());
+    const storyImages = /\/src\/assets\/story\/|\/assets\/(?:strap|flag|phone|signature|tire|schedule|lyokha|sanya|krasnodar)-.*\.webp/;
+    await page.route(storyImages, route => route.request().resourceType() === "image" ? route.abort() : route.continue());
     await page.reload();
     await page.getByRole("button", { name: "Продолжить смену", exact: true }).click();
-    await scene.getByText("Илья", { exact: true }).waitFor();
+    await scene.getByText("Лёха", { exact: true }).waitFor();
     await page.waitForFunction(() => [...document.querySelectorAll(".shift-scene img")].every(node => node.hidden || !node.getAttribute("src")));
     await page.getByRole("button", { name: "Пропустить сцену", exact: true }).click();
     await page.getByRole("heading", { name: "До открытия", exact: true }).waitFor();
+    await page.unroute(storyImages);
     if (shots) await page.screenshot({ path: `${shots}/${name}-brief.png` });
 
     await page.getByRole("button", { name: "На старт", exact: true }).click();
     await page.locator(".hud[data-season]").waitFor();
     await page.locator(".race-countdown").waitFor({ state: "hidden" });
-    await page.locator("#tc-gas").waitFor({ state: "visible" });
+    await page.locator("#tc-reverse").waitFor({ state: "visible" });
     await page.evaluate(() => {
       const touch = (target, type, pointerId, clientX) => document.querySelector(target).dispatchEvent(new PointerEvent(type, {
         pointerId, pointerType: "touch", clientX, bubbles: true, cancelable: true,
       }));
       touch("#tc-wheel", "pointerdown", 10, 40);
       touch("#tc-wheel", "pointermove", 10, 90);
-      touch("#tc-gas", "pointerdown", 20, 630);
+      touch("#tc-reverse", "pointerdown", 20, 630);
       touch("#tc-brake", "pointerdown", 30, 550);
       touch("#tc-hb", "pointerdown", 40, 470);
       if (document.querySelectorAll("#touch-controls .on").length !== 3) throw new Error("pedals must hold independently");
       if (document.querySelector("#tc-wheel-knob").style.transform.includes("(0px,")) throw new Error("steering did not respond");
       touch("#tc-brake", "pointercancel", 30, 550);
       touch("#tc-hb", "lostpointercapture", 40, 470);
-      if (!document.querySelector("#tc-gas").classList.contains("on")) throw new Error("independent gas was cleared");
+      if (!document.querySelector("#tc-reverse").classList.contains("on")) throw new Error("independent reverse pointer was cleared");
       window.dispatchEvent(new Event("blur"));
+      window.dispatchEvent(new Event("focus"));
     });
     const pause = page.getByRole("heading", { name: "Пауза", exact: true });
     await pause.waitFor();
@@ -87,18 +96,35 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.getByRole("button", { name: /^Телефон/ }).click();
     await page.getByRole("button", { name: "Сцены", exact: true }).click();
     await page.getByText(/Пропущена/).waitFor();
-    await page.getByRole("button", { name: "Открыть сцену", exact: true }).click();
-    await scene.getByText("Тимур", { exact: true }).waitFor();
-    await page.getByRole("button", { name: "К журналу", exact: true }).click();
-    await page.getByRole("heading", { name: "Телефон", exact: true }).waitFor();
+    const rotate = page.getByRole("dialog", { name: "Поверните телефон" });
     await page.setViewportSize({ width: 375, height: 667 });
+    await rotate.waitFor();
+    await page.locator("#turn-phone:modal").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Открыть сцену", exact: true }).isVisible(), false);
+    await page.keyboard.press("Escape");
+    assert.equal(await rotate.isVisible(), true);
+    if (shots) await page.screenshot({ path: `${shots}/${name}-portrait-gate.png` });
+    await page.setViewportSize({ width: 667, height: 375 });
+    await rotate.waitFor({ state: "hidden" });
+    await page.locator("#turn-phone:modal").waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Открыть сцену", exact: true }).click();
+    await scene.getByText("Саня", { exact: true }).waitFor();
+    await page.touchscreen.tap(26, 160);
+    await scene.getByText("Лёха", { exact: true }).waitFor();
+    await page.keyboard.press("ArrowRight");
+    await scene.getByRole("button", { name: "Продолжить", exact: true }).waitFor();
+    if (shots) {
+      await scene.locator(".shift-scene-figure").evaluate(node => node.decode());
+      await page.screenshot({ path: `${shots}/${name}-journal-scene.png` });
+    }
+    await page.getByRole("button", { name: "К журналу", exact: true }).click();
     await page.getByRole("heading", { name: "Телефон", exact: true }).waitFor();
     assert.equal(await page.locator("#turn-phone").isVisible(), false);
     await page.getByRole("button", { name: "Квитанции", exact: true }).click();
     await page.getByText("Сохранённых квитанций пока нет.").waitFor();
     assert.deepEqual(errors, []);
     if (shots) await page.screenshot({ path: `${shots}/${name}-phone.png` });
-    console.log(`${name}: narrow landscape keyboard, saved scene after reload, missing artwork and audio, four touch pointers, blur/pause, journal and portrait phone.`);
+    console.log(`${name}: narrow landscape keyboard, saved scene after reload, missing artwork and audio, four touch pointers, blur/pause, journal retained beneath the portrait gate.`);
   } finally {
     await browser.close();
   }

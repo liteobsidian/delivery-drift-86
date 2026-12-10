@@ -1,3 +1,4 @@
+import { assertProductionBoundary } from "./verify-production-boundary.mjs";
 import { graphicsArgs } from "./verification-graphics.mjs";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -18,6 +19,7 @@ if (!values.dist || !["legacy", "season"].includes(values.release)) {
   throw new Error("Usage: node scripts/verify-production.mjs --dist <directory> [--release legacy|season] [--hashes <file>]");
 }
 const dist = resolve(values.dist);
+await assertProductionBoundary(dist);
 const mime = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript",

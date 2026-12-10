@@ -131,7 +131,7 @@ it("reports a strong contact, restarts the same K05 role, and does not settle th
   race.rival.dispose();
 });
 
-it("lets Кирилл pass a slower moving car in the marked K03 corridor and still finish the course", () => {
+it("lets Костян pass a slower moving car in the marked K03 corridor and still finish the course", () => {
   const scenario = K03_COMPETITION;
   if (scenario.family !== "sprint") throw new Error("Missing K03");
   const car = new Car(SEASON_STARTER_CAR);

@@ -1,10 +1,4 @@
-#turn-phone[open]{position:fixed;inset:0;width:100vw;height:100dvh;max-width:none;max-height:none;box-sizing:border-box;margin:0;padding:0;border:0;color:var(--paper);background:var(--ink) url("./assets/ui/turn-phone.webp") center/cover no-repeat;display:grid;align-items:end}
-#turn-phone::backdrop{background:var(--ink)}
-.turn-caption{padding:12vh max(24px,env(safe-area-inset-left)) max(9vh,env(safe-area-inset-bottom));background:linear-gradient(transparent,#0d102de8 40%);text-align:center}
-.turn-caption h2,.station-head h2,.garage-detail h3{font-family:"Arial Narrow",system-ui,sans-serif;font-style:italic;font-weight:950;letter-spacing:-.045em}
-.turn-caption h2{font-size:clamp(28px,8vw,52px);line-height:1.05;margin:16px 0 8px}.turn-caption p{font-size:15px;margin:0;color:#e4def3}
-.turn-caption i{display:inline-block;width:40px;height:20px;border:2px solid var(--signal-blue);border-radius:5px;box-shadow:inset 4px 0 var(--signal-blue)}
-@media(prefers-reduced-motion:no-preference){.turn-caption i{animation:quarter-turn 2.8s ease-in-out infinite}@keyframes quarter-turn{0%,16%{transform:rotate(-90deg)}55%,100%{transform:rotate(0)}}}
+.station-head h2,.garage-detail h3{font-family:"Arial Narrow",system-ui,sans-serif;font-style:italic;font-weight:950;letter-spacing:-.045em}
 .motor-garage{width:100%;height:100%;min-height:0;padding:0;gap:0;grid-template-rows:44px minmax(0,1fr) auto;background:transparent}
 .garage-header,.station-head{display:flex;align-items:center;gap:14px;padding:0 max(14px,env(safe-area-inset-right)) 0 max(12px,env(safe-area-inset-left));background:#12142eed;border-bottom:1px solid var(--edge)}
 .garage-header h2,.station-head h2{margin:0;color:var(--paper);font-size:clamp(21px,3vw,36px);font-weight:900;font-style:italic;letter-spacing:-.05em}
