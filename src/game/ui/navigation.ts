@@ -7,7 +7,7 @@ import { closeSeasonAttempt } from "../missions/season-storage";
 import type { ActiveSeasonAttempt, ProfileRepository } from "../profile/repository";
 import type { ProfileStore } from "../storage";
 import { projectDeliverySectors, projectJournal } from "../story/journal";
-import { homeArt } from "../story/media";
+import { homeArt, location as sceneLocation } from "../story/media";
 import { StoryPlayer } from "../story/player";
 import type { SceneId } from "../story/types";
 import type { GameScreen } from "../types";
@@ -18,7 +18,9 @@ import { bestCareerStars } from "./season-career-rating";
 import { renderSeasonCareer, type CareerSelection } from "./season-career";
 import { legacyArchive } from "./legacy-archive";
 import { recordDetails } from "../retention";
-import { WORLD_MAPS } from "../config";
+import { balance } from "../profile/model";
+import { cityProgress, instrumentIcon } from "./instruments";
+import { CARS, SEASON_STARTER_CAR, WORLD_MAPS } from "../config";
 import courtyardArt from "../../assets/ui/courtyard-dispatch.webp";
 import wordmarkArt from "../../assets/ui/delivery-drift-wordmark.webp";
 
@@ -158,6 +160,23 @@ export class SeasonNavigation {
   private renderHome(): void {
     const home = projectHome(this.store.snapshot);
     const { section, body } = panel(this.root, "Delivery Drift", home.city.name, "shift-home dispatch-home");
+    const { garage, wallet, career } = this.store.snapshot;
+    const current = garage.selectedCarId;
+    const car = current === SEASON_STARTER_CAR.glb && garage.ownedById[current]?.variant !== "legacyTurbo"
+      ? SEASON_STARTER_CAR : CARS.find(entry => entry.glb === current);
+    const bar = element("div", "shift-telemetry");
+    const funds = element("span", "shift-wallet", rubles(balance(wallet)));
+    funds.prepend(instrumentIcon("wallet"));
+    if (car) {
+      const vehicle = element("span", "shift-vehicle", car.name.split(" «")[0]);
+      vehicle.prepend(instrumentIcon("car"));
+      bar.append(vehicle);
+    }
+    const city = PUBLISHED_CONTENT.find(entry => entry.cityId === home.city.cityId);
+    if (city) bar.prepend(cityProgress(city, career));
+    bar.append(funds);
+    section.append(bar);
+    section.querySelector(".shift-context")!.prepend(instrumentIcon("pin"));
     const courtyard = home.city.cityId === "krasnodar" ? courtyardArt : undefined;
     const art = optionalImage(courtyard ?? homeArt(home.city.id), "shift-home-art", homeArt(home.city.id));
     if (art) section.prepend(art);
@@ -178,6 +197,7 @@ export class SeasonNavigation {
       primary: true, disabled: true, label: home.isFirst ? "Начать смену" : "Продолжить смену",
       action: () => this.continueShift(),
     });
+    next.querySelector("button")!.append(instrumentIcon("go"));
     ticket.append(next);
     void this.renderActiveAttempt(ticket, next.querySelector("button")!);
     const navigation = controls(
@@ -190,6 +210,16 @@ export class SeasonNavigation {
     );
     navigation.setAttribute("role", "navigation");
     navigation.setAttribute("aria-label", "Разделы смены");
+    const icons = ["delivery", "sprint", "career", "garage", "phone", "settings"] as const;
+    navigation.querySelectorAll("button").forEach((tab, index) => {
+      const kind = icons[index];
+      if (kind === "phone" && home.unread) {
+        tab.setAttribute("aria-label", tab.textContent!);
+        tab.replaceChildren("Телефон", element("span", "shift-badge", String(home.unread)));
+      }
+      tab.prepend(instrumentIcon(kind));
+      if (tab.disabled) tab.append(instrumentIcon("lock"));
+    });
     section.append(navigation);
   }
 
@@ -301,6 +331,11 @@ export class SeasonNavigation {
     const board = projectBoard(snapshot, kind, city);
     const { section, body, status } = panel(this.root, kind === "work" ? "Работа" : "Клуб",
       CHAPTERS.find(chapter => chapter.cityId === city)!.name, "dispatch-sheet");
+    const chapter = PUBLISHED_CONTENT.find(entry => entry.cityId === city);
+    if (chapter) {
+      section.style.setProperty("--district", `url("${homeArt(chapter.id)}")`);
+      section.querySelector(".shift-title")!.prepend(instrumentIcon(kind === "work" ? "delivery" : "sprint"));
+    }
     const available = PUBLISHED_CONTENT.filter(chapter => hasArrived(snapshot.career, chapter.cityId));
     if (available.length > 1) {
       const selector = element("select", "shift-city");
@@ -331,6 +366,7 @@ export class SeasonNavigation {
       }));
     }
     const footer = controls({ label: "К смене", action: () => this.go("season") });
+    footer.querySelector("button")!.prepend(instrumentIcon("back"));
     body.append(footer);
     const updateList = this.pagedList(list, `${kind}:${city}`, footer);
 
@@ -373,7 +409,10 @@ export class SeasonNavigation {
     node.append(element("p", "shift-copy", "base" in rules
       ? rules.stops.map(stop => stop.recipient).join(" · ")
       : `${card.mission.family === "tandem" ? "Тандем" : "Спринт"} · ${rules.rival}`));
-    node.append(element("p", "shift-amount", `${rules.timeLimit} с · ${rubles("base" in rules ? rules.base : rules.prize)}`), button(action));
+    const metrics = element("p", "shift-amount");
+    metrics.append(instrumentIcon("time"), `${rules.timeLimit} с`, instrumentIcon("wallet"),
+      rubles("base" in rules ? rules.base : rules.prize));
+    node.append(metrics, button(action));
     return node;
   }
 
@@ -403,7 +442,8 @@ export class SeasonNavigation {
   private renderPhone(): void {
     const snapshot = this.store.snapshot;
     const home = projectHome(snapshot);
-    const { body, status } = panel(this.root, "Телефон", home.city.name, "shift-phone dispatch-sheet");
+    const { section, body, status } = panel(this.root, "Телефон", home.city.name, "shift-phone dispatch-sheet");
+    section.querySelector(".shift-title")!.prepend(instrumentIcon("phone"));
     const tabs = element("nav", "shift-actions shift-tabs");
     tabs.setAttribute("aria-label", "Разделы телефона");
     for (const tab of Object.keys(phoneTabs) as PhoneTab[]) {
@@ -414,6 +454,7 @@ export class SeasonNavigation {
     body.append(tabs);
     const list = element("div", "shift-list");
     const footer = controls({ label: "К смене", action: () => this.go("season") });
+    footer.querySelector("button")!.prepend(instrumentIcon("back"));
     body.append(list, footer);
     const updateList = this.pagedList(list, `phone:${this.phoneTab}`, footer);
     const journal = projectJournal(snapshot);
@@ -556,6 +597,9 @@ export class SeasonNavigation {
 
   private sceneRow(note: ReturnType<typeof projectJournal>[number]): HTMLElement {
     const item = element("article", "shift-item");
+    const backdrop = sceneLocation(note.id);
+    item.classList.add("journal-entry");
+    item.style.setProperty("--district", `url("${backdrop.url}")`);
     const archive = note.state === "seen" || note.state === "skipped";
     item.append(element("p", "shift-context", `${note.place} · ${sceneState[note.state]}`), element("h2", "", note.title));
     if (note.decisionOpen) item.append(element("p", "shift-copy", "Решение открыто."));

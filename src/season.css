@@ -349,27 +349,45 @@
   bottom: calc(24px + env(safe-area-inset-bottom));
 }
 #touch-controls.independent-pedals #tc-nitro {
-  position: absolute;
-  display: grid;
-  place-items: center;
-  box-sizing: border-box;
-  width: var(--pedal-space);
-  height: 44px;
-  font: 800 11px/1 system-ui, sans-serif;
-  letter-spacing: .03em;
-  color: #eff1f4;
-  text-shadow: 0 1px 3px #000;
+  position:absolute;
+  display:grid;
+  align-content:center;
+  justify-items:center;
+  gap:2px;
+  box-sizing:border-box;
+  width:var(--pedal-space);
+  height:var(--pedal-space);
+  bottom:calc(var(--control-bottom) + var(--pedal-space) + 10px);
+  right:calc(10px + env(safe-area-inset-right));
+  border-radius:50%;
+  border:1px solid #afeaffbb;
+  background:radial-gradient(ellipse at 42% 30%,#22567b,#0a1c30e8 61%,#030f19);
+  color:#e8fbff;
+  box-shadow:0 4px 12px #030b18ad, inset 0 0 12px #1299f765;
+  font:italic 800 clamp(10px,2.5dvh,13px)/1 var(--race-display);
+  text-shadow:0 0 8px #21dcff;
 }
-#touch-controls.independent-pedals #tc-nitro {
-  bottom: calc(var(--control-bottom) + var(--pedal-space) + 10px);
-  right: calc(10px + env(safe-area-inset-right));
-  border: 1px solid #8291a7;
-  border-bottom: 3px solid #4c5c74;
-  border-radius: 3px;
-  background: linear-gradient(155deg, #394659, #242d3b 85%);
-  color: #f2d9d0;
+#touch-controls.independent-pedals #tc-nitro::before {
+  content:"";
+  width:42%;
+  height:calc(var(--pedal-space) * .38);
+  background:linear-gradient(145deg,white 25%,#42e5ff 75%);
+  clip-path:polygon(55% 0,95% 0,61% 40%,88% 40%,20% 100%,38% 55%,9% 55%);
 }
-#touch-controls.independent-pedals #tc-nitro.on { transform: translateY(2px); background: #96412c; }
+#touch-controls.independent-pedals #tc-nitro::after {
+  content:"";
+  position:absolute;
+  inset:2px;
+  border-radius:50%;
+  background:conic-gradient(from 180deg,#59edff var(--charge,100%),#4a6179 var(--charge,100%));
+  mask:radial-gradient(closest-side,transparent calc(100% - 4px),black calc(100% - 3px));
+}
+#touch-controls.independent-pedals #tc-nitro.on {
+  transform:scale(.94);
+  background:radial-gradient(ellipse at 48% 40%,#1bdffc,#0d8acf 47%,#06408e);
+  box-shadow:0 0 22px #20ddffed, inset 0 0 9px #8dfaff;
+}
+#touch-controls.independent-pedals #tc-nitro.empty { filter:grayscale(1); opacity:.72; }
 .hud[data-season="true"] :is(.hud-top, .hud-lap-split, .hud-pause),
 #game-root:has(.hud[data-season="true"]) #minimap {
   border-color: #8999af99;

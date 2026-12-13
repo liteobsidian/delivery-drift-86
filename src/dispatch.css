@@ -1,16 +1,41 @@
-/* Season stationery, used by the dispatch desk and the race result. */
+/* Shared palette for the season interface. The race canvas stays visible in the garage. */
+#ui-overlay {
+  --dash-night: #09121e;
+  --dash-panel: linear-gradient(118deg, #1a2a3bf7 0%, #0c1522fa 70%);
+  --dash-line: #89b6d337;
+  --dash-text: #f3f8ff;
+  --dash-secondary: #b1c2d4;
+  --dash-copper: #ff955d;
+  --dash-blue: #70ebff;
+  --dash-action: linear-gradient(112deg, #ffbb7a, #ff7b44 86%);
+  --dash-road: linear-gradient(100deg, #07111ef7, #09162582 65%, #070c18c4),
+    url("./assets/ui/night-street.webp") center / cover no-repeat, #08121f;
+  --dash-cut: polygon(0 0, 100% 0, 100% calc(100% - 9px), calc(100% - 9px) 100%, 0 100%);
+}
+.instrument-icon {
+  display:inline-block;
+  flex: none;
+  width:1.28em;
+  height:1.28em;
+  vertical-align:middle;
+  fill:none;
+  stroke:currentColor;
+  stroke-width:1.8;
+  stroke-linecap:round;
+  stroke-linejoin:round;
+}
 .screen-wrap:has(> :is(.dispatch-home, .dispatch-sheet, .dispatch-brief, .dispatch-receipt, .dispatch-settings, .dispatch-pit, .dispatch-roster)) {
-  --dispatch-paper: #e4e6e9;
-  --dispatch-ink: #222831;
-  --dispatch-muted: #4b5668;
-  --dispatch-rule: #8994a6;
-  --dispatch-accent: #a93821;
-  --dispatch-stock: #cdd5e0;
-  --dispatch-type: "Arial Narrow", "Roboto Condensed", Arial, sans-serif;
-  --dispatch-mono: "Courier New", monospace;
+  --dispatch-paper: var(--dash-night);
+  --dispatch-ink: var(--dash-text);
+  --dispatch-muted: var(--dash-secondary);
+  --dispatch-rule: var(--dash-line);
+  --dispatch-accent: var(--dash-copper);
+  --dispatch-stock: #203145;
+  --dispatch-type: system-ui, sans-serif;
+  --dispatch-mono: ui-monospace, monospace;
   --dispatch-inset: clamp(9px, 2.8dvh, 22px);
   color: var(--dispatch-ink);
-  background: #191e25;
+  background: var(--dash-road);
   padding: max(var(--dispatch-inset), env(safe-area-inset-top)) max(var(--dispatch-inset), env(safe-area-inset-right)) max(var(--dispatch-inset), env(safe-area-inset-bottom)) max(var(--dispatch-inset), env(safe-area-inset-left));
   box-sizing: border-box;
   overflow: auto;
@@ -24,22 +49,22 @@
   --shift-caption: var(--dispatch-muted);
   position: relative;
   box-sizing: border-box;
-  width: min(100%, 980px);
+  width: min(100%, 1100px);
   padding: clamp(13px, 3.8dvh, 30px) clamp(13px, 2.7vw, 35px);
   margin: auto;
   border: 0;
   border-radius: 0;
-  border-top: 4px solid var(--dispatch-accent);
-  background: repeating-linear-gradient(3deg, #22305107 0 1px, transparent 1px 5px), var(--dispatch-paper);
+  border-top: 0;
+  background: var(--dash-panel);
   color: var(--dispatch-ink);
-  box-shadow: 0 4px 24px #0a111675;
+  box-shadow: 0 26px 90px #030811b0, inset 0 0 0 1px var(--dispatch-rule);
   font: 400 clamp(12px, 2dvh, 16px)/1.35 var(--dispatch-type);
 }
 
 #ui-overlay :is(.dispatch-sheet, .dispatch-brief, .dispatch-receipt, .dispatch-settings) :is(.shift-title, h2) {
   margin: 0;
   color: var(--dispatch-ink);
-  font: 900 clamp(24px, 5.2dvh, 48px)/.98 var(--dispatch-type);
+  font: italic 800 clamp(24px, 5.2dvh, 48px)/1 var(--race-display);
   letter-spacing: -.035em;
   text-transform: uppercase;
 }
@@ -60,30 +85,30 @@
   border: 1px solid var(--dispatch-rule);
   border-radius: 0;
   color: var(--dispatch-ink);
-  background: #d9dfe7;
+  background: #213247;
   box-shadow: none;
   font: bold clamp(12px, 1.85dvh, 15px)/1.12 var(--dispatch-type);
   text-transform: none;
 }
 
 :is(.dispatch-home, .dispatch-sheet, .dispatch-brief, .dispatch-receipt, .dispatch-settings, .dispatch-pit, .dispatch-roster) :is(.shift-button.is-primary, .btn.primary) {
-  background: var(--dispatch-accent);
-  border-color: var(--dispatch-accent);
-  color: #f5f7fa;
+  background: var(--dash-action);
+  border-color: transparent;
+  color: #1d130d;
 }
 
 :is(.dispatch-home, .dispatch-sheet, .dispatch-brief, .dispatch-receipt, .dispatch-settings, .dispatch-pit, .dispatch-roster) :is(.shift-button, .btn):hover:not(:disabled) {
-  background: var(--dispatch-ink);
-  color: #f5f7fa;
+  background: #31475e;
+  color: #fff;
 }
 
 #ui-overlay .screen-wrap > :is(.dispatch-home, .dispatch-sheet, .dispatch-brief, .dispatch-receipt, .dispatch-settings, .dispatch-pit, .dispatch-roster) :focus-visible {
-  outline: 2px solid #a93821;
+  outline: 2px solid var(--dash-blue);
   outline-offset: 2px;
 }
 
 :is(.dispatch-sheet, .dispatch-brief, .dispatch-receipt) :is(.shift-status, [data-season-status]) {
-  color: #8c3528;
+  color: #ffaf94;
   font-size: .9em;
   margin: .25em 0 0;
 }
@@ -97,12 +122,13 @@
   display: grid;
   align-content: end;
   grid-template-areas: "city" "brand" "ticket" "switch";
+  grid-template-columns: minmax(0, 1fr);
   gap: clamp(7px, 1.6dvh, 18px);
   height: 100%;
   min-height: 100%;
   padding: max(10px, env(safe-area-inset-top)) max(clamp(16px, 4vw, 64px), env(safe-area-inset-right)) max(clamp(12px, 4dvh, 30px), env(safe-area-inset-bottom)) max(clamp(16px, 4vw, 64px), env(safe-area-inset-left));
   color: #eef1f7;
-  background: #191e25;
+  background: var(--dash-night);
 }
 .dispatch-home::before { background: linear-gradient(90deg, #10181cdf 0%, #111b229e 36%, transparent 76%), linear-gradient(0deg, #11181de8, transparent 49%); }
 .dispatch-home .shift-home-art { object-position: 63% 55%; }
@@ -136,34 +162,18 @@
   grid-template-columns: 1fr auto;
   grid-template-areas: "label actions" "title actions";
   align-items: center;
-  gap: 1px clamp(8px, 2vw, 26px);
+  gap: 2px clamp(14px, 3.2vw, 52px);
   width: fit-content;
   max-width: 100%;
-  padding: .45em .55em .45em .8em;
+  padding: .55em .55em .55em 1em;
   color: var(--dispatch-ink);
-  background: var(--dispatch-paper);
-  border-inline-start: 4px solid var(--dispatch-accent);
+  background: linear-gradient(112deg,#15283afc,#0a1422da);
+  border-inline-start: 3px solid var(--dispatch-accent);
 }
 .dispatch-home-ticket > .shift-context { grid-area: label; margin: 0; }
 .dispatch-home-ticket > .shift-current { grid-area: title; font: bold clamp(14px, 2.8dvh, 24px)/1.1 var(--dispatch-type); margin: 0; }
 .dispatch-home-ticket > .shift-actions { grid-area: actions; margin: 0; }
 .dispatch-home .shift-button.is-primary { min-width: 0; }
-.dispatch-home > .shift-actions {
-  grid-area: switch;
-  display: flex;
-  justify-content: start;
-  gap: 0;
-  margin: 0;
-}
-.dispatch-home > .shift-actions > .shift-button {
-  background: #1c242eed;
-  color: #eef1f7;
-  border-color: #7b899d;
-  border-inline-end-width: 0;
-  padding-inline: clamp(9px, 2.4vw, 30px);
-}
-.dispatch-home > .shift-actions > .shift-button:last-child { border-inline-end-width: 1px; }
-.dispatch-home > .shift-actions > .shift-button:disabled { opacity: 1; background: #2b323f; color: #c8cfd9; }
 .dispatch-home .shift-copy { margin: 4px 0 0; font-size: .8rem; }
 
 .dispatch-sheet .shift-list {
@@ -187,7 +197,7 @@
 #ui-overlay .dispatch-sheet .shift-item h2 {
   margin: 0;
   color: var(--dispatch-ink);
-  font: 850 clamp(16px, 3.2dvh, 26px)/1.05 var(--dispatch-type);
+  font: italic 800 clamp(16px, 3.2dvh, 26px)/1.05 var(--race-display);
 }
 .dispatch-sheet :is(.shift-item .shift-copy, .shift-item .shift-context, .shift-amount) { margin: 0; line-height: 1.24; }
 .dispatch-sheet .shift-item > button { margin-top: auto; }
@@ -216,7 +226,7 @@
 }
 .dispatch-stats dt { font: bold .83em/1.1 var(--dispatch-mono); text-transform: uppercase; }
 .dispatch-stats dd { font: 850 clamp(13px, 3.15dvh, 28px)/1.08 var(--dispatch-type); letter-spacing: -.03em; margin: .2em 0 0; overflow-wrap: anywhere; }
-.dispatch-route { padding: .42em .6em; background: #d5dbe4; border: 1px solid var(--dispatch-rule); min-width: 0; }
+.dispatch-route { padding: .42em .6em; background: #101f30; border: 1px solid var(--dispatch-rule); min-width: 0; }
 .dispatch-route-head { display: flex; justify-content: space-between; gap: .5em; }
 .dispatch-route-head span:last-child { color: var(--dispatch-muted); }
 .dispatch-diagram {
@@ -302,18 +312,15 @@
 .dispatch-pit .pit-rack button { border-radius: 0; background-color: #29313e; color: #e9eef4; border-color: #68778c; }
 .dispatch-pit .pit-rack button[aria-pressed=true] { border-color: #f5b39a; box-shadow: inset 0 -3px #f5b39a; background-color: #613d37; }
 .dispatch-pit .pit-detail, .dispatch-roster .garage-display .garage-detail {
-  --dispatch-ink: #222831;
-  --dispatch-accent: #a93821;
-  --dispatch-rule: #8994a6;
-  background: #e4e6e9;
+  background: var(--dash-panel);
   color: var(--dispatch-ink);
   border-color: var(--dispatch-rule);
 }
 .dispatch-pit .pit-readout :is(small, h3, p, .pit-stat, .pit-missing, b, em),
 .dispatch-roster .garage-detail :is(h3, p, dt, dd, dd small, .garage-status, .garage-role, a) { color: var(--dispatch-ink); }
 .dispatch-pit .pit-install { background: var(--dispatch-accent); border-color: var(--dispatch-accent); color: #f5f7fa; clip-path: none; }
-.dispatch-pit .pit-install[disabled] { background: #cdd5e0; color: #4b5668; border-color: var(--dispatch-rule); }
-.dispatch-roster .garage-inspection .garage-specs > div { background: #cdd5e0; border-color: #8994a6; }
+.dispatch-pit .pit-install[disabled] { background: var(--dispatch-stock); color: var(--dispatch-muted); border-color: var(--dispatch-rule); }
+.dispatch-roster .garage-inspection .garage-specs > div { background: var(--dispatch-stock); border-color: var(--dispatch-rule); }
 
 @media (orientation: landscape) and (max-height: 400px) {
   #ui-overlay .screen-wrap > .dispatch-settings { padding-block: 8px; }
@@ -328,7 +335,7 @@
 
 #ui-overlay .screen-wrap:is([data-screen^="season"], [data-screen="result"]):has(> :is(.dispatch-sheet, .dispatch-brief, .dispatch-receipt)) {
   padding: max(var(--dispatch-inset), env(safe-area-inset-top)) max(var(--dispatch-inset), env(safe-area-inset-right)) max(var(--dispatch-inset), env(safe-area-inset-bottom)) max(var(--dispatch-inset), env(safe-area-inset-left));
-  background: #191e25;
+  background: var(--dash-road);
 }
 #ui-overlay .screen-wrap :is(.dispatch-brief, .dispatch-receipt) .shift-actions .btn { width: auto; min-width: 0; letter-spacing: 0; }
 #ui-overlay .screen-wrap .dispatch-brief .shift-actions .btn.primary { min-width: min(32%, 160px); }
@@ -377,8 +384,8 @@
   align-items: baseline;
   gap: clamp(8px, 2.4vw, 25px);
   padding: clamp(7px, 2dvh, 20px) clamp(11px, 2.6vw, 33px);
-  background: #242b35;
-  border-bottom: 3px solid var(--dispatch-accent);
+  background: #111f2e;
+  border-bottom: 1px solid var(--dispatch-rule);
 }
 .dispatch-brief > header .shift-context { color: #ff9870; flex-shrink: 0; }
 .dispatch-brief-grid {
@@ -565,8 +572,8 @@
 }
 
 #ui-overlay :is(.dispatch-pit, .dispatch-roster) :is(.pit-head, .garage-header) {
-  background: #242b35;
-  border-bottom: 3px solid var(--dispatch-accent);
+  background: #111f2e;
+  border-bottom: 1px solid var(--dispatch-rule);
 }
 #ui-overlay .dispatch-roster .garage-header h2,
 #ui-overlay .dispatch-pit .pit-head strong {
@@ -581,8 +588,8 @@
   color: #f5f7fa;
 }
 #ui-overlay :is(.dispatch-pit, .dispatch-roster) :is(.pit-rack, .garage-picker) {
-  background: #242b35;
-  border-top: 1px dashed #758197;
+  background: #111f2e;
+  border-top: 1px solid var(--dispatch-rule);
 }
 #ui-overlay .dispatch-roster :is(.garage-tab, .garage-arrow) {
   background: #29313e;
@@ -592,15 +599,15 @@
 }
 #ui-overlay .dispatch-roster .garage-roster .garage-tab[aria-pressed=true],
 #ui-overlay .dispatch-pit .pit-rack button[aria-pressed=true] {
-  background: var(--dispatch-accent);
-  border-color: #f5b39a;
+  background: linear-gradient(#482e26,#302322);
+  border-color: var(--dash-copper);
 }
 #ui-overlay .dispatch-roster .garage-specs > div {
   border-radius: 0;
 }
 #ui-overlay :is(.dispatch-pit, .dispatch-roster) .showroom-message {
   color: #f5f7fa;
-  background: #242b35;
+  background: #111f2e;
   border: 1px solid #68778c;
   border-radius: 0;
 }
@@ -625,63 +632,6 @@
 }
 @media (orientation: landscape) and (max-height: 335px) {
   #ui-overlay .dispatch-brief-info:has(.dispatch-reply) > .dispatch-brief-photo { min-height: 62px; }
-}
-
-.dispatch-wordmark { filter: grayscale(1); }
-
-/* The dispatch desk and the instruments use the same copper and dark enamel. */
-.dispatch-home::before {
-  background: linear-gradient(90deg, #0d151ded, #1019227a 40%, transparent 76%),
-    linear-gradient(0deg,#080e16e8, transparent 56%);
-}
-#ui-overlay .dispatch-home > .shift-context {
-  display:flex;
-  align-items:center;
-  gap:12px;
-  color:#ffc89e;
-  letter-spacing:.25em;
-}
-.dispatch-home > .shift-context::before {
-  content:"";
-  width:40px;
-  height:3px;
-  background:#ff7f46;
-  transform:skewX(-26deg);
-}
-.dispatch-home .dispatch-wordmark { width:min(100%,57dvh); }
-.dispatch-home .dispatch-home-ticket {
-  background:linear-gradient(100deg,#151f29ed,#101820ba);
-  color:#fff9ed;
-  border-left:3px solid #ff864f;
-  box-shadow:inset 0 1px #ffffff38,inset 0 -1px #ffffff20;
-  padding:.55em .65em .55em 1em;
-  gap:4px clamp(22px,6vw,88px);
-}
-.dispatch-home-ticket .shift-context {color:#e5b699;}
-.dispatch-home .dispatch-home-ticket .shift-button.is-primary {
-  background:linear-gradient(115deg,#ffae73,#ff784a);
-  color:#251510;
-  border:none;
-  font-weight:900;
-  padding-inline:1.55em;
-  outline-color:#ffc59f;
-}
-.dispatch-home .dispatch-home-ticket .shift-button.is-primary:hover {background:#ffe5c4;}
-.dispatch-home > .shift-actions > .shift-button {
-  background:#0b141db0;
-  border:0;
-  border-top:1px solid #dfefff38;
-  border-bottom:1px solid #dfefff38;
-}
-.dispatch-home > .shift-actions > .shift-button:hover {
-  border-top-color:#ff9660;
-  background:#29303acf;
-}
-.dispatch-home > .shift-actions > .shift-button:disabled {background:#131b2599; color:#909da9}
-@media(min-height:520px) and (min-width:880px){
-  #ui-overlay .dispatch-home {gap:clamp(16px,3dvh,38px);padding-bottom:7dvh;}
-  .dispatch-home .shift-button {font-size:15px;min-height:50px;}
-  .dispatch-home .dispatch-home-ticket {padding:.8em .85em .8em 1.25em;}
 }
 
 #game-root .hud[data-season="true"]::before {

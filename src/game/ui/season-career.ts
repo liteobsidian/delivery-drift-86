@@ -1,3 +1,4 @@
+import { cityProgress, instrumentIcon as icon } from "./instruments";
 import { getMissionAccess } from "../missions/campaign";
 import type { CityId } from "../missions/content/manifest";
 import { PUBLISHED_CONTENT } from "../missions/content/registry";
@@ -7,30 +8,9 @@ import type { SeasonProfile } from "../profile/model";
 import courtyardArt from "../../assets/ui/courtyard-dispatch.webp";
 import { button, element, optionalImage } from "./elements";
 
-const symbols = {
-  delivery: "M3 7l9-4 9 4v10l-9 4-9-4z M3 7l9 4 9-4 M12 11v10 M7.5 5l9 4",
-  sprint: "M5 22V3 M5 4c5-4 9 4 15 0v11c-6 4-10-4-15 0 M10 3v10 M15 5v10 M5 9c5-4 9 4 15 0",
-  tandem: "M3 21l5-5c4-4-2-6 2-10l3-3 M11 21l5-5c4-4-2-6 2-10l3-3",
-  lock: "M7 11V8a5 5 0 0 1 10 0v3 M5 11h14v10H5z M12 15v2",
-  repeat: "M4 10a8 8 0 1 1 1 8 M4 4v6h6",
-  down: "m6 9 6 6 6-6",
-  left: "M19 12H5m7-7-7 7 7 7",
-  right: "M5 12h14m-7-7 7 7-7 7",
-} as const;
 const families: Record<MissionFamily, string> = { delivery: "Доставка", sprint: "Спринт", tandem: "Тандем" };
 const perPage = 3;
 const cityArt = import.meta.glob<string>("../../assets/ui/career-*.webp", { query: "?url", import: "default", eager: true });
-
-function icon(symbol: keyof typeof symbols): SVGSVGElement {
-  const ns = "http://www.w3.org/2000/svg";
-  const svg = document.createElementNS(ns, "svg");
-  svg.setAttribute("viewBox", "0 0 24 24");
-  svg.setAttribute("aria-hidden", "true");
-  const path = document.createElementNS(ns, "path");
-  path.setAttribute("d", symbols[symbol]);
-  svg.append(path);
-  return svg;
-}
 
 export function careerStarRow(count: number): HTMLElement {
   const stars = element("span", "career-stars");
@@ -57,7 +37,7 @@ export function renderSeasonCareer(
   const artwork = element("div", "career-image");
   const back = button({ label: "К смене", action: actions.back });
   back.classList.add("career-back");
-  back.prepend(icon("left"));
+  back.prepend(icon("back"));
   const cityPicker = element("div", "career-city-picker");
   const heading = element("h1", "", "Карьера");
   heading.id = "career-title";
@@ -88,7 +68,7 @@ export function renderSeasonCareer(
   count.setAttribute("aria-live", "polite");
   const previous = button({ label: "", action: () => move(-1) });
   previous.setAttribute("aria-label", "Предыдущая страница");
-  previous.append(icon("left"));
+  previous.append(icon("back"));
   const next = button({ label: "", action: () => move(1) });
   next.setAttribute("aria-label", "Следующая страница");
   next.append(icon("right"));
@@ -111,6 +91,8 @@ export function renderSeasonCareer(
     const city = PUBLISHED_CONTENT.find(entry => entry.cityId === selection.city)!;
     const fallback = city.cityId === "krasnodar" ? courtyardArt : homeArt(city.id);
     const art = optionalImage(cityArt[`../../assets/ui/career-${city.cityId}.webp`] ?? fallback, "", fallback);
+    cityPicker.querySelector(".city-progress")?.remove();
+    cityPicker.prepend(cityProgress(city, career));
     artwork.replaceChildren(...(art ? [art] : []));
     updateStages();
   }

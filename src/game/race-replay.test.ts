@@ -172,3 +172,50 @@ it("cuts across a real round reset without drawing intermediate movement", () =>
   replay.render(0, camera);
   expect(player.shown.x).toBe(0);
 });
+
+it("loops the live result through recorded highlights, then opens the full tape from zero", () => {
+  const replay = new SeasonReplay();
+  const vehicle = carForReplay();
+  const camera = new PerspectiveCamera();
+  let restored = false;
+  let trafficX = 0;
+  replay.reset({
+    readReplayFrame: () => Float32Array.of(vehicle.racePose.x),
+    applyReplayFrame: (a, b, t) => { trafficX = a[0] + (b[0] - a[0]) * t; },
+    restoreReplayFrame: () => { restored = true; },
+  });
+  for (let frame = 0; frame <= 500; frame++) {
+    vehicle.state.airborne = frame >= 70 && frame < 88;
+    vehicle.racePose.x = Math.min(140, Math.max(0, frame - 40) * .5);
+    replay.capture(frame / 20, vehicle.car);
+  }
+  expect(replay.beginPreview(() => true)).toBe(true);
+  let wraps = 0;
+  for (let i = 0; i < 320; i++) {
+    const time = replay.time;
+    const fade = replay.renderPreview(.1, camera);
+    expect(fade).toBeGreaterThanOrEqual(0);
+    expect(fade).toBeLessThanOrEqual(1);
+    expect(trafficX).toBeCloseTo(vehicle.shown.x);
+    if (replay.time < time) wraps++;
+    expect(replay.time).toBeLessThan(17);
+  }
+  expect(wraps).toBeGreaterThan(1);
+  replay.stop();
+  expect(replay.previewing).toBe(false);
+  expect(restored).toBe(true);
+  expect(vehicle.shown.x).toBe(140);
+  replay.begin(() => true);
+  replay.render(0, camera);
+  expect(vehicle.shown.x).toBe(0);
+  expect(replay.duration).toBe(25);
+});
+
+it("leaves a stationary finish still, with manual playback available", () => {
+  const replay = new SeasonReplay();
+  const vehicle = carForReplay();
+  replay.capture(0, vehicle.car);
+  replay.capture(15, vehicle.car);
+  expect(replay.beginPreview(() => true)).toBe(false);
+  expect(replay.available).toBe(true);
+});

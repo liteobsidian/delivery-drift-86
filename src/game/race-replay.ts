@@ -292,7 +292,31 @@ interface SeasonFrame {
   segment: number;
 }
 
+// Pick real action and the approach to the finish, excluding countdowns, long
+// stationary tails and teleports between tandem rounds. Keep the full tape intact.
+function resultClips(frames: readonly SeasonFrame[]): Clip[] {
+  const clips: Clip[] = [];
+  for (let first = 0; first < frames.length;) {
+    let end = first + 1;
+    while (end < frames.length && frames[end].segment === frames[first].segment) end++;
+    const segment = frames.slice(first, end);
+    const origin = segment[0].player;
+    const finish = segment[segment.length - 1].player;
+    const start = segment.findIndex(({ player }) => Math.hypot(player.x - origin.x, player.z - origin.z) > .3);
+    if (start >= 0) {
+      let last = segment.length - 1;
+      while (last > start && Math.hypot(segment[last].player.x - finish.x, segment[last].player.z - finish.z) < .3) last--;
+      const poses = segment.slice(Math.max(0, start - 4), last + 11)
+        .map(({ player, time, slip, shot }) => ({ ...player, time, slip, shot }));
+      clips.push(...highlightClips(poses).filter(clip => clip.to - clip.from >= .65));
+    }
+    first = end;
+  }
+  return clips.slice(-5);
+}
+
 export class SeasonReplay {
+  private montage?: { clips: Clip[]; index: number; elapsed: number };
   private frames: SeasonFrame[] = [];
   private player?: ReplayVehicle;
   private rival?: ReplayVehicle;
@@ -334,9 +358,37 @@ export class SeasonReplay {
 
   begin(cameraAt: (position: Vector3) => boolean): boolean {
     if (!this.available) return false;
+    this.montage = undefined;
     this.cameraAt = cameraAt;
     this.seek(0);
     return true;
+  }
+
+  beginPreview(cameraAt: (position: Vector3) => boolean): boolean {
+    const clips = resultClips(this.frames);
+    if (!clips.length || !this.begin(cameraAt)) return false;
+    this.montage = { clips, index: 0, elapsed: 0 };
+    this.seek(clips[0].from);
+    return true;
+  }
+
+  get previewing(): boolean { return !!this.montage; }
+
+  renderPreview(dt: number, camera: PerspectiveCamera): number {
+    const reel = this.montage;
+    if (!reel) return 0;
+    let clip = reel.clips[reel.index];
+    const rate = clip.rate * .82;
+    if (this.time + dt * rate >= clip.to) {
+      reel.index = (reel.index + 1) % reel.clips.length;
+      clip = reel.clips[reel.index];
+      reel.elapsed = 0;
+      this.seek(clip.from);
+    }
+    const step = dt * clip.rate * .82;
+    reel.elapsed += step;
+    this.render(step, camera);
+    return cutFade(reel.elapsed, clip.to - clip.from, true, true);
   }
 
   seek(time: number): void {
@@ -346,6 +398,7 @@ export class SeasonReplay {
 
   stop(): void {
     if (!this.cameraAt) return;
+    this.montage = undefined;
     const finish = this.frames.at(-1)!;
     this.player?.applyReplayPose(finish.player);
     if (finish.rival) this.rival?.applyReplayPose(finish.rival);
@@ -379,7 +432,10 @@ export class SeasonReplay {
     const yaw = player.heading + (a.shot === "drift" ? a.slip * 0.55 : 0);
     const distance = mix(10.3, 7.5, sweep) + Math.min(span, 24) * 0.65;
     const height = (a.shot === "jump" ? 2.5 : 3.8) + Math.min(span, 24) * 0.23;
-    this.placeCamera(yaw + angle * side, distance, height);
+    // A lower, tighter three-quarter shot leaves the left side for the results.
+    const previewAngle = this.montage && a.shot === "follow" ? mix(.55, 1.28, sweep) : angle;
+    const push = this.montage && !rival ? .77 : 1;
+    this.placeCamera(yaw + previewAngle * side, distance * push, height * push);
     if (!this.cameraAt(this.cameraTarget)) {
       this.placeCamera(yaw - angle * side, distance, height);
       if (!this.cameraAt(this.cameraTarget)) this.placeCamera(yaw, distance * 0.65, height + 5);

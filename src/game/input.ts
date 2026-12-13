@@ -25,6 +25,7 @@ export class Input {
   private keyboardDownAction: "brake" | "reverse" | null = null;
   private brakeTouch: number | null = null;
   private hb = false;
+  private nitroButton?: HTMLDivElement;
   private nitroTouch: number | null = null;
   private readonly releaseTouchPointers: (() => void)[] = [];
 
@@ -121,6 +122,13 @@ export class Input {
     return { ...this.state };
   }
 
+  showNitroFuel(amount: number): void {
+    const button = this.nitroButton;
+    if (!button) return;
+    button.style.setProperty("--charge", Math.round(amount) + "%");
+    button.classList.toggle("empty", amount <= 0);
+  }
+
   setDriving(active: boolean): void {
     this.driving = active;
     if (!active) this.clear();
@@ -158,6 +166,10 @@ export class Input {
     const nitro = document.createElement("div");
     nitro.id = "tc-nitro";
     nitro.textContent = "НИТРО";
+    if (this.independentTouch) {
+      this.nitroButton = nitro;
+      nitro.setAttribute("aria-label", "НИТРО");
+    }
     root.appendChild(nitro);
 
     const onPointer = (

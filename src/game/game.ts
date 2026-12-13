@@ -319,6 +319,7 @@ export class Game {
   private readonly seasonReplay = new SeasonReplay();
   private seasonReplayTime = 0;
   private seasonReplayPaused = false;
+  private previewPaused = false;
   private raceStartingAchievements = new Set<string>();
   private chaseTimedOut = 0;
   private orderId = 1;
@@ -854,6 +855,7 @@ export class Game {
       this.effects.group.visible = true;
     }
     if (this.screen === "result" && s !== "result") {
+      this.stopResultPreview();
       this.finishReplay.stop();
       this.renderer.domElement.style.opacity = "";
     }
@@ -1221,6 +1223,22 @@ export class Game {
       canSeeBoards: !history, school: !history && !success,
     });
     if (!history && this.seasonReplay.available) {
+      if (nav && !this.reducedMotion.matches && this.startReplay(true)) {
+        const panel = this.screenEl.querySelector<HTMLElement>(".dispatch-receipt")!;
+        panel.classList.add("with-preview");
+        this.previewPaused = false;
+        const toggle = document.createElement("button");
+        toggle.type = "button";
+        toggle.className = "preview-toggle";
+        toggle.textContent = "Повтор";
+        toggle.setAttribute("aria-label", "Пауза фонового повтора");
+        toggle.onclick = () => {
+          this.previewPaused = !this.previewPaused;
+          toggle.classList.toggle("stopped", this.previewPaused);
+          toggle.setAttribute("aria-label", this.previewPaused ? "Продолжить фоновый повтор" : "Пауза фонового повтора");
+        };
+        panel.append(toggle);
+      }
       const watch = el("button", "btn", "Смотреть повтор") as HTMLButtonElement;
       watch.type = "button";
       watch.dataset.a = "season-watch";
@@ -1248,17 +1266,35 @@ export class Game {
     });
   }
 
-  private openSeasonReplay(): void {
-    if (!this.seasonRun?.result || !this.seasonReceipt || this.seasonOperation) return;
+  private startReplay(preview: boolean): boolean {
     const probe = new THREE.Vector3();
     const velocity = new THREE.Vector3();
-    if (!this.seasonReplay.begin(position => {
+    const clear = (position: THREE.Vector3) => {
       probe.copy(position);
       this.world.collideBuildings(probe, 0.35, velocity.set(1, 0, 1), position.y);
       return probe.distanceToSquared(position) < 0.0001;
-    })) return;
-    this.seasonReplayPaused = this.reducedMotion.matches;
+    };
+    const started = preview ? this.seasonReplay.beginPreview(clear) : this.seasonReplay.begin(clear);
+    if (!started) return false;
     this.world.hideDestination();
+    return true;
+  }
+
+  private stopResultPreview(): void {
+    if (!this.seasonReplay.previewing) return;
+    this.seasonReplay.stop();
+    this.camera.clearViewOffset();
+    this.renderer.domElement.style.opacity = "";
+    this.effects.group.visible = true;
+    this.screenEl.querySelector(".with-preview")?.classList.remove("with-preview");
+    this.screenEl.querySelector(".preview-toggle")?.remove();
+  }
+
+  private openSeasonReplay(): void {
+    if (!this.seasonRun?.result || !this.seasonReceipt || this.seasonOperation) return;
+    this.stopResultPreview();
+    if (!this.startReplay(false)) return;
+    this.seasonReplayPaused = this.reducedMotion.matches;
     this.effects.group.visible = false;
     this.showScreen("race-replay");
   }
@@ -1319,6 +1355,7 @@ export class Game {
   }
 
   private clearSeasonAttempt(): void {
+    this.stopResultPreview();
     this.seasonReplay.reset();
     if (this.activeWorld) this.world.hideDestination();
     this.seasonRun = undefined;
@@ -1898,6 +1935,18 @@ export class Game {
         ${owned ? "" : '<button type="button" class="btn test-drive" data-a="test-drive">Пробный заезд</button>'}
         ${PRODUCTION_SEASON ? '<button type="button" class="btn test-drive garage-compare" data-a="garage-compare">Сравнить на полигоне</button>' : ""}
       </div>`;
+    if (PRODUCTION_SEASON) {
+      // The reference is the best stock value in the showroom. Shorter sprint times are better.
+      const fleet = CAR_CATALOG.map(({ id }) => this.garageCarSpec(id));
+      const scores = [
+        tuned.topSpeed / Math.max(...fleet.map(spec => spec.topSpeed)),
+        Math.min(...fleet.map(timeTo100)) / timeTo100(tuned),
+        tuned.grip / Math.max(...fleet.map(spec => spec.grip)),
+      ];
+      detail.querySelectorAll<HTMLElement>(".garage-specs > div").forEach((stat, index) => {
+        stat.style.setProperty("--score", Math.min(100, scores[index] * 100) + "%");
+      });
+    }
     this.bindScreen({
       "test-drive": () => this.startTestDrive(car),
       "car-notes": () => {
@@ -4458,6 +4507,7 @@ export class Game {
     const route = this.seasonCard?.route.crossingAlternatives;
     const activeCrossing = route && this.seasonGates?.nextGateIds.includes(route.level) ? this.world.crossing?.status : undefined;
     const slip = Math.atan2(Math.abs(car.vel.x*Math.cos(car.heading)-car.vel.z*Math.sin(car.heading)),Math.max(1,car.speed));
+    this.input.showNitroFuel(this.nitroFuel);
     this.paintSeasonHud({
       condition: car.hp, speedRatio: Math.abs(car.speed)/car.spec.topSpeed,
       angle: car.speed > 5 ? Math.round(slip*180/Math.PI) : 0,
@@ -5187,6 +5237,15 @@ export class Game {
       return;
     }
     if (this.screen === "result") {
+      if (this.reducedMotion.matches) this.stopResultPreview();
+      if (this.seasonReplay.previewing) {
+        const w = this.viewportWidth, h = this.viewportHeight;
+        this.camera.setViewOffset(w, h, -.215 * w, .055 * h, w, h);
+        const fade = this.seasonReplay.renderPreview(this.previewPaused ? 0 : dt, this.camera);
+        this.renderer.domElement.style.opacity = String(1 - fade);
+        this.drawRaceFrame(dt);
+        return;
+      }
       if (this.reducedMotion.matches) this.finishReplay.stop();
       const fade = this.finishReplay.render(dt, this.camera);
       this.renderer.domElement.style.opacity = fade ? String(1 - fade) : "";
@@ -5237,8 +5296,9 @@ export class Game {
   }
 
   private drawRaceFrame(dt: number): void {
-    if (this.screen !== "race-replay") this.traffic.render(this.screen === "result" ? 1 : Math.min(1, this.acc / (1 / 60)));
-    this.effects.group.visible = this.screen !== "race-replay";
+    const replay = this.screen === "race-replay" || this.seasonReplay.previewing;
+    if (!replay) this.traffic.render(this.screen === "result" ? 1 : Math.min(1, this.acc / (1 / 60)));
+    this.effects.group.visible = !replay;
     for (const part of this.debris) part.visible=this.effects.group.visible;
     this.effects.update(this.screen==="playing" ? dt : 0, this.camera.quaternion);
     this.probe ??= studioProbe(this.renderer);

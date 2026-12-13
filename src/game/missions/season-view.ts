@@ -1,3 +1,4 @@
+import { instrumentIcon } from "../ui/instruments";
 import { careerGoal, careerStars } from "../ui/season-career-rating";
 import { careerStarRow } from "../ui/season-career";
 import { PILOTS } from "./content/manifest";
@@ -149,6 +150,8 @@ export function renderSeasonBrief(root: HTMLElement, card: SeasonCard, busy: boo
     ? `${rules.base.toLocaleString("ru-RU")} ₽ · ${rules.stops.map(stop => stop.recipient).join(", ")}`
     : `${rules.prize.toLocaleString("ru-RU")} ₽ · ${rules.rival}`}`;
   if (options) {
+    root.querySelector('[data-a="season-start"]')!.append(instrumentIcon("go"));
+    root.querySelector('[data-a="back"]')!.prepend(instrumentIcon("back"));
     const competition = card.route.competition;
     const time = competition?.family === "tandem" ? `${competition.roleTimeLimit} с на проезд` : `${Math.round(rules.timeLimit)} с`;
     const conditions = root.querySelector(".shift-brief-conditions")!;
@@ -261,14 +264,33 @@ export function renderSeasonPaused(root: HTMLElement, busy: boolean, error: stri
   root.style.display = "flex";
   root.innerHTML = `<section class="${season ? "shift-panel shift-pause" : "panel"}" aria-labelledby="season-pause-title">
     <h2 id="season-pause-title">Пауза</h2>
-    ${season ? `<p>${touch ? "Джойстик вверх — газ, в стороны — руль. Вниз — торможение и задний ход. Для приёмки держи педаль «Тормоз»."
-      : "W / ↑ газ · A / D или ← / → руль · S / ↓ тормоз · повторное S / ↓ после остановки включает задний ход · пробел ручник · Shift нитро при разгоне вперёд · Esc пауза"}</p>` : ""}
+    ${season ? '<p class="pause-help"></p>' : ""}
     <p role="status" data-season-status></p>
     <button type="button" class="btn primary" data-a="resume">Продолжить</button>
     <button type="button" class="btn" data-a="retry">Заново</button>
     ${season ? '<button type="button" class="btn" data-a="season-settings">Настройки</button>' : ""}
     <button type="button" class="btn" data-a="quit">Отменить заезд</button>
   </section>`;
+  if (season) {
+    const icons = ["play", "repeat", "settings", "quit"] as const;
+    root.querySelectorAll(".shift-pause button").forEach((button, i) => button.prepend(instrumentIcon(icons[i])));
+    root.querySelector("#season-pause-title")!.prepend(instrumentIcon("pause"));
+    const help = root.querySelector(".pause-help")!;
+    if (touch) {
+      help.textContent = "Джойстик вверх — газ, в стороны — руль. Вниз — торможение и задний ход. Для приёмки держи педаль «Тормоз».";
+    } else {
+      const bindings = [
+        ["W / ↑", "Газ"], ["A / D или ← / →", "Руль"], ["S / ↓", "Тормоз"],
+        ["S / ↓", "Повторно после остановки — задний ход"], ["Пробел", "Ручник"],
+        ["Shift", "Нитро при разгоне вперёд"], ["Esc", "Пауза"],
+      ];
+      for (const [key, description] of bindings) {
+        const row = element("span");
+        row.append(element("kbd", "", key), " " + description);
+        help.append(row);
+      }
+    }
+  }
   showSeasonOperation(root, busy, error);
 }
 
@@ -328,6 +350,10 @@ export function renderSeasonResult(root: HTMLElement, result: RaceResult, receip
       <button type="button" class="btn" data-a="quit">${options?.fromPhone ? "К квитанциям" : options?.fromCareer ? "К карьере" : options ? "К смене" : "К заданиям"}</button>
     </div>
   </section>`;
+  if (options) {
+    root.querySelector<HTMLElement>(".dispatch-receipt")!.dataset.outcome = result.status;
+    root.querySelector(".dispatch-receipt > .shift-context")!.prepend(instrumentIcon("sprint"));
+  }
   const statusLabels = { completed: "Заказ принят", won: "Победа", tied: "Ничья", lost: "Поражение", failed: "Сход" } as const;
   const reasons: Record<string, string> = {
     destroyed: "Машина уничтожена", flooded: "Машина затонула", timeout: "Время вышло",
@@ -383,6 +409,7 @@ export function renderSeasonResult(root: HTMLElement, result: RaceResult, receip
     const title = labels[line.kind] + (options ? ` · ${localSource(line.kind, line.source)}` : "");
     if (options) row.append(element("span", "", title), element("strong", "", amount));
     else row.textContent = `${title} · ${amount}`;
+    if (line.amount < 0) row.classList.add("deduction");
     lines.append(row);
   }
   const zero = receipt.zeroReason === "rewardClaimed" ? "Выплата за это задание уже получена. "
