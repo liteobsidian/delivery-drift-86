@@ -1,3 +1,4 @@
+import { deck } from "./deck";
 import * as THREE from "three";
 import type { RoadPath } from "./map-layouts";
 
@@ -11,26 +12,21 @@ export function buildElevatedRoads(roads: readonly RoadPath[], surface: THREE.Ma
   const quad = (vertices: number[], a: Vertex, b: Vertex, c: Vertex, d: Vertex) => {
     vertices.push(...a, ...b, ...c, ...c, ...d, ...a);
   };
-  for (const { points, width, elevations, openSpans, edgeStripeColor = 0xd7d8ca } of roads) {
+  for (const road of roads) {
+    const { points, width, elevations, openSpans, edgeStripeColor = 0xd7d8ca } = road;
     if (!elevations?.some(y => y > 0)) continue;
     const stripes = stripePositions.get(edgeStripeColor) ?? [];
     stripePositions.set(edgeStripeColor, stripes);
-    const directions = points.slice(1).map((b, i) => {
-      const a = points[i];
-      const length = Math.hypot(b.x - a.x, b.z - a.z);
-      return { x: (b.z - a.z) / length, z: (a.x - b.x) / length };
-    });
-    const normals = points.map((_, i) => {
-      const a = directions[i === 0 ? 0 : i - 1], b = directions[Math.min(i, directions.length - 1)];
-      const denominator = 1 + a.x * b.x + a.z * b.z;
-      return { x: (a.x + b.x) / denominator, z: (a.z + b.z) / denominator };
-    });
-    const vertex = (i: number, offset: number, elevation = elevations[i] + 0.022): Vertex =>
-      [points[i].x + normals[i].x * offset, elevation, points[i].z + normals[i].z * offset];
+    const { sections } = deck(road);
+    const vertex = (i: number, offset: number, elevation = elevations[i] + 0.022): Vertex => {
+      const [left, center, right] = sections[i];
+      return [center.x + (right.x-left.x)*offset/width, elevation, center.z + (right.z-left.z)*offset/width];
+    };
     for (let i = 0; i + 1 < points.length; i++) {
       if (elevations[i] === 0 && elevations[i + 1] === 0) continue;
       const left = -width / 2, right = width / 2;
-      quad(deckPositions, vertex(i, left), vertex(i + 1, left), vertex(i + 1, right), vertex(i, right));
+      quad(deckPositions, vertex(i, left), vertex(i + 1, left), vertex(i + 1, 0), vertex(i, 0));
+      quad(deckPositions, vertex(i, 0), vertex(i + 1, 0), vertex(i + 1, right), vertex(i, right));
       for (const side of [left, right]) {
         const open = openSpans?.includes(i);
         const underside = open ? 0.7 : Infinity;

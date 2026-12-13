@@ -266,7 +266,7 @@ export class SeasonNavigation {
 
   private renderCareer(): void {
     const home = projectHome(this.store.snapshot);
-    this.careerSelection ??= { city: home.city.cityId, page: 0 };
+    this.careerSelection ??= { city: home.city.cityId };
     const screen = "season-career";
     const update = renderSeasonCareer(this.root, this.store.snapshot.career, this.careerSelection, {
       back: () => this.go("season"),
@@ -546,8 +546,8 @@ export class SeasonNavigation {
     const art = optionalImage(homeArt("T"), "shift-home-art");
     if (art) section.prepend(art);
     body.append(
-      element("p", "shift-copy", "Алёна гасит свет у ворот. Саня проверяет крепления вишнёвой «семёрки» перед обратной перевозкой."),
-      element("p", "shift-copy", "Лёха закрывает счёт за бокс. Лысый подтверждает обратную перевозку, а Соня отдаёт Мике запись обеих ролей. В телефоне уже есть заказ из краснодарской пекарни и сообщение Костяна о реванше."),
+      element("p", "shift-copy", "В самолёте Алёна достаёт из рюкзака две пачки чипсов и протягивает Лёхе наушник."),
+      element("p", "shift-copy", "«С третьей серии, Лёш. Я тебе все скачала». На телефоне последнее сообщение от Сани. «Четверг, в семь. И чайник захвати»."),
       controls({ label: "К титрам", primary: true, action: () => this.go("season-credits") },
         { label: "К смене", action: () => this.go("season") }),
     );

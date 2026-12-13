@@ -15,8 +15,7 @@
   transition: background-color .16s, color .16s, border-color .16s, filter .16s;
 }
 #ui-overlay :is(.dispatch-home,.dispatch-sheet,.dispatch-brief,.dispatch-receipt,.shift-pause,.dispatch-roster,.shift-choices) :is(.btn.primary,.shift-button.is-primary):not(:disabled),
-#ui-overlay .dispatch-pit .dispatch-pit-operations .pit-install:not(:disabled),
-#ui-overlay .career-stage[data-access=available] .shift-button {
+#ui-overlay .dispatch-pit .dispatch-pit-operations .pit-install:not(:disabled) {
   background: var(--dash-action);
   border-color: #ffc286;
   color: #21150f;
@@ -618,27 +617,6 @@
 }
 
 /* Career progression, mixer and conversations. */
-.career-sheet {
-  --career-rust:var(--dash-copper);
-  --career-muted:var(--dash-secondary);
-  --career-paper:var(--dash-text);
-  --career-line:var(--dash-line);
-  --career-action:#203345;
-  --career-action-hover:#30485e;
-  background:var(--dash-night);
-  width:100%;
-  height:100%;
-}
-.career-route { background:var(--dash-panel); }
-.career-stage[data-access=available] { border-color:#ff925e80; background:linear-gradient(100deg,#a956303d,transparent); }
-.career-stage[data-access=available] .career-step { background:#df733515; font:italic 800 clamp(15px,3.8vmin,32px)/1 var(--race-display); }
-.career-stage[data-access=locked] h2 { color:#b7c5d5; }
-.career-sheet .career-pagination .shift-button { background:#1d3043; color:var(--dash-blue); border-color:var(--dash-line); }
-.career-city-picker .city-progress { width:max-content; color:var(--dash-blue); margin-bottom:.45em; }
-.career-city-picker svg { top:auto; bottom:.45em; transform:none; }
-.career-city-select { font-family:var(--race-display); font-style:italic; color:white; }
-.career-city-select option { background:#152538; }
-.career-stars { color:#54667b; }
 #ui-overlay .dispatch-settings .dh-header { border-color:var(--dash-line); }
 #ui-overlay .dispatch-settings .dh-mixer { color:var(--dash-text); }
 .dispatch-settings .dh-mixer .shift-preferences { background:#0b15237d; }
@@ -732,18 +710,29 @@
   .dispatch-route-head { font-size:9px; }
   #ui-overlay .dispatch-route-options .shift-button { font-size:11px; padding-inline:2px; min-height:32px; }
   .dispatch-brief .shift-actions { padding-block:2px; }
-  .career-sheet { grid-template-columns: .7fr 1.3fr; --career-inset:9px; }
-  .career-sheet .career-route { padding-block:4px; }
-  #ui-overlay .career-route h1 { font-size:23px; margin-bottom:3px; }
-  .career-sheet .career-stage { padding-block:2px; gap:4px; }
-  .career-sheet .career-details { gap:1px; }
-  .career-sheet .career-details h2 { font-size:13px; }
-  .career-sheet .career-footer { margin-top:3px; }
-  .career-sheet .career-city-select { font-size:19px; min-height:36px; }
   #ui-overlay .dispatch-roster .garage-inspection { gap:1px; align-content:start; }
   #ui-overlay .dispatch-roster .garage-specs div { padding:2px 3px; }
   #ui-overlay .dispatch-roster .garage-inspection h3 { font-size:16px; }
   #ui-overlay .dispatch-roster .dispatch-car-info.btn { min-height:27px; padding:.1em .45em; }
   #ui-overlay .dispatch-pit .pit-car { padding:6px; }
   #ui-overlay .dispatch-pit .pit-car button { font-size:11px; min-height:36px; margin:0; }
+}
+
+/* Carry the final camera shot into the darkened replay without a saving-dialog flash. */
+@media (prefers-reduced-motion:no-preference) {
+  @keyframes finish-shutter {
+    0% { background:#060f1b00; box-shadow:inset 0 0 0 #070f1900; }
+    38% { background:#060f1b22; }
+    100% { background:#060f1b; box-shadow:inset 0 0 16vmin #070f19; }
+  }
+  @keyframes finish-reveal { from { opacity:1 } to { opacity:0 } }
+  @keyframes finish-panel { from { opacity:0; transform:translateX(-3.2vw) } }
+  #ui-overlay .screen-wrap.finishing[data-screen=season-saving] { animation:finish-shutter .59s ease-in both; }
+  .finishing[data-screen=season-saving] > .panel { animation:enter-menu .24s .85s backwards; }
+  #ui-overlay .screen-wrap[data-screen=result]:has(.dispatch-receipt)::after {
+    content:""; position:fixed; inset:0; pointer-events:none; z-index:12; background:#060f1b;
+    animation:finish-reveal .43s ease-out both;
+  }
+  #ui-overlay .screen-wrap .dispatch-receipt { animation:finish-panel .52s cubic-bezier(.15,.74,.24,1) .06s backwards; }
+  .dispatch-receipt .shift-actions { animation:enter-menu .32s ease-out .24s backwards; }
 }

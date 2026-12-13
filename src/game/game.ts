@@ -371,6 +371,7 @@ export class Game {
   private seasonReceipt?: ConfirmedReceipt;
   private seasonHistoryResult?: RaceResult;
   private seasonOperation = false;
+  private finishStart?: number;
   private seasonError = "";
   private countdownLeft = 0;
   private countdownFrameTime?: number;
@@ -1542,9 +1543,16 @@ export class Game {
     if (!run || !repository || this.seasonOperation || run.state.phase !== "settling") return;
     this.seasonOperation = true;
     this.seasonError = "";
+    const animate = this.screen === "playing" && !this.reducedMotion.matches;
+    this.finishStart = animate ? performance.now() : undefined;
     this.showScreen("season-saving");
+    this.screenEl.classList.toggle("finishing",animate);
     try {
-      const saved = await commitSeasonAttempt(repository, run);
+      // Persist immediately, even if the player backgrounds the game mid-fade.
+      const [saved] = await Promise.all([
+        commitSeasonAttempt(repository, run),
+        animate ? new Promise(resolve => setTimeout(resolve, 620)) : undefined,
+      ]);
       if (this.disposed) return;
       if (!saved) {
         this.seasonError = "Не удалось сохранить результат. Повтори сохранение.";
@@ -1559,6 +1567,8 @@ export class Game {
       console.error("Could not save the season attempt", error);
       this.seasonError = "Не удалось сохранить результат. Повтори сохранение.";
     } finally {
+      this.finishStart = undefined;
+      this.screenEl.classList.remove("finishing");
       this.seasonOperation = false;
       if (!this.disposed) {
         if (this.screen === "season-saving") this.renderSeasonSaving();
@@ -4335,6 +4345,10 @@ export class Game {
     const notice = this.notices.current;
     this.notices.update(dt);
     if (this.notices.current !== notice) this.updateToast();
+    if (Math.abs(this.car.speed)<1 && !this.car.replayAirborne && this.car.airY<.3) {
+      const secret = this.world.streetStops.visit(this.car.pos.x,this.car.pos.z);
+      if (secret) this.toast(secret);
+    }
     const crossingWasClosed = this.world.crossing?.status.closed;
     this.world.update(dt);
     if (this.seasonCard?.route.crossingAlternatives && this.world.crossing?.status.closed !== crossingWasClosed) {
@@ -4439,6 +4453,7 @@ export class Game {
   private resetStreet() {
     this.effects.reset();
     this.world.roadworks.reset();
+    this.world.guardrails.reset();
     for (const part of this.debris) {
       this.scene.remove(part);
       part.geometry.dispose();
@@ -5223,6 +5238,20 @@ export class Game {
       this.readyFlagged = true;
       (window as unknown as { __GAME_READY__: boolean }).__GAME_READY__ = true;
     }
+    if (this.screen === "season-saving" && this.finishStart !== undefined) {
+      const t = Math.min(.62,(performance.now()-this.finishStart)/1000);
+      // The final pose is visual only. Keep the judged run and replay immutable.
+      const car = this.car;
+      if (car.hp===0 && car.replayAirborne) {
+        car.group.position.copy(car.pos).addScaledVector(car.vel,t*.39);
+        car.group.position.y=Math.max(0,car.airY-t*t*8);
+      }
+      this.world.guardrails.update(dt*.45);
+      if (t<.62) this.camera.fov -= 9*dt;
+      this.camera.updateProjectionMatrix();
+      this.drawRaceFrame(dt);
+      return;
+    }
     // Season menus and scenes already draw their own backgrounds.
     if (PRODUCTION_SEASON && this.screen.startsWith("season") && !this.showroomStage) return;
     if (SHOWROOM_SCREENS.has(this.screen)) {
@@ -5281,8 +5310,9 @@ export class Game {
       this.camera.position.x += (Math.random() - .5) * this.shake * .32;
       this.camera.position.y += (Math.random() - .5) * this.shake * .28;
     }
+    this.activeWorld?.clipChaseCamera(this.camera.position,car.pos.x,car.airY,car.pos.z);
     const ahead = 5.2 - intro*4.9;
-    this.camera.lookAt(this.camLook.set(car.pos.x + fx*ahead, 1.28 + this.chaseHeight*.83 - intro*.48, car.pos.z + fz*ahead));
+    this.camera.lookAt(this.camLook.set(car.pos.x + fx*ahead, 1.28 + this.chaseHeight - intro*.48, car.pos.z + fz*ahead));
     if (motion) this.camera.rotateZ(-.038 * Math.sin(slip));
     if (this.freeCam) {
       this.camera.position.set(this.freeCam[0], this.freeCam[1], this.freeCam[2]);
@@ -5300,7 +5330,7 @@ export class Game {
     if (!replay) this.traffic.render(this.screen === "result" ? 1 : Math.min(1, this.acc / (1 / 60)));
     this.effects.group.visible = !replay;
     for (const part of this.debris) part.visible=this.effects.group.visible;
-    this.effects.update(this.screen==="playing" ? dt : 0, this.camera.quaternion);
+    this.effects.update(this.screen==="playing" ? dt : this.finishStart !== undefined ? dt*.45 : 0, this.camera.quaternion);
     this.probe ??= studioProbe(this.renderer);
     this.car.reflect(this.probe.texture);
     this.seasonCompetition?.rival.reflect(this.probe.texture);

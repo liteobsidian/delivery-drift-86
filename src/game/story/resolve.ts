@@ -4,7 +4,8 @@ import type { ResolvedScene, SceneId, SceneState } from "./types";
 
 // Existing profiles store these lines as prose. Preserve the chosen reply and update its cast.
 const legacyClosingNames = {
-  "Аня, освобожусь": "Алёна, освобожусь",
+  "Аня, освобожусь": "Алён, освобожусь",
+  "Алёна, освобожусь": "Алён, освобожусь",
   "Передайте Ане": "Передайте Алёне",
   "Кирилл подтвердит": "Костян подтвердит",
   "Лера внесла изменение": "Лысый внёс изменение",

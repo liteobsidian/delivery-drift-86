@@ -1,3 +1,4 @@
+import { streetCar } from "./vehicle/street-cars";
 import * as THREE from "three";
 
 import { loadGlbModel } from "./glb";
@@ -85,8 +86,13 @@ export async function loadGameAssets(legacy = true): Promise<GameAssets> {
 
   const [midrise, traffic, police] = await Promise.all([
     legacy ? loadOptionalMidrise() : null,
-    Promise.all(TRAFFIC_GLBS.map(({ url, noseRotY, len }) => trackWorldModel(loadGlbModel(url, { noseRotY, targetLength: len })))),
+    Promise.all(TRAFFIC_GLBS.map(({ url, noseRotY, len }, index) => trackWorldModel(
+      loadGlbModel(url, { noseRotY, targetLength: len }).then(model => ({
+        ...model, root: streetCar(model.root, (["sedan", "compact", "suv", "taxi"] as const)[index]),
+      })),
+    ))),
     legacy ? trackWorldModel(loadGlbModel(policeGlbUrl, { noseRotY: 0, targetLength: 4.9 })) : null,
   ]);
+  if (police) police.root = streetCar(police.root, "police");
   return { traffic: traffic.filter((model) => model !== null), police, midrise };
 }

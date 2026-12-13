@@ -34,6 +34,9 @@ const techShortcut = road("single-lane-access", 10, [[-25, -54, 10.4], [-25, -63
 const techAccess = road("technical-hairpin", 12, [
   [-25, -54, 10.4], [-11, -57, 10.2], [-2, -63, 9.7], [-2, -70, 9.3], [-15, -72, 9.2],
 ]);
+tech.openSpans = [3, 4];
+techShortcut.openSpans = [0, 1, 2];
+techAccess.openSpans = [0, 1, 2, 3];
 const sprint = road("club-descent", 24, [
   [96, -153], [116, -153], [136, -153], [151, -146, 1], [155, -130, 3.1], [150, -114, 5.5],
   [137, -101, 6.8], [124, -91, 6.4], [121, -76, 4.8], [130, -60, 2.6], [147, -48, 0.6],
@@ -49,6 +52,8 @@ const shelf = road("shelf-sector", 23, [
   [-112, 147, 6.6], [-127, 149, 6.5], [-144, 151, 6.4], [-156, 158, 6.15], [-162, 171, 5.7],
   [-156, 184, 5.2], [-142, 187, 4.9], [-122, 186, 4], [-98, 183, 2.6],
 ]);
+
+final.startApron = 6;
 
 export const SOCHI_ROADS = { origin, serviceLoop, upper, lower, underpass, depot, show, bypass, photoBay, terrace, tech, techShortcut, techAccess, sprint, shelf, final };
 

@@ -38,7 +38,7 @@ describe("season story", () => {
       "brief:T03": "Тимур передал Лере новое время. Она внесла нас в очередь.",
     });
     expect(resolveScene("S-C", profile)).toMatchObject({ state: "seen", resumeBeat: "choice" });
-    expect(resolveScene("S-C", profile)?.beats.at(-1)?.line).toContain("Алёна, освобожусь после двух проездов.");
+    expect(resolveScene("S-C", profile)?.beats.at(-1)?.line).toContain("Алён, освобожусь после двух проездов.");
     expect(resolveScene("P-B", profile)?.beats.at(-1)?.line).toContain("Костян подтвердит отправку.");
     expect(resolveScene("T-B", profile)).toMatchObject({ state: "inProgress", resumeBeat: "exchange" });
     expect(resolveScene("T-B", profile)?.beats.at(-1)?.line).toContain("Лысый внёс изменение");
@@ -62,6 +62,14 @@ describe("season story", () => {
     profile.story.eventIds.push("P-B", "P-C");
     expect(resolveScene("P-B", profile)?.beats[0].line).toMatch(code & 4 ? /фотографию/ : /конверт/);
     expect(resolveScene("P-C", profile)?.beats[0].line).toMatch(code & 2 ? /позвонил/ : /диспетчер/i);
+    for (const scene of Object.values(scenes)) {
+      profile.story.eventIds.push(scene.sceneId);
+      for (const { speaker, line } of resolveScene(scene.sceneId, profile)!.beats) {
+        expect(line).not.toMatch(/Шурик|Алинк|(?:^|\s)Ан[яиею](?:$|[,.! ?])/iu);
+        if (speaker === "Алёна") expect(line).not.toMatch(/Лёха?,|Алексей,/);
+        if (speaker === "Лёха") expect(line).not.toMatch(/Алёна,|Алёнка,/);
+      }
+    }
     expect(resolveStartSheet(profile)).toMatch(code & 1 ? /лично/ : /Саня/);
     expect(profile.wallet).toEqual(newProfile("other").wallet);
   });

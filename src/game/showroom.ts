@@ -120,7 +120,7 @@ export function createShowroom(neutral = false) {
       const glow = car.getObjectByName("hero-underglow");
       if (glow) glow.visible = false;
       applyUpgradeLooks(car, up);
-      car.traverse(node => { if (node instanceof THREE.Mesh) node.castShadow = true; });
+      car.traverse(node => { if (node instanceof THREE.Mesh) node.castShadow = !node.name.includes("glow"); });
       carGroup.add(car);
       weather.sample(car, box.translate(car.position));
       streetLamp.shadow.needsUpdate = true;

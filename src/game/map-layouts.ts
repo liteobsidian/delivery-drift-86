@@ -11,6 +11,7 @@ export interface RoadPath {
   points: CityPoint[];
   layerId?: number;
   elevations?: readonly number[];
+  startApron?: number;
   openSpans?: readonly number[];
   edgeStripeColor?: number;
 }

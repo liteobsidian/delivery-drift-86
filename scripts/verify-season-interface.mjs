@@ -244,6 +244,10 @@ for (const [name, engine] of Object.entries({ chromium, webkit })) {
     await page.touchscreen.tap(600, 160);
     await scene.getByText("Лёха", { exact: true }).waitFor();
     await page.keyboard.press("ArrowRight");
+    await scene.getByText(/в RDS/).waitFor();
+    await page.keyboard.press("ArrowRight");
+    await scene.getByText(/во сколько/).waitFor();
+    await page.keyboard.press("ArrowRight");
     await scene.getByRole("button", { name: "Продолжить", exact: true }).waitFor();
     if (shots) {
       await scene.locator(".shift-scene-figure").evaluate(node => node.decode());

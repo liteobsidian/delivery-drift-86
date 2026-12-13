@@ -15,6 +15,7 @@ const bridge = road("west-bridge-leaf", 16, [[-112, -4, 6.4], [-112, 16, 6.4]]);
 const northRamp = road("west-bridge-north", 16, [
   [-112, 16, 6.4], [-112, 26, 6.4], [-112, 44, 3.4], [-109, 61], [-96, 69],
 ]);
+northRamp.openSpans = [1, 2];
 const bypass = road("fixed-embankment-crossing", 18, [
   [-112, -82], [-90, -76], [-64, -66], [-47, -49], [-43, -30, 2.2],
   [-43, -5, 5.2], [-43, 18, 5.2], [-43, 36, 3.1], [-52, 48, 1.1],
@@ -55,6 +56,9 @@ const final = road("bridge-ramp-finals", 24, [
   [153, 145, 2.7], [134, 139, 2.7], [121, 127, 2.7], [118, 111, 2.7], [128, 97, 2.5],
   [143, 92, 2], [160, 94, 1.4], [176, 100, 0.9], [192, 106, 0.45], [214, 109],
 ]);
+
+final.startApron = 6;
+tandem.startApron = 6;
 
 export const SPB_ROADS = {
   depot, southRamp, bridge, northRamp, bypass, quay, show, showBypass, carpenter, palaceStart, palaceStreet,

@@ -22,10 +22,10 @@ export const displayArc = road("observer-apron", 18, [[-35, 29], [-24, 35], [-15
 export const displayBypass = road("apron-bypass", 14, [[-35, 29], [-39, 43], [-37, 61], [-27, 74], [-17, 77]]);
 export const berth = road("power-station-pier", 18, [[-17, 77], [-17, 112], [-15, 133], [-15, 147]]);
 export const frameOrigin = road("frame-dispatch", 14, [[-174, -2], [-151, 2], [-133, 16]]);
-export const frameRoad = road("assembly-street", 15, [[-133, 16], [-138, 35], [-134, 57], [-115, 77], [-93, 82], [-67, 82], [-54, 95]]);
+export const frameRoad = road("assembly-street", 15, [[-133, 16], [-138, 35], [-134, 57], [-115, 77], [-93, 82], [-75, 95], [-54, 95]]);
 export const overpass: RoadPath = {
-  ...road("assembly-overpass", 16, [[-133, 16], [-116, 22], [-98, 36], [-85, 49], [-80, 68], [-67, 82], [-54, 95]]),
-  elevations: [0, 0.30, 2.8, 4.2, 1.8, 0, 0],
+  ...road("assembly-overpass", 16, [[-133, 16], [-116, 22], [-98, 36], [-85, 49], [-80, 68], [-59, 73], [-54, 95]]),
+  elevations: [0, 3.6, 5, 5.8, 4.7, 3.3, 0], openSpans: [1, 2, 3, 4],
 };
 export const frameBay = road("permit-desk", 16, [[-54, 95], [-53, 119], [-45, 136], [-31, 145], [-15, 147]]);
 

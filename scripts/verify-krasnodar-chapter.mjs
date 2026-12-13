@@ -200,7 +200,7 @@ window.KrasnodarAcceptance = KrasnodarAcceptance;` });
       await button("Продолжить смену").click();
       if (migrated) {
         await button("Дальше").click();
-        await page.getByText("Я теперь с Костяном, ты с Алёной.", { exact: false }).waitFor();
+        await page.getByText("Я теперь с Костяном, ты с Алёнкой.", { exact: false }).waitFor();
         await button("Дальше").click();
       } else {
         await button("Пропустить сцену").click();
@@ -210,7 +210,7 @@ window.KrasnodarAcceptance = KrasnodarAcceptance;` });
       await page.mouse.click(530, 130);
       assert.equal(await choice.isVisible(), true);
       await page.mouse.click(80, 130);
-      await page.getByText("Я теперь с Костяном, ты с Алёной.", { exact: false }).waitFor();
+      await page.getByText("Я теперь с Костяном, ты с Алёнкой.", { exact: false }).waitFor();
       await button("Дальше").click();
       await choice.waitFor();
       await button(migrated ? "Оставить запись клуба" : "Добавить кадр Сони").click();

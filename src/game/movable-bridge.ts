@@ -22,6 +22,7 @@ export class MovableBridge {
   readonly group = new THREE.Group();
   readonly waitPoint: PointXZ;
   private readonly leaves: THREE.Group[] = [];
+  private readonly raisedRails: THREE.Mesh[] = [];
   private readonly barriers: THREE.Mesh[] = [];
   private closedLayout?: CityLayout;
   private tick = 0;
@@ -52,9 +53,9 @@ export class MovableBridge {
       box(hinge, paint, [0.11, 0.025, halfLength], [0, 0.025, center]);
       for (const side of [-1, 1]) {
         const offset = side * (width / 2 - 0.18);
-        box(hinge, steel, [0.27, 0.20, halfLength], [offset, 1, center]);
+        this.raisedRails.push(box(hinge, steel, [0.27, 0.20, halfLength], [offset, 1, center]));
         for (let distance = 0.3; distance < halfLength; distance += 1.65) {
-          box(hinge, steel, [0.12, 1, 0.12], [offset, 0.5, direction * distance]);
+          this.raisedRails.push(box(hinge, steel, [0.12, 1, 0.12], [offset, 0.5, direction * distance]));
         }
         box(this.group, stone, [2, deckHeight + 1.1, 3.6], [x + offset, (deckHeight + 1.1) / 2, boundary - direction * 0.6]);
       }
@@ -103,6 +104,7 @@ export class MovableBridge {
     const alreadyRaisedAtStart = initialClosed && sinceClose < 1;
     const lift = closed ? Math.min(alreadyRaisedAtStart ? 1 : sinceClose, closedSeconds - sinceClose, 1) : 0;
     for (const [i, leaf] of this.leaves.entries()) leaf.rotation.x = (i === 0 ? -1 : 1) * 1.02 * Math.max(0, lift);
+    for (const rail of this.raisedRails) rail.visible = closed;
     for (const barrier of this.barriers) barrier.visible = closed;
   }
 

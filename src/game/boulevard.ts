@@ -37,7 +37,8 @@ function foliage(random: () => number) {
 
 type Part = { matrix: THREE.Matrix4; tint: number };
 
-export function boulevard(layout: CityLayout, index: RoadSpatialIndex) {
+export function boulevard(layout: CityLayout, index: RoadSpatialIndex,
+  stop: (x:number,z:number,yaw:number)=>boolean) {
   const group = new THREE.Group();
   group.name = "boulevard";
   let seed: number = CITY_STYLE[layout.id].seed;
@@ -161,7 +162,13 @@ export function boulevard(layout: CityLayout, index: RoadSpatialIndex) {
                   }
                 }
             last = s;
-          } else if (!port && random() < (layout.id === "tokyo" ? 0.48 : 0.93)) tree(x, z);
+          } else {
+            const leafy = !port && random() < (layout.id === "tokyo" ? 0.48 : 0.93);
+            if (s>9 && length-s>4 && !index.covers(x,z,1.56)
+              && !index.covers(x+dx*2.15,z+dz*2.15,1.11) && !index.covers(x-dx*2.15,z-dz*2.15,1.11)
+              && stop(x,z,yaw+(side>0?Math.PI:0))) continue;
+            if (leafy) tree(x,z);
+          }
         }
       }
     }

@@ -1,3 +1,5 @@
+import { StreetStops } from "./street-stops";
+import { Guardrails } from "./guardrails";
 import { lampGlow, paintSky } from "./lighting";
 import { boulevard } from "./boulevard";
 import { Pavement, REFLECTED } from "./pavement";
@@ -134,6 +136,27 @@ export class World {
   readonly buildings: AABB[] = [];
   readonly puddles: Puddle[] = [];
   readonly cobbles: Cobble[] = [];
+  private rails?: Guardrails;
+  private cameraRay = new THREE.Raycaster();
+  private cameraSolids: THREE.Object3D[] = [];
+
+  // Shorten the boom when a bridge, an uphill turn or a retaining wall
+  // would otherwise cut between the car and the camera.
+  clipChaseCamera(eye: THREE.Vector3, x:number, y:number, z:number) {
+    if (!this.cameraSolids.length) return;
+    const ray=this.cameraRay;
+    ray.ray.origin.set(x,y+1.12,z);
+    ray.ray.direction.copy(eye).sub(ray.ray.origin);
+    ray.far=ray.ray.direction.length()+.28;
+    ray.ray.direction.normalize();
+    const hit=ray.intersectObjects(this.cameraSolids,false)[0];
+    if(hit) ray.ray.at(Math.max(.45,hit.distance-.36),eye);
+  }
+
+  get guardrails() {
+    return this.rails ??= new Guardrails(this.layout, this.bridge);
+  }
+  readonly streetStops: StreetStops;
   readonly roadworks: Roadworks;
   readonly ramps: Ramp[] = [];
   readonly lights: LightVisual[] = [];
@@ -190,7 +213,9 @@ export class World {
     this.group.add(sky);
     const ground = this.buildGround();
     this.groundMaterial = ground.material;
-    this.group.add(ground, buildElevatedRoads(this.layout.roads.filter(road => road.id !== layout.movableBridge?.roadId), this.groundMaterial, GS));
+    const raised = buildElevatedRoads(this.layout.roads.filter(road => road.id !== layout.movableBridge?.roadId), this.groundMaterial, GS);
+    this.cameraSolids = raised.children.filter(mesh => mesh.name !== "road-shoulder-lines");
+    this.group.add(ground, raised);
     if (this.layout.waterAreas.length) this.group.add(this.buildWater());
     const blocks = this.buildBuildings();
     blocks.traverse(node => {
@@ -198,7 +223,15 @@ export class World {
       node.layers.enable(REFLECTED);
       node.castShadow = node.receiveShadow = true;
     });
-    this.group.add(blocks, boulevard(this.layout, this.roadIndex));
+    this.streetStops = new StreetStops(mapId);
+    this.group.add(blocks, boulevard(this.layout, this.roadIndex, (x,z,yaw) => {
+      const area = this.layout.bounds;
+      if (x < area.minX+2 || z < area.minZ+2 || x > area.maxX-2 || z > area.maxZ-2 || this.isOpenWater(x,z)) return false;
+      if (this.buildings.some(b => x>b.minX-2 && x<b.maxX+2 && z>b.minZ-2 && z<b.maxZ+2)) return false;
+      if (!this.streetStops.place(x,z,yaw)) return false;
+      this.addBuildingCollider(x,z,4.15,1.2,-yaw,2.9);
+      return true;
+    }), this.streetStops.finish());
     if (this.layout.terminalWindow) {
       this.terminal = new TerminalWindow(this.layout.terminalWindow);
       this.group.add(this.terminal.group, buildPortWayfinding());
@@ -253,7 +286,7 @@ export class World {
     this.group.add(this.buildPuddles());
     this.group.add(this.buildRamps());
     this.roadworks = new Roadworks(streetObjects(this.layout, this.roadIndex, this.ramps));
-    this.group.add(this.roadworks.group);
+    this.group.add(this.roadworks.group, this.guardrails.mesh);
     this.group.add(this.buildLights());
     this.buildMarker();
     this.group.add(this.marker);
@@ -421,6 +454,7 @@ export class World {
     const candidates = this.buildingIndex.query(pos.x, pos.z, radius);
     let impact = this.buildingIndex.resolve(candidates, pos, radius, vel, baseY);
     impact = Math.max(impact, this.crossing?.collide(pos, radius, vel, baseY) ?? 0);
+    if (this.layout) impact = Math.max(impact, this.guardrails.resolve(pos,radius,vel,baseY));
     // The car's hull touches the rendered inner face before its centre reaches it.
     const minX = this.perimeter.minX + radius, maxX = this.perimeter.maxX - radius;
     const minZ = this.perimeter.minZ + radius, maxZ = this.perimeter.maxZ - radius;
@@ -482,6 +516,8 @@ export class World {
     this.roadworks.update(dt);
     this.krasnodarScenery?.update(this.time);
     this.crossing?.update(dt);
+    this.guardrails.update(dt);
+    this.streetStops.update(this.time);
     this.streetLights.update(dt);
     // traffic lights cycle
     for (const l of this.lights) {
@@ -1561,7 +1597,7 @@ export class World {
         const offset = road.width / 2 + .57;
         const x = a.x + dx * t - dz / length * offset * side;
         const z = a.z + dz * t + dx / length * offset * side;
-        if (this.roadIndex.covers(x, z, 0.28)) continue;
+        if (this.roadIndex.covers(x, z, 0.28) || this.streetStops.near(x,z,2.7)) continue;
         positions.push({ x, z });
       }
     }

@@ -225,7 +225,7 @@ async function missingIllustration() {
   await appReady(page);
   await page.getByRole("button", { name: /^(Начать|Продолжить) смену$/ }).click();
   await btn(page, "Дальше").click();
-  await page.getByText("Я теперь с Костяном, ты с Алёной.", { exact: false }).waitFor();
+  await page.getByText("Я теперь с Костяном, ты с Алёнкой.", { exact: false }).waitFor();
   await btn(page, "Дальше").click();
   await btn(page, "Добавить кадр Сони").waitFor();
   await btn(page, "Оставить запись клуба").click();

@@ -25,7 +25,7 @@ export const helmetStart = road("helmet-origin", 15, [[125, -171], [148, -171]])
 export const helmetHigh = {
   ...road("helmet-viaduct", 11.5, [[148, -171], [149, -151], [153, -130], [155, -105],
     [155, -82], [155, -67], [146, -55], [145, -43]]),
-  layerId: 1, elevations: [0, 0, 3, 6, 6, 3.2, 0, 0],
+  layerId: 1, openSpans: [2,3,4], elevations: [0, 0, 3, 6, 6, 3.2, 0, 0],
 };
 export const helmetLow = road("helmet-collector", 17, [
   [148, -171], [169, -169], [190, -157], [197, -136], [193, -114], [178, -102],
@@ -41,7 +41,7 @@ export const lightAvenue = road("light-avenue", 15, [
 export const lightPocket = road("light-pocket", 13, [[-183, 143], [-183, 107], [-183, 89]]);
 const rainbowBridge = {
   ...road("rainbow-bridge", 14, [[-209, 113], [-195, 110], [-178, 109], [-152, 109], [-132, 112], [-115, 123]]),
-  layerId: 1, elevations: [0, 3, 6, 6, 3.4, 0],
+  layerId: 1, openSpans: [0,1,2], elevations: [0, 3, 6, 6, 3.4, 0],
 };
 
 export const ringGrid = road("ring-grid", 23, [[76, 24], [76, 48], [76, 75]]);

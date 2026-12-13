@@ -1,5 +1,6 @@
 import { contactDent, dentPanels } from "./vehicle/dents";
 import type { BodyState } from "./profile/model";
+import { vehicleOptics } from "./vehicle/optics";
 import * as THREE from "three";
 import type { CarSpec } from "./types";
 import { COAST, type DriveCommand } from "./vehicle/drive-command";
@@ -28,7 +29,7 @@ export interface CarStepResult {
 }
 
 type CarTerrain = Pick<World, "collideBuildings" | "isOnRoad" | "isCobble" | "puddleAt" | "rampHeightAt" | "rampLaunchAt">
-  & Partial<Pick<World, "surfaceHeightAt" | "shadowHeightAt" | "moveAgainstBuildings">>;
+  & Partial<Pick<World, "surfaceHeightAt" | "shadowHeightAt" | "moveAgainstBuildings" | "guardrails">>;
 
 const tmpF = new THREE.Vector3();
 const tmpLat = new THREE.Vector3();
@@ -87,6 +88,7 @@ export class Car {
   boosting = false;
   braking = false;
   private reflectiveBody?: THREE.Group;
+  private lenses?: ReturnType<typeof vehicleOptics>;
   private readonly tail = new Set<THREE.MeshStandardMaterial>();
   private smokeTimer = 0;
   private animT = 0;
@@ -177,6 +179,7 @@ export class Car {
         mesh.material.addEventListener("dispose",()=>plate.dispose());
         this.body.add(mesh);
       }
+      this.lenses = this.body.getObjectByName("lens-glow") as typeof this.lenses;
       this.tail.clear();
       this.body.traverse(node => {
         if (!(node instanceof THREE.Mesh)) return;
@@ -193,6 +196,7 @@ export class Car {
         }
       });
     }
+    if (this.lenses) this.lenses.material.uniforms.braking.value = Number(this.braking);
     for (const lamp of this.tail) {
       lamp.emissive.setHex(0xff1005);
       lamp.emissiveIntensity = this.braking ? 3.2 : .44;
@@ -568,6 +572,9 @@ export class Car {
         this.airV = jump.alongSpeed * 0.42 + 4;
         airStep *= 1 - jump.fraction;
       } else if (this.airY - ground > 0.65 && world.surfaceHeightAt && world.rampHeightAt(fromX, fromZ) === 0) {
+        // An abrupt drop from a supported deck is a crash. A ramp launch
+        // above takes a separate path and can still land normally.
+        if (world.guardrails && this.airY-ground>1.15) this.damageCar(this.hp);
         this.inFlight = true;
       } else {
         this.airY = ground;
@@ -577,7 +584,8 @@ export class Car {
             const side = i % 2 ? 0.7 : -0.7;
             const x = this.pos.x + axle * fwd2.x + side * fwd2.z;
             const z = this.pos.z + axle * fwd2.z - side * fwd2.x;
-            this.wheelSupports[i] = world.surfaceHeightAt?.(x, z, ground) ?? world.rampHeightAt(x, z);
+            const support = world.surfaceHeightAt?.(x, z, ground) ?? world.rampHeightAt(x, z);
+            this.wheelSupports[i] = ground - support > .65 ? ground : support;
           }
           const rise = (this.wheelSupports[0] + this.wheelSupports[1] - this.wheelSupports[2] - this.wheelSupports[3]) / 2;
           pitch = Math.atan2(rise, 2.3);
@@ -1129,6 +1137,7 @@ export function buildHeroMesh(
   if (!prepareVehicleAppearance(root, spec)) {
     prepareHeroLivery(root, inner, spec.glb, bodyMesh, paintSurfaces, spec.liveryColor);
   }
+  root.add(vehicleOptics(spec.glb));
   onParts?.({
     glassMats,
     bumpers: [],

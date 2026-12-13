@@ -32,7 +32,7 @@ interface TrafficBounds extends Footprint {
 }
 
 function trafficBounds(model: THREE.Object3D): TrafficBounds {
-  const box = new THREE.Box3().setFromObject(model);
+  const box = new THREE.Box3().setFromObject(model.name === "street-car" ? model.children[0] : model);
   return {
     halfWidth: (box.max.x - box.min.x) / 2,
     halfLength: (box.max.z - box.min.z) / 2,
@@ -627,5 +627,11 @@ function buildTrafficCarMesh(color: number): THREE.Group {
   );
   tl.position.set(0, 0.62, 2.06);
   g.add(tl);
+  const lens = new THREE.MeshBasicMaterial({ color:0xfff1cc, toneMapped:false });
+  for (const side of [-1,1]) {
+    const light = new THREE.Mesh(new THREE.BoxGeometry(.37,.13,.04),lens);
+    light.position.set(side*.61,.62,-2.05);
+    g.add(light);
+  }
   return g;
 }
