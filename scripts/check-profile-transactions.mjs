@@ -321,6 +321,50 @@ try {
   assert.equal(revised.version, 2);
   assert.equal(revised.active, revised.recovered);
   await offerContext.close();
+
+  const driver = await browser.newPage();
+  await open(driver);
+  const rescue = await driver.evaluate(async () => {
+    const { repo, catalog, vehicle, garage, result, settle } = window;
+    await repo.createProfile();
+    const { snapshot } = await repo.load();
+    await repo.updateProfile(snapshot.revision, profile => {
+      profile.wallet.earnedRub = profile.wallet.legacyRub = 0;
+      return true;
+    });
+    const job = catalog.compileRunPlan(catalog.getStoryCard("K01"), vehicle);
+    const rental = catalog.compileRunPlan(catalog.rentalCard(), { ...vehicle, tune: { engine: 3 } });
+    const start = await repo.beginAttempt(job);
+    const wreck = id => settle(job, { ...result(id), status: "failed", reason: "wrecked",
+      vehicle: { ...result(id).vehicle, hp: 0, wrecked: true } });
+    const crash = await repo.commitResult(wreck(start.attemptId));
+    const repair = (profile, kind) => repo.applyGarage(garage.repairCar({
+      ...garage.quoteRepair(profile, vehicle.carId, kind), carId: vehicle.carId, commandId: kind, kind,
+    }));
+    const blocked = await repo.beginAttempt(job);
+    const free = await repair(crash.snapshot, "minimum");
+    const tampered = await repo.beginAttempt({ ...rental, vehicle: { ...vehicle, tune: { tires: 3 } } });
+    const failed = await repo.beginAttempt(rental);
+    const loss = await repo.commitResult(settle(rental, wreck(failed.attemptId)));
+    const loan = await repo.beginAttempt(rental);
+    const active = await repo.getActiveAttempt();
+    const resumed = await repo.beginAttempt(active.plan, { replaceAttemptId: active.attemptId });
+    const delivery = settle(rental, result(resumed.attemptId));
+    const payout = await repo.commitResult(delivery);
+    const duplicate = await repo.commitResult(delivery);
+    const enough = await repo.beginAttempt(rental);
+    const fixed = await repair(payout.snapshot, "full");
+    const restart = await repo.beginAttempt(job);
+    return { blocked: blocked.kind, free: free.kind, tampered: tampered.kind, loss: loss.receipt.walletDelta,
+      full: loan.body.hp, tune: loan.plan.vehicle.tune, recovered: active.card.launch, original: crash.snapshot.garage,
+      garage: payout.snapshot.garage, career: payout.snapshot.career.completedMissionIds, payout: payout.receipt.walletDelta,
+      duplicate: duplicate.kind, enough: enough.kind, repair: fixed.receipt.walletDelta, restart: restart.body.hp };
+  });
+  assert.deepEqual(rescue.garage, rescue.original);
+  assert.deepEqual(rescue, { blocked: "wrecked", free: "preparationNotNeeded", tampered: "invalid", loss: 0,
+    full: 100, tune: {}, recovered: "rental", original: rescue.original, garage: rescue.original,
+    career: [], payout: 2500, duplicate: "alreadyCommitted", enough: "rentalUnavailable", repair: -2500, restart: 100 });
+  await driver.close();
   console.log("Profile transactions verified in two Chromium tabs");
 } finally {
   await browser.close();

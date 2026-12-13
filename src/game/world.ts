@@ -1,9 +1,12 @@
+import { VisibleScenery } from "./visible-scenery";
+import { caucasus } from "./coast";
+import { Shopfronts } from "./shopfronts";
+import { ribbons } from "./road-finish";
 import { StreetStops } from "./street-stops";
 import { Guardrails } from "./guardrails";
 import { lampGlow, paintSky } from "./lighting";
 import { boulevard } from "./boulevard";
 import { Pavement, REFLECTED } from "./pavement";
-import { tiltWetPatch } from "./wet-road-visuals";
 import { SPB_WET_PATCHES } from "./missions/content/spb/weather";
 import { SPB_LAYOUT } from "./missions/content/spb/layout";
 import { MovableBridge } from "./movable-bridge";
@@ -156,13 +159,18 @@ export class World {
   get guardrails() {
     return this.rails ??= new Guardrails(this.layout, this.bridge);
   }
+  private visibility?: VisibleScenery;
+  prepareView(camera: THREE.PerspectiveCamera, shadow: boolean) {
+    this.shops.update(camera.position.x, camera.position.z, this.pavement.night);
+    (this.visibility ??= new VisibleScenery(this.group)).update(camera, shadow);
+  }
+  readonly shops: Shopfronts;
   readonly streetStops: StreetStops;
   readonly roadworks: Roadworks;
   readonly ramps: Ramp[] = [];
   readonly lights: LightVisual[] = [];
   readonly lightGrid = new Map<string, LightVisual>(); // "i,j" -> light (enforced only)
 
-  private puddleMeshes: THREE.Mesh[] = [];
   private rampArrowTexture!: THREE.Texture;
   private heroSpots: { x: number; z: number; w: number; h: number; d: number }[] =
     [];
@@ -215,7 +223,7 @@ export class World {
     this.groundMaterial = ground.material;
     const raised = buildElevatedRoads(this.layout.roads.filter(road => road.id !== layout.movableBridge?.roadId), this.groundMaterial, GS);
     this.cameraSolids = raised.children.filter(mesh => mesh.name !== "road-shoulder-lines");
-    this.group.add(ground, raised);
+    this.group.add(ground, raised, ribbons(layout,this.roadIndex));
     if (this.layout.waterAreas.length) this.group.add(this.buildWater());
     const blocks = this.buildBuildings();
     blocks.traverse(node => {
@@ -223,6 +231,8 @@ export class World {
       node.layers.enable(REFLECTED);
       node.castShadow = node.receiveShadow = true;
     });
+    this.shops = new Shopfronts(mapId,this.buildingSites,this.roadIndex);
+    this.group.add(this.shops.group);
     this.streetStops = new StreetStops(mapId);
     this.group.add(blocks, boulevard(this.layout, this.roadIndex, (x,z,yaw) => {
       const area = this.layout.bounds;
@@ -283,7 +293,8 @@ export class World {
       this.group.add(this.krasnodarScenery.group);
     }
     if (mapId === "tokyo") this.group.add(this.buildRoadSigns());
-    this.group.add(this.buildPuddles());
+    this.buildPuddles();
+    this.pavement.paintWetAreas(this.puddles, GS);
     this.group.add(this.buildRamps());
     this.roadworks = new Roadworks(streetObjects(this.layout, this.roadIndex, this.ramps));
     this.group.add(this.roadworks.group, this.guardrails.mesh);
@@ -513,6 +524,7 @@ export class World {
 
   update(dt: number): void {
     this.time += dt;
+    this.pavement.tide.value = this.time;
     this.roadworks.update(dt);
     this.krasnodarScenery?.update(this.time);
     this.crossing?.update(dt);
@@ -571,12 +583,6 @@ export class World {
       paint(zLamp, l.strips[2]);
       paint(zLamp, l.strips[3]);
     }
-    // puddle shimmer
-    for (let i = 0; i < this.puddleMeshes.length; i++) {
-      const m = this.puddleMeshes[i];
-      const s = 1 + Math.sin(this.time * 1.7 + i * 1.3) * 0.04;
-      m.scale.set(s, s, 1);
-    }
     // destination marker pulse + spin
     this.markerRing.rotation.z += dt * 1.5;
     const s = this.markerScale * (this.markerStopDisk.visible ? 1 : 1 + Math.sin(this.time * 4) * 0.12);
@@ -631,20 +637,7 @@ export class World {
     dome.renderOrder = -10;
     g.add(dome);
     if (this.mapId === "sochi") {
-      for (const [range, tint] of [[0, 0x8a9a97], [1, 0x5d796d]] as const) {
-        const ridge = [];
-        for (let i = 0; i < 48; i++) {
-          const a = i * Math.PI / 48;
-          const b = (i + 1) * Math.PI / 48;
-          const r = 630 - range * 120;
-          const height = (angle: number) => 12 + Math.sin(angle) * (78 + 23 * Math.sin(angle * 10 + range) + 11 * Math.sin(angle * 23));
-          const x1 = r * Math.cos(a), z1 = r * Math.sin(a);
-          const x2 = r * Math.cos(b), z2 = r * Math.sin(b);
-          ridge.push(x1, -25, z1, x2, -25, z2, x1, height(a), z1, x1, height(a), z1, x2, -25, z2, x2, height(b), z2);
-        }
-        const geo = new THREE.BufferGeometry().setAttribute("position", new THREE.Float32BufferAttribute(ridge, 3));
-        g.add(new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: tint, fog: false, side: THREE.DoubleSide, toneMapped: false })));
-      }
+      g.add(caucasus(this.skyNight));
     } else if (this.mapId === "tokyo") {
       const mat = new THREE.MeshBasicMaterial({ color: 0x161c3f, fog: false });
       const geo = new THREE.ConeGeometry(1, 1, 5);
@@ -806,29 +799,7 @@ export class World {
     const port = this.mapId === "yokohama";
     group.name = port ? "harbor-water" : `water-${this.mapId}`;
     const palette = CITY_STYLE[this.mapId];
-    const canvas = document.createElement("canvas");
-    canvas.width = canvas.height = 128;
-    const g = canvas.getContext("2d")!;
-    g.fillStyle = palette.water;
-    g.fillRect(0, 0, 128, 128);
-    const rng = mulberry32(palette.seed + 53);
-    for (let i = 0; i < 145; i++) {
-      const x = rng() * 128, y = rng() * 128, width = 3 + rng() * 14;
-      g.strokeStyle = i % 3 ? "rgba(180,224,230,.22)" : "rgba(14,37,49,.17)";
-      g.lineWidth = 0.45 + rng() * 0.7;
-      for (const left of x + width > 128 ? [x, x - 128] : [x]) {
-        g.beginPath();
-        g.moveTo(left, y);
-        g.quadraticCurveTo(left + width * 0.5, y - 1.7, left + width, y);
-        g.stroke();
-      }
-    }
-    const texture = new THREE.CanvasTexture(canvas);
-    texture.colorSpace = THREE.SRGBColorSpace;
-    texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
-    texture.repeat.set(0.051, 0.073);
-    texture.anisotropy = 4;
-    const water = new THREE.MeshBasicMaterial({ map: texture, toneMapped: false });
+    const water = this.pavement.water(palette.water);
     if (port) {
       const { minX, maxX, minZ, maxZ } = this.layout.bounds;
       const coastGap = 36;
@@ -916,8 +887,11 @@ export class World {
       g.save();
       g.translate(u(site.x), v(site.z));
       g.rotate(site.rotation);
-      g.fillStyle = theme.paving;
-      g.globalAlpha = 0.29;
+      // Two widths of ambient occlusion hide the seam at the foot of the walls.
+      g.fillStyle = "#151926";
+      g.globalAlpha = 0.25;
+      g.fillRect(-w(site.width/2+1.06),-w(site.depth/2+1.06),w(site.width+2.12),w(site.depth+2.12));
+      g.globalAlpha = 0.48;
       g.fillRect(-w(site.width / 2 + 0.46), -w(site.depth / 2 + 0.46), w(site.width + 0.92), w(site.depth + 0.92));
       g.restore();
     }
@@ -1059,8 +1033,9 @@ export class World {
         const tone = rng();
         if (this.mapId === "spb") color.setHex([0xfffff2, 0xe3d3c8, 0xf4dfcc, 0xe7ece5][Math.floor(tone * 4)]);
         else if (this.mapId === "kazan") color.setHex([0xffffee, 0xf3dfbc, 0xc8e4cd, 0xddbbaa][Math.floor(tone * 4)]);
-        else if (this.mapId === "sochi") color.setHex([0xfff3dd, 0xffdfa7, 0xffffff, 0xd7e7dc][Math.floor(tone * 4)]);
-        else color.setScalar(0.82 + tone * 0.18);
+        else if (this.mapId === "sochi") color.setHex([0xf8e3cc, 0xe7ab87, 0xefeeee, 0x94c1c6][Math.floor(tone * 4)]);
+        else if (this.mapId==="krasnodar") color.setHex([0xffdbbf,0xeca78a,0xdedbd2,0xa9d0cc][Math.floor(tone*4)]);
+        else color.setScalar(0.64 + tone * 0.36);
         mesh.setColorAt(index, color);
         if (this.heroSpots.includes(site)) this.heroFallbacks.push({ mesh, index });
       }
@@ -1495,6 +1470,10 @@ export class World {
     if (!this.heroSpots.length) return;
     this.heroBuildings.name = "tokyo-midrise-models";
     const hidden = new THREE.Matrix4().makeScale(1e-4, 1e-4, 1e-4).setPosition(0, -20, 0);
+    if(this.visibility){
+      this.visibility.update(new THREE.PerspectiveCamera(),true);
+      this.visibility=undefined;
+    }
     for (const { mesh, index } of this.heroFallbacks) {
       mesh.setMatrixAt(index, hidden);
       mesh.instanceMatrix.needsUpdate = true;
@@ -2203,29 +2182,13 @@ export class World {
     return tex;
   }
 
-  private buildPuddles(): THREE.Group {
-    const g = new THREE.Group();
+  private buildPuddles(): void {
     const rng = mulberry32(2024);
-    const geo = new THREE.CircleGeometry(1, 20);
-    const mat = new THREE.MeshStandardMaterial({
-      color: 0x1a3a5c,
-      roughness: 0.05,
-      metalness: 0.9,
-      transparent: true,
-      opacity: 0.85,
-    });
     const authoredPuddles = this.layout === SOCHI_LAYOUT ? SOCHI_WET_PATCHES
       : this.layout === SPB_LAYOUT ? SPB_WET_PATCHES : undefined;
     if (authoredPuddles) {
-      for (const patch of authoredPuddles) {
-        const mesh = new THREE.Mesh(geo, mat);
-        tiltWetPatch(mesh, patch);
-        mesh.scale.set(patch.r, patch.r, 1);
-        g.add(mesh);
-        this.puddleMeshes.push(mesh);
-        this.puddles.push(patch);
-      }
-      return g;
+      this.puddles.push(...authoredPuddles);
+      return;
     }
     for (let k = 0; k < 12; k++) {
       // scatter on road segments
@@ -2242,15 +2205,8 @@ export class World {
       const z = a.z + dz * t + dx / length * off;
       const r = 2.2 + rng() * 1.8;
       if (this.deckSites.some((site) => circleOrientedRectContact(x, z, r * 1.05, site))) continue;
-      const mesh = new THREE.Mesh(geo, mat);
-      mesh.rotation.x = -Math.PI / 2;
-      mesh.position.set(x, 0.03, z);
-      mesh.scale.set(r, r, 1);
-      g.add(mesh);
-      this.puddleMeshes.push(mesh);
       this.puddles.push({ x, z, r });
     }
-    return g;
   }
 
   private buildRamps(): THREE.Group {
@@ -2292,7 +2248,7 @@ export class World {
     if(this.ramps.length) g.add(rampEdges(this.ramps));
     const arrows = buildRampArrows(this.ramps);
     this.rampArrowTexture = arrows.texture;
-    g.add(buildRampSurface(this.ramps, this.groundMaterial, GS), arrows.mesh);
+    g.add(buildRampSurface(this.ramps), arrows.mesh);
     return g;
   }
 

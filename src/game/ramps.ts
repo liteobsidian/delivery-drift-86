@@ -27,7 +27,28 @@ function rampVertex(ramp: Ramp, along: number, across: number, lift = 0): [numbe
   ];
 }
 
-export function buildRampSurface(ramps: readonly Ramp[], pavement: THREE.MeshStandardMaterial, roadSize: number): THREE.Mesh {
+function rampPlates(){
+  const tile=document.createElement("canvas");
+  tile.width=tile.height=512;
+  const g=tile.getContext("2d")!;
+  g.fillStyle="#262f39";g.fillRect(0,0,512,512);
+  for(let i=0;i<4;i++)for(let j=0;j<4;j++){
+    const x=i*128,y=j*128;
+    g.fillStyle=(j+i)%2?"#46505b":"#424955";
+    g.fillRect(x+2,y+2,124,124);
+    for(let k=0;k<8;k++){
+      g.fillStyle="#232b36";g.fillRect(x+12,y+7+k*16,104,4);
+      g.fillStyle="#7e8a94";g.fillRect(x+12,y+11+k*16,104,1);
+    }
+    for(const dx of [7,121])for(const dy of [7,121]){
+      g.fillStyle="#a6adb0";g.beginPath();g.arc(x+dx,y+dy,2.4,0,Math.PI*2);g.fill();
+    }
+  }
+  const map=new THREE.CanvasTexture(tile);map.colorSpace=THREE.SRGBColorSpace;map.anisotropy=4;
+  return new THREE.MeshStandardMaterial({map,metalness:.37,roughness:.72,side:THREE.DoubleSide});
+}
+
+export function buildRampSurface(ramps: readonly Ramp[]): THREE.Mesh {
   const vertices: number[] = [];
   for (const ramp of ramps) {
     const length = ramp.length / 2;
@@ -44,16 +65,16 @@ export function buildRampSurface(ramps: readonly Ramp[], pavement: THREE.MeshSta
       ...nearLeft, ...crestLeft, ...farLeft, ...nearRight, ...farRight, ...crestRight,
     );
   }
-  // Project the city-wide road texture so markings meet the surrounding pavement.
   const uv: number[] = [];
-  for (let i = 0; i < vertices.length; i += 3) {
-    uv.push(vertices[i] / roadSize + 0.5, 0.5 - vertices[i + 2] / roadSize);
+  for(let i=0;i<ramps.length;i++){
+    for(let j=0;j<2;j++)uv.push(0,0,1,0,0,1,1,0,1,1,0,1);
+    uv.push(0,0,.5,1,1,0,0,0,1,0,.5,1);
   }
   const geometry = new THREE.BufferGeometry()
     .setAttribute("position", new THREE.Float32BufferAttribute(vertices, 3))
     .setAttribute("uv", new THREE.Float32BufferAttribute(uv, 2));
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, pavement);
+  const mesh = new THREE.Mesh(geometry, rampPlates());
   mesh.name = "ramp-asphalt";
   mesh.receiveShadow = true;
   return mesh;

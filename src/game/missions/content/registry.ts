@@ -1,3 +1,4 @@
+import { STARTER_CAR_ID } from "../../garage/catalog";
 import type { AttemptAssistance, RunPlan } from "../types";
 import type { SeasonCard } from "../season-entry";
 import { hasArrived } from "../campaign";
@@ -44,6 +45,20 @@ export function getStoryCard(id: string, launch: "story" | "archive" | "practice
   return card && { ...card, launch, rewardKey: launch === "story" ? card.rewardKey : undefined };
 }
 
+// An insured bakery shift shares the route, never K01 progress, claims or personal tuning.
+export const RENTAL_PAY = 2500;
+export function rentalCard(): SeasonCard {
+  const bakery = ALL_STORY.get("K01")!;
+  const { mission } = bakery;
+  if (mission.family !== "delivery") throw new Error("Missing bakery route");
+  return {
+    ...bakery, launch: "rental", rewardKey: undefined,
+    title: "Подмена в пекарне",
+    description: "Бери нашу семёрку без залога. Довези заказ, и денег на ремонт хватит. Машина застрахована.",
+    mission: { ...mission, missionId: "RENTAL", rules: { ...mission.rules, base: RENTAL_PAY, showZones: [] } },
+  };
+}
+
 export function getOfferCard(offer: FreeOffer): SeasonCard | undefined {
   const card = (offer.launch === "free" ? ALL_FREE : ALL_REMATCH).get(offer.templateId);
   const path = offer.launch === "free" ? FREE_TEMPLATES.find(template => template.id === offer.templateId)?.pathVariant : undefined;
@@ -63,7 +78,7 @@ export function getBoardSlots(career: SeasonProfile["career"], cityId: CityId) {
 
 export function compileRunPlan(card: SeasonCard, vehicle: RunPlan["vehicle"], assistance?: AttemptAssistance): RunPlan {
   return {
-    ...card.mission, vehicle, launch: card.launch, rewardKey: card.rewardKey, offerId: card.offerId,
+    ...card.mission, vehicle: card.launch === "rental" ? { carId: STARTER_CAR_ID, tune: {} } : vehicle, launch: card.launch, rewardKey: card.rewardKey, offerId: card.offerId,
     routeVariant: card.routeVariant ?? "main", timeOfDay: card.timeOfDay ?? "evening",
     mapId: card.route.mapId, trafficSeed: card.route.trafficSeed, assistance,
     rivalPace: assistance === "calmer-pace" ? card.route.competition?.calmerPace : undefined,

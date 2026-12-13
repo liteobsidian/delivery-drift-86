@@ -25,7 +25,8 @@ export const frameOrigin = road("frame-dispatch", 14, [[-174, -2], [-151, 2], [-
 export const frameRoad = road("assembly-street", 15, [[-133, 16], [-138, 35], [-134, 57], [-115, 77], [-93, 82], [-75, 95], [-54, 95]]);
 export const overpass: RoadPath = {
   ...road("assembly-overpass", 16, [[-133, 16], [-116, 22], [-98, 36], [-85, 49], [-80, 68], [-59, 73], [-54, 95]]),
-  elevations: [0, 3.6, 5, 5.8, 4.7, 3.3, 0], openSpans: [1, 2, 3, 4],
+  elevations: [0, 2.7, 5, 5.8, 4.7, 2.9, 0], openSpans: [1, 2, 3, 4],
+  landings: { 0: [0.47, 0], 5: [0, 0.51] },
 };
 export const frameBay = road("permit-desk", 16, [[-54, 95], [-53, 119], [-45, 136], [-31, 145], [-15, 147]]);
 

@@ -7,7 +7,9 @@ export function settleAttempt(plan: RunPlan, outcome: AttemptOutcome): RaceResul
   const completed = outcome.status === (plan.family === "delivery" ? "completed" : "won");
   const isPaid = completed && plan.rewardKey !== undefined
     && (plan.launch === "story" || plan.launch === "free" || plan.launch === "rematch");
-  if (isPaid) {
+  if (completed && plan.launch === "rental" && plan.family === "delivery") {
+    lines.push({ kind: "base", source: "Заказ на подменной машине", amount: plan.rules.base });
+  } else if (isPaid) {
     if (plan.family === "delivery") {
       const { base } = plan.rules;
       const integrity = outcome.metrics.cargoIntegrity ?? 0;

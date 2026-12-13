@@ -1,3 +1,4 @@
+import { deckHeight } from "../../../deck";
 import type { CityLayout, RoadPath } from "../../../map-layouts";
 import type { GateDef } from "../../gates";
 
@@ -9,30 +10,34 @@ const road = (id: string, width: number, vertices: readonly Vertex[]): RoadPath 
 const origin = road("service-apron", 18, [[-162, 0], [-117, 0]]);
 const serviceLoop = road("service-loop", 13, [[-162, 0], [-171, -12], [-171, -33], [-160, -42], [-131, -42], [-119, -30], [-117, 0]]);
 const upper = road("overlook-road", 15, [
-  [-117, 0], [-95, -14, 2.8], [-76, -41, 7.5], [-54, -56, 10.4], [-25, -54, 10.4],
-  [-3, -38, 6.8], [12, -14, 2.6], [30, 0],
+  [-117, 0], [-95, -14, 1.94], [-76, -41, 7.5], [-54, -56, 10.4], [-25, -54, 10.4],
+  [-3, -38, 8.6], [12, -14, 3.14], [30, 0],
 ]);
-upper.openSpans = [4];
+// Shared branch mouths are level across the full width of both roads.
+upper.landings = { 0: [0.52, 0], 4: [0.61, 0], 6: [0, 0.38] };
+upper.openSpans = [4, 5];
 const underpass = road("overlook-underpass", 12, [
   [4, 29], [-5, 14], [-8, -15], [-13, -35], [-16, -58], [-22, -86], [-36, -94],
 ]);
 underpass.layerId = 1;
 const lower = road("seafront-road", 17, [
-  [-117, 0], [-94, 28, 0.6], [-69, 42, 1.1], [-29, 40, 1.4], [4, 29, 1], [30, 0],
+  [-117, 0], [-94, 28, .9], [-69, 42], [-29, 40], [4, 29], [30, 0],
 ]);
+lower.landings = { 0: [0.32, 0], 1: [0, 0.36] };
 const depot = road("receiving-lane", 17, [[30, 0], [59, 0], [86, 0]]);
 const show = road("dry-apron", 18, [[59, 0], [81, 3], [93, 10], [99, 22], [97, 36], [88, 47]]);
 const bypass = road("straight-unload", 12, [[59, 0], [64, 12], [67, 25], [76, 38], [88, 47]]);
 const photoBay = road("photo-bay", 18, [[88, 47], [87, 67], [87, 79]]);
 const terrace = road("kitchen-terrace", 15, [
-  [30, 0], [44, -9, 1.7], [53, -25, 3.8], [58, -43, 6], [69, -55, 7.2], [90, -57, 7.2], [97, -57, 7.2],
+  [30, 0], [44, -9], [53, -25, 2.82], [58, -43, 6], [69, -55, 7.2], [90, -57, 7.2], [97, -57, 7.2],
 ]);
+terrace.landings = { 1: [0.30, 0], 2: [0, 0.42], 3: [0.58, 0] };
 const tech = road("upper-technical", 15, [
-  [58, -43, 6], [48, -56, 7.3], [31, -66, 8.6], [8, -71, 9.2], [-15, -72, 9.2], [-35, -72, 9.2],
+  [58, -43, 6], [48, -56, 6], [31, -66, 8.2], [8, -71, 10.4], [-15, -72, 10.4], [-35, -72, 10.4],
 ]);
-const techShortcut = road("single-lane-access", 10, [[-25, -54, 10.4], [-25, -63, 9.7], [-22, -69, 9.3], [-15, -72, 9.2]]);
+const techShortcut = road("single-lane-access", 10, [[-25, -54, 10.4], [-25, -63, 10.4], [-22, -69, 10.4], [-15, -72, 10.4]]);
 const techAccess = road("technical-hairpin", 12, [
-  [-25, -54, 10.4], [-11, -57, 10.2], [-2, -63, 9.7], [-2, -70, 9.3], [-15, -72, 9.2],
+  [-25, -54, 10.4], [-11, -57, 10.4], [-2, -63, 10.4], [-2, -70, 10.4], [-15, -72, 10.4],
 ]);
 tech.openSpans = [3, 4];
 techShortcut.openSpans = [0, 1, 2];
@@ -44,8 +49,8 @@ const sprint = road("club-descent", 24, [
 ]);
 const final = road("plateau-sector", 23, [
   [-72, 152, 8], [-46, 152, 8], [-26, 148, 7.3], [-14, 137, 6.4], [-11, 120, 4.6], [-16, 104, 3.4],
-  [-29, 94, 2.8], [-47, 88, 2.8], [-59, 76, 2.8], [-59, 61, 2.8], [-49, 48, 2.6],
-  [-35, 44, 2.2], [-20, 45, 1.6], [-7, 50, 1.1], [6, 55, 0.6], [24, 57],
+  [-29, 94, 2.8], [-47, 88, 2.8], [-59, 76, 1.1], [-59, 61], [-49, 48],
+  [-35, 44], [-20, 45], [-7, 50], [6, 55], [24, 57],
 ]);
 const shelf = road("shelf-sector", 23, [
   [-156, 95], [-133, 95], [-114, 98, 1.8], [-101, 107, 3.7], [-96, 123, 5.3], [-100, 137, 6.3],
@@ -93,11 +98,12 @@ export function sochiGate(id: string, lane: RoadPath, segment: number, fraction:
   const length = Math.hypot(b.x - a.x, b.z - a.z);
   const x = (b.x - a.x) / length, z = (b.z - a.z) / length;
   const offset = options.offset ?? 0;
-  const y0 = lane.elevations?.[segment] ?? 0;
-  const y = y0 + ((lane.elevations?.[segment + 1] ?? 0) - y0) * fraction;
+  const cx = a.x + (b.x - a.x) * fraction + z * offset;
+  const cz = a.z + (b.z - a.z) * fraction - x * offset;
+  const y = deckHeight(lane, cx, cz) ?? lane.elevations?.[segment] ?? 0;
   const direction = options.reverse ? -1 : 1;
   return {
-    id, center: { x: a.x + (b.x - a.x) * fraction + z * offset, y, z: a.z + (b.z - a.z) * fraction - x * offset },
+    id, center: { x: cx, y, z: cz },
     forwardXZ: { x: x * direction, z: z * direction }, halfWidth: options.halfWidth ?? lane.width / 2 - 0.9,
     allowedEdges: [lane.id], layerId: lane.layerId ?? 0, heightBand: [y - 0.38, y + 0.45], successors,
     probe: options.nose ? "nose" : "center",

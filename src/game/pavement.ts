@@ -65,17 +65,40 @@ export class Pavement {
   private readonly projection = new THREE.Matrix4();
   private readonly lastPosition = new THREE.Vector3();
   private readonly direction = new THREE.Vector3();
+  private readonly driverHeight = { value: 0 };
   private readonly driver = new THREE.Vector4();
   private readonly lighting = new THREE.Vector3();
 
+  private wetAreas?: THREE.CanvasTexture;
+
+  // Paint grip zones in the ground UVs so wet asphalt follows the actual deck triangles.
+  paintWetAreas(patches: readonly { x: number; z: number; r: number }[], extent: number) {
+    const mask = document.createElement("canvas");
+    mask.width = mask.height = 768;
+    const g = mask.getContext("2d")!;
+    g.translate(384, 384);
+    g.scale(768 / extent, 768 / extent);
+    for (const { x, z, r } of patches) {
+      const water = g.createRadialGradient(x, z, r * 0.38, x, z, r * 1.14);
+      water.addColorStop(0, "#fff");
+      water.addColorStop(0.52, "#fff9");
+      water.addColorStop(1, "#fff0");
+      g.fillStyle = water;
+      g.fillRect(x - 2 * r, z - 2 * r, r * 4, r * 4);
+    }
+    this.wetAreas = new THREE.CanvasTexture(mask);
+  }
+
   install(material: THREE.MeshStandardMaterial) {
-    material.customProgramCacheKey = () => "city-pavement-1";
+    material.customProgramCacheKey = () => "city-pavement-2";
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
+        wetAreas: { value: this.wetAreas },
         aggregate: { value: this.tile },
         streetView: { value: this.reflection.texture },
         mirrorVP: { value: this.projection },
         driver: { value: this.driver },
+        driverHeight: this.driverHeight,
         lamps: { value: this.lighting },
       });
       shader.vertexShader =
@@ -87,38 +110,62 @@ export class Pavement {
       shader.fragmentShader =
         `
         varying vec3 street;
-        uniform sampler2D aggregate, streetView;
+        uniform sampler2D aggregate, streetView, wetAreas;
         uniform mat4 mirrorVP;
         uniform vec4 driver;
         uniform vec3 lamps;
+        uniform float driverHeight;
       ` +
         shader.fragmentShader
           .replace(
             "#include <map_fragment>",
             `
         #include <map_fragment>
-        vec3 grit = texture2D(aggregate, street.xz / 8.).rgb;
-        vec3 wear = texture2D(aggregate, mat2(.8,.6,-.6,.8) * street.xz / 23.).rgb;
+        vec3 grit = texture2D(aggregate, street.xz / 4.65).rgb;
+        vec3 wear = texture2D(aggregate, mat2(.8,.6,-.6,.8) * street.xz / 19.).rgb;
+        vec3 mineral = texture2D(aggregate, street.xz * .65).rgb;
         float paved = smoothstep(.56, .96, diffuseColor.a);
         diffuseColor.a = 1.;
-        float water = paved * smoothstep(.47, .67, mix(grit.g, wear.g, .64));
-        float textureLight = max(.13, 1. + 2.45 * (grit.r - .5) + 1.15 * (wear.r - .5) + .65 * (wear.g - .5));
-        diffuseColor.rgb *= textureLight * (.86 - .34 * water);
+        float pool = mix(grit.g, wear.g, .67) + .032*(mineral.b-.5);
+        float water = paved * smoothstep(.50, .61, pool) * (1.-.72*smoothstep(.04,.31,street.y));
+        float patchMask=texture2D(wetAreas,vMapUv).a;
+        water=max(water,smoothstep(.35,.76,patchMask + (pool-.5)*1.5));
+        float textureLight = clamp(1. + 1.12*(grit.r-.5) + .48*(wear.r-.5) + .91*(mineral.r-.5),.35,1.55);
+        vec3 base = diffuseColor.rgb;
+        vec3 tar = mix(base,vec3(dot(base,vec3(.299,.587,.114))),.55) * vec3(.34,.405,.492);
+        diffuseColor.rgb = mix(base,tar,paved) * textureLight * (1.-.27*water);
       `,
+          )
+          .replace(
+            "#include <roughnessmap_fragment>",
+            `
+          #include <roughnessmap_fragment>
+          roughnessFactor = mix(roughnessFactor, .62 - .31*water + .13*(grit.g-.5),paved);
+          `,
+          )
+          .replace(
+            "#include <normal_fragment_maps>",
+            `
+          #include <normal_fragment_maps>
+          vec2 offset = (grit.rb-.5)*.24 + (wear.gr-.5)*.06 + (mineral.br-.5)*.15;
+          normal = normalize(normal + mat3(viewMatrix)*vec3(offset.x, 0., offset.y)*paved*(1.-.92*water));
+          `,
           )
           .replace(
             "#include <opaque_fragment>",
             `
         vec4 reflected = mirrorVP * vec4(street, 1.);
         vec2 st = reflected.xy / max(.001, reflected.w) * .5 + .5;
-        float wet = paved * mix(.13, .36, lamps.x) + water * .52;
+        float wet = paved * mix(.083, .32, lamps.x) + water * .64;
         float dist = length(vViewPosition);
-        vec2 ripple = vec2(grit.r-.5, grit.b-.5) * vec2(.022,.14) + (wear.r-.5) * vec2(.008,.045);
-        st += ripple * (1.2 - water);
+        vec2 ripple = vec2(grit.r-.5, grit.b-.5) * vec2(.013,.083) + (wear.r-.5) * vec2(.006,.026);
+        st += ripple * (1.27 - water);
         vec3 city = texture2D(streetView, clamp(st,.002,.998)).rgb;
         float grazing = 1. - abs(normalize(cameraPosition - street).y);
-        float attenuation = (1.-smoothstep(38.,95.,dist)) * (1.-smoothstep(.15,1.3,street.y));
-        outgoingLight += city * wet * (.06 + .62 * grazing * grazing) * attenuation * (.4 + grit.r);
+        float attenuation = 1.-smoothstep(38.,95.,dist);
+        vec3 sky = mix(vec3(.48,.53,.62),vec3(.053,.102,.22),lamps.x);
+        city = mix(city,sky,smoothstep(.15,1.3,street.y));
+        outgoingLight += city * wet * (.035 + .68 * grazing * grazing) * attenuation * (.68 + grit.r*.62);
         vec2 delta = street.xz - driver.xy;
         float along = dot(delta,driver.zw);
         float across = abs(dot(delta,vec2(driver.w,-driver.z)));
@@ -127,10 +174,71 @@ export class Pavement {
         float rear = exp(-.52 * abs(along+2.35) - 2.5 * abs(across-.62)) * (1.-smoothstep(-2.,-1.,along));
         outgoingLight += textureLight * (vec3(.11,.145,.16) * beam * lamps.x +
           rear * (vec3(.38,.008,.003) * (.17 + lamps.y) + vec3(.005,.45,.95) * lamps.z));
+        // The soft footprint and cast shadow stay aligned on banked bridge spans.
+        float lift = clamp(1.-abs(street.y-driverHeight)*.84,0.,1.);
+        vec2 rim = max(vec2(across,abs(along))-vec2(.81,1.92),0.);
+        float ao = exp(-dot(rim,rim)*6.);
+        vec2 shiftToSun = delta + vec2(.93,-.59);
+        vec2 rearward = abs(vec2(dot(shiftToSun,driver.zw),dot(shiftToSun,vec2(driver.w,-driver.z))));
+        float shadow = 1.-smoothstep(-.02,.47,max(rearward.x-1.82,rearward.y-.89));
+        outgoingLight *= (1.-.82*ao*lift)*(1.-.48*shadow*lift*(1.-lamps.x));
         #include <opaque_fragment>
       `,
           );
     };
+  }
+
+  readonly tide = { value: 0 };
+
+  // The waterfront uses the same reflected city pass as the roadway.
+  water(color: string) {
+    const material = new THREE.MeshBasicMaterial({ color });
+    material.customProgramCacheKey = () => "harbour-water";
+    material.onBeforeCompile = (shader) => {
+      Object.assign(shader.uniforms, {
+        tide: this.tide,
+        projection: { value: this.projection },
+        ripples: { value: this.tile },
+        cityMirror: { value: this.reflection.texture },
+        lamps: { value: this.lighting },
+      });
+      shader.vertexShader =
+        "varying vec3 sea;\n" +
+        shader.vertexShader.replace(
+          "#include <project_vertex>",
+          `
+        #include <project_vertex>
+        sea=(modelMatrix*vec4(transformed,1.)).xyz;
+      `,
+        );
+      shader.fragmentShader =
+        `
+        varying vec3 sea;
+        uniform mat4 projection;
+        uniform float tide;
+        uniform sampler2D ripples,cityMirror;
+        uniform vec3 lamps;
+      ` +
+        shader.fragmentShader.replace(
+          "#include <opaque_fragment>",
+          `
+        vec2 uv=sea.xz*vec2(.064,.19);
+        vec2 swell=texture2D(ripples,uv+vec2(.024,.041)*tide).gr-.5;
+        vec2 wave=texture2D(ripples,uv.yx*.64-vec2(.051,.017)*tide).gr-.5;
+        vec3 n=normalize(vec3((wave.x+swell.y)*.36,1.,(swell.x+wave.y)*.46));
+        vec3 eye=normalize(cameraPosition-sea);
+        float fresnel=pow(1.-clamp(dot(n,eye),0.,1.),3.);
+        vec4 mirror=projection*vec4(sea,1.);
+        vec2 st=mirror.xy/max(.001,mirror.w)*.5+.5+n.xz*vec2(.115,.59);
+        vec3 sky=texture2D(cityMirror,clamp(st,.002,.998)).rgb;
+        float spark=pow(max(0.,dot(n,normalize(eye+normalize(vec3(1.,.32,-.38))))),315.);
+        outgoingLight=mix(outgoingLight*(1.12-lamps.x*.81)*(1.+swell.x),sky,.24+.69*fresnel)
+          +spark*mix(vec3(2.6,1.74,1.),vec3(.15,.23,.47),lamps.x);
+        #include <opaque_fragment>
+      `,
+        );
+    };
+    return material;
   }
 
   night = false;
@@ -148,6 +256,7 @@ export class Pavement {
   ) {
     const mirror = this.mirror;
     const yaw = car.rotation.y;
+    this.driverHeight.value = car.position.y;
     this.driver.set(car.position.x, car.position.z, -Math.sin(yaw), -Math.cos(yaw));
     this.lighting.set(this.night ? 1 : 0.12, brake ? 1 : 0, boost);
     // Keep the projection paired with its image when reusing the last mobile reflection.
@@ -171,6 +280,7 @@ export class Pavement {
   }
 
   dispose() {
+    this.wetAreas?.dispose();
     this.tile.dispose();
     this.reflection.dispose();
   }

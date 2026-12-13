@@ -1,4 +1,4 @@
-import { balance, intactBody, newOwnedCar, spend, type SeasonProfile, type UpgradeGroup } from "../profile/model";
+import { balance, intactBody, newOwnedCar, spend, type BodyState, type SeasonProfile, type UpgradeGroup } from "../profile/model";
 import { catalogCar, CATALOG_VERSION, PART_PRICES } from "./catalog";
 
 export type RepairKind = "full" | "minimum";
@@ -60,6 +60,15 @@ export function quoteUpgrade(profile: SeasonProfile, carId: string, group: Upgra
   return { ...quote(profile, PART_PRICES[level] ?? 0, restriction), level };
 }
 
+export function isWrecked(body: BodyState | undefined): boolean {
+  return !!body && (body.wrecked || body.hp <= 0);
+}
+
+export function needsRental(profile: SeasonProfile): boolean {
+  const { selectedCarId, ownedById } = profile.garage;
+  return isWrecked(ownedById[selectedCarId]?.body) && quoteRepair(profile, selectedCarId, "full").missingRub > 0;
+}
+
 export function quoteRepair(profile: SeasonProfile, carId: string, kind: RepairKind) {
   const car = catalogCar(carId);
   const body = car && profile.garage.ownedById[car.id]?.body;
@@ -67,7 +76,7 @@ export function quoteRepair(profile: SeasonProfile, carId: string, kind: RepairK
   const damagedParts = body && (body.wrecked || body.bumperLost || body.wheelLost || body.spoilerLost);
   let restriction: GarageRejection | null = null;
   if (!body) restriction = "notOwned";
-  else if (kind === "minimum" && body.hp >= 65) restriction = "preparationNotNeeded";
+  else if (kind === "minimum" && (isWrecked(body) || body.hp >= 65)) restriction = "preparationNotNeeded";
   else if (kind === "full" && damage === 0 && !damagedParts) restriction = "bodyIntact";
   const priceRub = kind === "full" ? Math.round(damage * (car?.repairRateRub ?? 0)) : 0;
   return quote(profile, priceRub, restriction);

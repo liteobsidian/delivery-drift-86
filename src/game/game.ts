@@ -35,7 +35,7 @@ import { ProfileStore, type SaveStatus } from "./storage";
 import { CAR_CATALOG, STARTER_CAR_ID, catalogCar } from "./garage/catalog";
 import {
   buyCar as purchaseCommand, buyUpgrade as upgradeCommand, selectCar as selectCommand, repairCar as repairCommand,
-  quotePurchase, quoteRepair, quoteUpgrade, type GarageCommand, type RepairKind,
+  isWrecked, needsRental, quotePurchase, quoteRepair, quoteUpgrade, type GarageCommand, type RepairKind,
 } from "./garage/commands";
 import { operationId, type ActiveSeasonAttempt, type ProfileEnvelope } from "./profile/repository";
 import { type BodyState, type UpgradeGroup } from "./profile/model";
@@ -81,7 +81,7 @@ import {
 } from "./retention";
 
 import { activeDeliveryStops, TICKS_PER_SECOND } from "./missions/delivery";
-import { compileRunPlan, publishedCity, getStoryCard as getArchiveCard } from "./missions/content/registry";
+import { compileRunPlan, publishedCity, rentalCard, RENTAL_PAY, getStoryCard as getArchiveCard } from "./missions/content/registry";
 import { GateProgress } from "./missions/gates";
 import { SeasonNavigation, type SeasonPage } from "./ui/navigation";
 import { bindSeasonHud, currentStopGatesCleared, resolveSeasonMarker } from "./ui/season-hud";
@@ -90,7 +90,7 @@ import type { SeasonPreferences } from "./profile/model";
 import { resolveStartSheet } from "./story/resolve";
 import { SEASON_BUILD, INTEGRATION_DELIVERY, type SeasonCard } from "./missions/season-entry";
 import { SeasonRun } from "./missions/season-run";
-import { reserveSeasonAttempt, abandonSeasonAttempt, commitSeasonAttempt } from "./missions/season-storage";
+import { closeSeasonAttempt, reserveSeasonAttempt, abandonSeasonAttempt, commitSeasonAttempt } from "./missions/season-storage";
 import type { PilotCar } from "./race/rivals";
 import type { GateDef } from "./missions/gates";
 import { CompetitionDriving } from "./race/competition-driving";
@@ -428,7 +428,7 @@ export class Game {
     this.resize();
     window.addEventListener("resize", this.resize);
 
-    this.keyLight.position.set(260, 185, -166);
+    this.keyLight.position.set(276, 132, -127);
     this.keyLight.castShadow = true;
     const shadow = this.keyLight.shadow;
     shadow.autoUpdate = false;
@@ -831,7 +831,9 @@ export class Game {
     const car = this.showroomSpec();
     this.requestHero(car.glb);
     const hero = this.heroFor(car);
-    if (hero) this.showroom.setCar(car, this.screen === "neva-contract" ? STOCK_UPGRADES : this.profile.upgrades[car.id] ?? STOCK_UPGRADES, hero);
+    const body = PRODUCTION_SEASON && (this.screen === "garage" || this.screen === "cars")
+      ? this.profileStore.snapshot.garage.ownedById[car.glb]?.body : undefined;
+    if (hero) this.showroom.setCar(car, this.screen === "neva-contract" ? STOCK_UPGRADES : this.profile.upgrades[car.id] ?? STOCK_UPGRADES, hero, body);
     else this.showroom.clearCar();
     if (this.showroomStage) {
       const failed = this.heroModels.get(car.glb) === "failed";
@@ -1135,7 +1137,19 @@ export class Game {
     }
   }
 
+  private get carWrecked(): boolean {
+    const { selectedCarId, ownedById } = this.profileStore.snapshot.garage;
+    return isWrecked(ownedById[selectedCarId]?.body);
+  }
+
+  private openBodyShop(): void {
+    this.clearSeasonAttempt();
+    this.garagePart = "body";
+    this.seasonNavigation?.openOffice("garage", "season");
+  }
+
   private openSeasonBrief(card: SeasonCard): void {
+    if (this.seasonNavigation && this.carWrecked && card.launch !== "rental") return this.openBodyShop();
     if (this.seasonNavigation && this.seasonRun?.state.phase === "result") this.clearSeasonAttempt();
     this.seasonCard = card;
     this.seasonError = "";
@@ -1153,12 +1167,13 @@ export class Game {
     const card = this.seasonCard;
     if (!card) return this.showScreen("season");
     const nav = this.seasonNavigation;
-    this.requestHero(this.currentCarSpec().glb);
+    const vehicle = card.launch === "rental" ? SEASON_STARTER_CAR : this.currentCarSpec();
+    this.requestHero(vehicle.glb);
     if (card.route.competition) this.requestHero(card.route.competition.rivalSpec.glb);
     renderSeasonBrief(this.screenEl, card, this.seasonOperation, this.seasonError, nav && {
-      car: this.currentCarSpec().name,
-      carId: this.profile.carId,
-      garage: this.profileStore.snapshot.career.completedMissionIds.includes("K01"),
+      car: vehicle.name,
+      carId: vehicle.id,
+      garage: card.launch !== "rental" && this.profileStore.snapshot.career.completedMissionIds.includes("K01"),
       reply: card.mission.missionId === "T03" ? resolveStartSheet(this.profileStore.snapshot) : undefined,
       assistance: this.seasonAid, aidSelected: this.seasonAidSelected,
     });
@@ -1173,7 +1188,7 @@ export class Game {
         void this.startSeasonAttempt();
       },
       "season-garage": () => nav?.openOffice("garage"),
-      back: () => this.showScreen(nav?.backFromBrief ?? "season"),
+      back: () => card.launch === "rental" ? this.openBodyShop() : this.showScreen(nav?.backFromBrief ?? "season"),
     });
   }
 
@@ -1215,13 +1230,15 @@ export class Game {
     const history = !!this.seasonHistoryResult;
     const success = result.status === "completed" || result.status === "won";
     const story = this.seasonCard?.launch === "story";
-    const repeatable = !!this.seasonCard && !(success && (this.seasonCard.launch === "free" || this.seasonCard.launch === "rematch"));
+    const rental = this.seasonCard?.launch === "rental";
+    const garage = !history && (rental ? success : this.carWrecked);
+    const repeatable = !garage && !!this.seasonCard && !(success && (this.seasonCard.launch === "free" || this.seasonCard.launch === "rematch"));
     renderSeasonResult(this.screenEl, result, receipt, this.profile.money, repeatable, this.seasonOperation, this.seasonError, nav && {
-      next: !history && success && story,
+      garage, next: !history && !garage && success && story,
       fromPhone: history && nav.backFromResult === "season-phone",
       fromCareer: nav.backFromResult === "season-career",
       careerCard: this.seasonCard?.launch === "story" || this.seasonCard?.launch === "archive" ? this.seasonCard : undefined,
-      canSeeBoards: !history, school: !history && !success,
+      canSeeBoards: !history && !garage && !rental, school: !history && !garage && !rental && !success,
     });
     if (!history && this.seasonReplay.available) {
       if (nav && !this.reducedMotion.matches && this.startReplay(true)) {
@@ -1247,6 +1264,7 @@ export class Game {
       actions?.insertBefore(watch, actions.querySelector('[data-a="quit"]'));
     }
     this.bindScreen({
+      "repair-garage": () => this.openBodyShop(),
       "season-watch": () => this.openSeasonReplay(),
       "season-repeat": () => {
         if (nav && window.matchMedia("(orientation: portrait)").matches) {
@@ -1378,6 +1396,8 @@ export class Game {
     const openCard = recovery ? recovery.card : this.seasonCard;
     const repository = this.profileStore.repository;
     if (!openCard || this.seasonOperation || this.seasonRun?.state.phase === "settling") return;
+    if (!recovery && this.seasonNavigation && (openCard.launch === "rental"
+      ? !needsRental(this.profileStore.snapshot) : this.carWrecked)) return this.openBodyShop();
     const previousResult = this.seasonRun?.result ?? this.seasonHistoryResult;
     const completed = previousResult?.status === "completed" || previousResult?.status === "won";
     if (retry && completed && (openCard.launch === "free" || openCard.launch === "rematch")) return;
@@ -1416,6 +1436,13 @@ export class Game {
       const started = await reserveSeasonAttempt(repository, plan, replacement);
       if (this.disposed) return;
       if (started.kind !== "started") {
+        if (started.kind === "wrecked" || started.kind === "rentalUnavailable") {
+          if (recovery) await closeSeasonAttempt(repository, recovery.attemptId);
+          this.profileStore.acceptSnapshot(started.snapshot);
+          if (this.seasonNavigation) return this.openBodyShop();
+          this.showScreen("garage");
+          return;
+        }
         if (started.kind === "activeAttempt" && this.seasonNavigation) {
           this.showScreen("season");
           return;
@@ -1457,6 +1484,7 @@ export class Game {
         this.seasonError = "Заезд пока не отменён. Попробуй ещё раз.";
         return;
       }
+      if (run.state.plan.launch === "rental") return this.openBodyShop();
       this.clearSeasonAttempt();
       this.showScreen(this.seasonNavigation?.backFromResult === "season-career" ? "season-career" : "season");
     } catch (error) {
@@ -1473,7 +1501,7 @@ export class Game {
     this.car = this.careerCar;
     this.scene.add(this.car.group);
     const plan = this.seasonRun!.state.plan;
-    const spec = this.withGaragePaint(this.garageCarSpec(plan.vehicle.carId));
+    const spec = plan.launch === "rental" ? { ...SEASON_STARTER_CAR, color: 0xf2ab35 } : this.withGaragePaint(this.garageCarSpec(plan.vehicle.carId));
     const { engine = 0, tires = 0, turbo = 0, suspension = 0, mounts = 0 } = plan.vehicle.tune;
     const upgrades = { engine, tires, turbo, suspension };
     this.careerCar.setSpec(tunedSpec(spec, upgrades, mounts), this.heroFor(spec) ?? null);
@@ -1483,7 +1511,7 @@ export class Game {
     this.useWorld(route.mapId, publishedCity(route.mapId)?.layout);
     this.applyCityLight(route.mapId, plan.timeOfDay);
     this.resetStreet();
-    this.car.resetPose(route.spawn.x, route.spawn.z, route.spawn.heading);
+    this.car.resetPose(route.spawn.x, route.spawn.z, route.spawn.heading, route.competition?.playerSpawn.elevation);
     this.car.cargo = 100;
     this.traffic.resetForPlayer(this.car.pos, plan.trafficSeed ?? route.trafficSeed);
     if (route.competition) {
@@ -1988,7 +2016,7 @@ export class Game {
     this.stylePicker = undefined;
     const model = this.currentCarSpec().glb;
     const customizable = !!VEHICLE_CATALOG[model];
-    if ((!customizable && this.garagePart === "appearance") || (model !== "ae86" && this.garagePart === "blueprints")) {
+    if ((PRODUCTION_SEASON && this.carWrecked) || (!customizable && this.garagePart === "appearance") || (model !== "ae86" && this.garagePart === "blueprints")) {
       this.garagePart = "body";
     }
     const parts = [...UPGRADE_DEFS.flatMap(part => part.key === "turbo" ? [] : [{ ...part, key: part.key as UpgradeGroup }]),
@@ -2068,23 +2096,27 @@ export class Game {
     const detail = this.screenEl.querySelector<HTMLElement>(".pit-detail")!;
     detail.dataset.part = key;
     const progress = this.profile.rewardPuzzle;
+    const wrecked = PRODUCTION_SEASON && body && isWrecked(owned.body);
+    const rental = wrecked && needsRental(snapshot);
     const canPrepare = body && !quoteRepair(snapshot, car.id, "minimum").reason;
     detail.innerHTML = `
       <div class="pit-readout"><small>${body ? "ОБСЛУЖИВАНИЕ" : `ТЮНИНГ / УРОВЕНЬ ${level} ИЗ ${UPGRADE_MAX}`}</small>
-      <h3>${body ? "Кузов" : key === "mounts" ? "Крепления" : UPGRADE_DEFS.find(def => def.key === key)?.name}</h3>
+      <h3>${wrecked ? "Машина разбита" : body ? "Кузов" : key === "mounts" ? "Крепления" : UPGRADE_DEFS.find(def => def.key === key)?.name}</h3>
       <div class="pit-level" aria-hidden="true" style="--completed:${body ? owned.body.hp : 100 * level / UPGRADE_MAX}%"></div>
       <div class="pit-stat"><span>${metric}</span><b>${from}${complete ? "" : ` <em>→ ${to}</em>`} ${unit}</b></div>
-      ${PRODUCTION_SEASON ? `<p class="pit-part-role">${partRole}</p>` : ""}
+      ${PRODUCTION_SEASON ? `<p class="pit-part-role">${rental ? "Пекарня даст семёрку без залога." : wrecked ? "Для выезда почини машину или выбери другую." : partRole}</p>` : ""}
       ${quote.missingRub ? `<span class="pit-missing">Не хватает ${quote.missingRub.toLocaleString("ru-RU")} ₽</span>` : ""}</div>
       ${PRODUCTION_SEASON ? '<div class="dispatch-pit-operations">' : ""}
+      ${rental ? `<button class="pit-install" data-a="rental">Заказ на прокатной <b>+${RENTAL_PAY.toLocaleString("ru-RU")} ₽</b></button>` : `
       <button class="pit-install" data-a="${body ? "repair" : `up:${key}`}" ${quote.reason ? "disabled" : ""}>
-        ${complete ? (body ? "Кузов исправен" : "Макс. уровень") : `${body ? "Ремонт" : "Установить"} <b>${quote.priceRub.toLocaleString("ru-RU")} ₽</b>`}</button>
+        ${complete ? (body ? "Кузов исправен" : "Макс. уровень") : `${body ? "Ремонт" : "Установить"} <b>${quote.priceRub.toLocaleString("ru-RU")} ₽</b>`}</button>`}
       ${canPrepare ? '<button type="button" class="btn small" data-a="prepare">Подготовить до 65% бесплатно</button>' : ""}
       ${PRODUCTION_SEASON && !body && !complete
         ? '<button type="button" class="btn small" data-a="garage-compare">Сравнить до и после</button>' : ""}
       ${progress.available ? `<button type="button" class="puzzle-entry garage-puzzle-link" data-a="reward-puzzle">${PUZZLE_ENTRY}</button>` : ""}
       ${PRODUCTION_SEASON ? "</div>" : ""}`;
     this.bindScreen({
+      rental: () => this.openSeasonBrief(rentalCard()),
       repair: () => this.repairCar("full"),
       prepare: () => this.repairCar("minimum"),
       "garage-compare": () => this.openGarageTest(current, next, ["Текущая настройка", "Следующая ступень"], "garage"),
@@ -2849,7 +2881,7 @@ export class Game {
       if (glow) glow.visible = night;
       this.activeWorld.group.traverse(node => {
         if (node.name.startsWith("architecture-") && node instanceof THREE.Mesh) {
-          node.material.emissiveIntensity = night ? 1.65 : .09;
+          node.material.emissiveIntensity = night ? .86 : .05;
         }
       });
       for (const name of ["stars","moon","lunar-halo"]) {
@@ -2858,6 +2890,7 @@ export class Game {
       }
     }
     this.activeWorld?.setSkyPalette(style.horizon, style.sky);
+    this.ambientLight.intensity = night ? 1.24 : 1.03;
     this.ambientLight.color.setHex(style.fill);
     this.ambientLight.groundColor.setHex(style.bounce);
     this.keyLight.color.setHex(style.sun);
@@ -2963,7 +2996,7 @@ export class Game {
   }
 
   private captureCareerBody(): BodyState | undefined {
-    if (this.car !== this.careerCar) return;
+    if (this.car !== this.careerCar || this.seasonRunPlan?.launch === "rental") return;
     const { hp, wrecked, wheelLost, spoilerLost, bumperLost } = this.careerCar;
     return { hp, wrecked, wheelLost, spoilerLost, bumperLost };
   }
@@ -5327,6 +5360,10 @@ export class Game {
 
   private drawRaceFrame(dt: number): void {
     const replay = this.screen === "race-replay" || this.seasonReplay.previewing;
+    if (replay) {
+      const {x,y,z} = this.car.group.position;
+      this.world.clipChaseCamera(this.camera.position, x, y, z);
+    }
     if (!replay) this.traffic.render(this.screen === "result" ? 1 : Math.min(1, this.acc / (1 / 60)));
     this.effects.group.visible = !replay;
     for (const part of this.debris) part.visible=this.effects.group.visible;
@@ -5335,6 +5372,8 @@ export class Game {
     this.car.reflect(this.probe.texture);
     this.seasonCompetition?.rival.reflect(this.probe.texture);
     this.renderer.shadowMap.enabled = true;
+    if (PRODUCTION_SEASON) this.activeWorld?.prepareView(this.camera,this.keyLight.shadow.needsUpdate);
+    else this.activeWorld?.shops.update(this.camera.position.x,this.camera.position.z,this.activeWorld.pavement.night);
     this.activeWorld?.pavement.render(this.renderer, this.scene, this.camera, this.car.group, this.car.braking, this.boost);
     this.renderer.render(this.scene, this.camera);
   }

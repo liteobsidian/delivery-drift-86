@@ -41,7 +41,7 @@ export const lightAvenue = road("light-avenue", 15, [
 export const lightPocket = road("light-pocket", 13, [[-183, 143], [-183, 107], [-183, 89]]);
 const rainbowBridge = {
   ...road("rainbow-bridge", 14, [[-209, 113], [-195, 110], [-178, 109], [-152, 109], [-132, 112], [-115, 123]]),
-  layerId: 1, openSpans: [0,1,2], elevations: [0, 3, 6, 6, 3.4, 0],
+  layerId: 1, openSpans: [0,1,2], elevations: [5.4, 5.4, 6, 6, 3.4, 0],
 };
 
 export const ringGrid = road("ring-grid", 23, [[76, 24], [76, 48], [76, 75]]);

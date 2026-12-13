@@ -2,7 +2,10 @@ import * as THREE from "three";
 import { showroomGround } from "./showroom-ground";
 import { showroomRain } from "./showroom-rain";
 import type { LoadedModel } from "./assets";
-import { applyUpgradeLooks, buildHeroMesh, disposeCarVisual } from "./car";
+import { isWrecked } from "./garage/commands";
+import type { BodyState } from "./profile/model";
+import { dentPanels } from "./vehicle/dents";
+import { applyUpgradeLooks, buildHeroMesh, disposeCarVisual, hideMergedRearWheel } from "./car";
 import type { CarSpec, UpgradeLevels } from "./types";
 
 export function createShowroom(neutral = false) {
@@ -100,9 +103,9 @@ export function createShowroom(neutral = false) {
       }
       camera.updateProjectionMatrix();
     },
-    setCar(spec: CarSpec, up: UpgradeLevels, model: LoadedModel): void {
+    setCar(spec: CarSpec, up: UpgradeLevels, model: LoadedModel, body?: BodyState): void {
       const style = spec.vehicleLook;
-      const tune = `${up.engine}${up.tires}${up.suspension}${up.turbo}:${spec.liveryColor ?? ""}:${style?.paint ?? ""}:${style?.wrap ?? ""}:${style?.rims ?? ""}`;
+      const tune = `${up.engine}${up.tires}${up.suspension}${up.turbo}:${spec.liveryColor ?? ""}:${style?.paint ?? ""}:${style?.wrap ?? ""}:${style?.rims ?? ""}:${body ? JSON.stringify(body) : ""}`;
       if (activeModel === model && activeTune === tune) return;
       const changedCar = activeModel !== model;
 
@@ -110,7 +113,24 @@ export function createShowroom(neutral = false) {
       activeModel = model;
       activeTune = tune;
       const wheels: THREE.Mesh[] = [];
-      car = buildHeroMesh(spec, model, wheels);
+      const wreck = isWrecked(body);
+      car = buildHeroMesh(spec, model, wheels, [], parts => {
+        if (body?.wheelLost && parts.rearWheel) parts.rearWheel.visible = false;
+        if (body?.spoilerLost) parts.spoiler.visible = false;
+        if (wreck) for (const glass of parts.glassMats) {
+          glass.roughness = 0.63;
+          glass.color.setHex(0x283446);
+        }
+      });
+      if (body?.wheelLost) hideMergedRearWheel(car);
+      if (wreck) {
+        // The profile stores damage flags, not the impact history. Use a workshop preview.
+        const nose = -model.size.z * 0.48;
+        dentPanels(car, { x: 0.42, z: nose, depth: 0.22 });
+        dentPanels(car, { x: -0.5, z: nose, depth: 0.15 });
+        const lenses = car.getObjectByName("lens-glow");
+        if (lenses) lenses.visible = false;
+      }
       const box = new THREE.Box3().setFromObject(car.children[0], true);
       const center = box.getCenter(new THREE.Vector3());
       const contacts = wheels.map(wheel => new THREE.Box3().setFromObject(wheel, true));
@@ -120,6 +140,7 @@ export function createShowroom(neutral = false) {
       const glow = car.getObjectByName("hero-underglow");
       if (glow) glow.visible = false;
       applyUpgradeLooks(car, up);
+      if (wreck) car.rotation.x = -0.024;
       car.traverse(node => { if (node instanceof THREE.Mesh) node.castShadow = !node.name.includes("glow"); });
       carGroup.add(car);
       weather.sample(car, box.translate(car.position));

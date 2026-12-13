@@ -107,7 +107,7 @@ export function renderSeasonBrief(root: HTMLElement, card: SeasonCard, busy: boo
       stats.append(metric);
     };
     stat(competition?.family === "tandem" ? "На проезд" : "Лимит", time.replace(" на проезд", ""));
-    root.querySelector("[data-brief-context]")!.textContent = `${card.mission.missionId} · ${card.mission.family === "delivery" ? "Работа" : "Клуб"}`;
+    root.querySelector("[data-brief-context]")!.textContent = card.launch === "rental" ? "Аренда без залога" : `${card.mission.missionId} · ${card.mission.family === "delivery" ? "Работа" : "Клуб"}`;
     const localGarage = publishedCity(card.route.mapId)?.trafficSide === "left";
     const source = localGarage && options.carId
       ? options.carId === STARTER_CAR_ID ? " · доставлена клубом" : " · местный экземпляр с твоими настройками"
@@ -120,7 +120,7 @@ export function renderSeasonBrief(root: HTMLElement, card: SeasonCard, busy: boo
     if ("base" in rules) {
       root.querySelector("[data-season-rules]")!.textContent = `${time} · ${rules.base.toLocaleString("ru-RU")} ₽ за приёмку`;
       stat("Груз от", `${Math.round(rules.minimumCargo * 100)}%`);
-      stat("За приёмку", `${rules.base.toLocaleString("ru-RU")} ₽`);
+      stat(card.launch === "rental" ? "На руки" : "За приёмку", `${rules.base.toLocaleString("ru-RU")} ₽`);
       for (const stop of rules.stops) lines.push(`${stop.recipient} · ${stop.holdSeconds.toLocaleString("ru-RU")} с`);
       if (rules.routeStops) lines.push(...rules.routeStops.stops.map(stop => `Альтернатива · ${stop.recipient} · остановка ${stop.holdSeconds.toLocaleString("ru-RU")} с`));
       if (crossing && !branches.length) drivingNotes.push("На развилке два пути: прямой и объезд.");
@@ -237,7 +237,7 @@ function receiptPages(list: Element, size: number): void {
   update();
 }
 
-interface ResultOptions { next: boolean; fromPhone: boolean; fromCareer: boolean; canSeeBoards: boolean; school?: boolean; careerCard?: SeasonCard }
+interface ResultOptions { garage?: boolean; next: boolean; fromPhone: boolean; fromCareer: boolean; canSeeBoards: boolean; school?: boolean; careerCard?: SeasonCard }
 
 export function renderSeasonResult(root: HTMLElement, result: RaceResult, receipt: ConfirmedReceipt, balance: number, repeatable: boolean, busy: boolean, error: string, options?: ResultOptions): void {
   root.style.display = "flex";
@@ -251,6 +251,7 @@ export function renderSeasonResult(root: HTMLElement, result: RaceResult, receip
     ${options ? '</div></div>' : '<p data-season-total></p>'}
     <p role="status" data-season-status></p>
     <div class="shift-actions">
+      ${options?.garage ? '<button type="button" class="btn primary" data-a="repair-garage">В гараж</button>' : ""}
       ${options?.next ? `<button type="button" class="btn primary" data-a="season-next">${result.missionId === "T06" ? "К эпилогу" : "Продолжить смену"}</button>` : ""}
       ${repeatable ? `<button type="button" class="btn${options?.next ? "" : " primary"}" data-a="season-repeat">Повторить заезд</button>` : ""}
       ${options?.school ? '<button type="button" class="btn" data-a="season-school">Подходящее упражнение</button>' : ""}

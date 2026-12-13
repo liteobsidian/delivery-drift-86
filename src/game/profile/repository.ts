@@ -3,9 +3,9 @@ import { advanceCampaign, arriveChapter, completeCredits, getMissionAccess, unre
 import type { FreeOffer } from "../missions/content/free";
 import type { CityId } from "../missions/content/manifest";
 import { pilotStorageName } from "../missions/content/manifest";
-import { compileRunPlan, getBoardSlots, getOfferCard, getStoryCard } from "../missions/content/registry";
+import { compileRunPlan, getBoardSlots, getOfferCard, getStoryCard, rentalCard } from "../missions/content/registry";
 import { INTEGRATION_DELIVERY, SEASON_FIXTURE, type SeasonCard } from "../missions/season-entry";
-import { applyGarageCommand, type GarageCommand, type GarageReceipt, type GarageRejection } from "../garage/commands";
+import { applyGarageCommand, isWrecked, needsRental, type GarageCommand, type GarageReceipt, type GarageRejection } from "../garage/commands";
 import { catalogCar } from "../garage/catalog";
 import { settleAttempt } from "../missions/settle";
 import type { AttemptAssistance, MissionDefinition, RaceResult, RunPlan } from "../missions/types";
@@ -77,6 +77,7 @@ export type ProfileLoad =
   | { kind: "new" | "corrupt" | "unsupported" | "unavailable" };
 
 export type BeginAttempt =
+  | { kind: "wrecked" | "rentalUnavailable"; snapshot: SeasonProfile }
   | { kind: "started"; attemptId: string; body: BodyState; snapshot: SeasonProfile; plan: RunPlan }
   | { kind: "activeAttempt"; attemptId: string; plan: RunPlan }
   | { kind: "locked"; reason: "unknown" | "prerequisite" | "arrival" | "completed" | "content"; requiredId?: string }
@@ -339,6 +340,8 @@ export class ProfileRepository {
         const offer: OfferRow | undefined = plan.offerId
           ? await request(tx.objectStore("offers").get([profile.profileId, plan.offerId])) : undefined;
         if (offer) card = getOfferCard(offer);
+      } else if (plan.launch === "rental") {
+        card = rentalCard();
       } else if (plan.launch !== "replay") {
         card = getStoryCard(plan.missionId, plan.launch);
       }
@@ -360,8 +363,12 @@ export class ProfileRepository {
         const owned = snapshot.garage.ownedById[car.id];
         const ownedLaunch = paidLaunch(plan) || plan.launch === "archive";
         if (ownedLaunch && !owned) return { kind: "notOwned" };
+        if (plan.launch !== "rental" && isWrecked(owned?.body)) return { kind: "wrecked", snapshot };
         let card;
-        if (SEASON_FIXTURE && plan.missionId === INTEGRATION_DELIVERY.mission.missionId && plan.launch === "story") {
+        if (plan.launch === "rental") {
+          if (!needsRental(snapshot)) return { kind: "rentalUnavailable", snapshot };
+          card = rentalCard();
+        } else if (SEASON_FIXTURE && plan.missionId === INTEGRATION_DELIVERY.mission.missionId && plan.launch === "story") {
           card = INTEGRATION_DELIVERY;
         } else if (SEASON_FIXTURE && plan.launch === "practice" && (plan.missionId === "K03" || plan.missionId === "K05")) {
           card = getStoryCard(plan.missionId, "practice");
@@ -508,7 +515,7 @@ export class ProfileRepository {
         // A restored campaign can advance even when its award was already claimed.
         const advancement = plan.launch === "story" ? advanceCampaign(snapshot.career, result) : undefined;
         const receipt = applySettlement(snapshot, result, paid, paidLaunch(plan) || plan.launch === "archive", {
-          chapterCost: advancement?.chapterCost,
+          rental: plan.launch === "rental", chapterCost: advancement?.chapterCost,
           recordKey: JSON.stringify([plan.missionId, plan.routeVersion, plan.rulesVersion, plan.routeVariant,
             plan.timeOfDay, plan.rivalPace, plan.vehicle.carId, ...(plan.assistance ? [plan.assistance] : [])]),
         });

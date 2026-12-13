@@ -572,9 +572,7 @@ export class Car {
         this.airV = jump.alongSpeed * 0.42 + 4;
         airStep *= 1 - jump.fraction;
       } else if (this.airY - ground > 0.65 && world.surfaceHeightAt && world.rampHeightAt(fromX, fromZ) === 0) {
-        // An abrupt drop from a supported deck is a crash. A ramp launch
-        // above takes a separate path and can still land normally.
-        if (world.guardrails && this.airY-ground>1.15) this.damageCar(this.hp);
+        if (world.guardrails?.crossedBreach(fromX, fromZ, this.pos, this.airY)) this.damageCar(this.hp);
         this.inFlight = true;
       } else {
         this.airY = ground;
@@ -1148,7 +1146,7 @@ export function buildHeroMesh(
 }
 
 /** The stock BMW groups the four tires, rims and calipers into three meshes. */
-function hideMergedRearWheel(root: THREE.Group): THREE.Vector3 | undefined {
+export function hideMergedRearWheel(root: THREE.Group): THREE.Vector3 | undefined {
   const assembly = root.getObjectByName("WHeelsandrims_2");
   if (!assembly) return;
 

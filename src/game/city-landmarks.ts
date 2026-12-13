@@ -88,6 +88,32 @@ function admiralty(b: Sculpture, w: number, d: number): void {
   for (const z of [-4.4, 4.4]) for (const x of [-3.7, -1.25, 1.25, 3.7]) {
     b.cylinder(x, 15, z, 0.28, 0.38, 6.5, IVORY, 8);
   }
+  for(const side of [-1,1]){
+    for(const z of [-.29,0,.29]){
+      for(const y of [2.91,6.35]){
+        b.box(side*w*.48,y,z*d,.23,2.4,d*.16,IVORY);
+        b.box(side*(w*.48+.126),y,z*d,.05,2.11,d*.131,GLASS);
+        b.box(side*(w*.48+.17),y,z*d,.08,2.11,.07,STONE);
+      }
+    }
+    for (const z of [-3.6,-1.2,1.2,3.6]){
+      b.box(side*4.53,15,z,.14,5.6,1.45,GLASS);
+      b.cylinder(side*4.75,15,z-.86,.26,.33,6.5,IVORY,8);
+      b.box(side*4.64,14,z,.18,.16,1.45,BRASS);
+    }
+    b.box(side*4.72,12,0,.52,.33,8.85,STONE);
+    b.box(side*4.72,17.92,0,.52,.29,8.85,BRASS);
+    // Station clock and radial hour markers on the two end elevations.
+    for(const [x,r,col] of [[3.25,1.66,BRASS],[3.32,1.49,GLASS]]) {
+      b.part(new THREE.CylinderGeometry(r,r,.13,32).rotateZ(Math.PI/2),col,x*side,21.14,0);
+    }
+    for(let i=0;i<12;i++){
+      const a=i*Math.PI/6;
+      b.rail([3.405*side,21.14+Math.cos(a)*1.13,Math.sin(a)*1.13],[3.405*side,21.14+Math.cos(a)*1.39,Math.sin(a)*1.39],.105,IVORY);
+    }
+    b.rail([3.415*side,21.14,0],[3.415*side,22.17,.49],.103,IVORY);
+    b.rail([3.415*side,21.14,0],[3.415*side,21.43,-.82],.125,IVORY);
+  }
   b.box(0, 18.8, 0, 10.1, 1.1, 9.6, IVORY);
   b.box(0, 21.15, 0, 6.4, 3.6, 6.8, 0xf0dcae);
   b.cylinder(0, 24.5, 0, 1.45, 4.1, 3.1, GREEN, 4);

@@ -11,6 +11,8 @@ export interface RoadPath {
   points: CityPoint[];
   layerId?: number;
   elevations?: readonly number[];
+  /** Flat approach and exit fractions of selected grades. Leave the junction level. */
+  landings?: Readonly<Record<number, readonly [number, number]>>;
   startApron?: number;
   openSpans?: readonly number[];
   edgeStripeColor?: number;

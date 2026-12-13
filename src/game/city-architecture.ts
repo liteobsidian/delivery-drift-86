@@ -45,7 +45,7 @@ function windows(g: CanvasRenderingContext2D, kind: WorldMapId, variant: number)
         const w = 252 / cols;
         const x = col * w + 3;
         const lamp = (row * 31 + col * 17 + variant * 7) % 13;
-        box(lamp < 3 ? "#eab785" : lamp < 7 ? "#6eacd0" : style.glass, x, y + 3, w - 6, 12);
+        box(lamp < 2 ? "#eab785" : lamp < 4 ? "#6eacd0" : style.glass, x, y + 3, w - 6, 12);
         box("rgba(215,233,252,.22)", x, y + 3, 2, 12);
       }
       box("rgba(141,191,220,.28)", 0, y + 21, TILE, 2);
@@ -229,13 +229,34 @@ export function createCityFacade(id: WorldMapId): THREE.MeshStandardMaterial {
   const texture = new THREE.CanvasTexture(atlas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
-  return new THREE.MeshStandardMaterial({
+  const material = new THREE.MeshStandardMaterial({
     map: texture,
     roughness: 0.82,
     emissive: 0xffe6ce,
     emissiveIntensity: id === "tokyo" ? 0.48 : 0.15,
     emissiveMap: emissive,
   });
+  material.customProgramCacheKey=()=>"district-"+id;
+  material.onBeforeCompile=shader=>{
+    shader.vertexShader="varying vec3 block;\n"+shader.vertexShader.replace("#include <begin_vertex>",`
+      #include <begin_vertex>
+      block = vec3(position.y, length(instanceMatrix[1].xyz),fract(dot(instanceMatrix[3].xz,vec2(.153,.217))));
+    `);
+    shader.fragmentShader="varying vec3 block;\n"+shader.fragmentShader.replace("#include <map_fragment>",`
+      #include <map_fragment>
+      float y = block.x*block.y;
+      float shade = mix(.29,1.,smoothstep(.0,4.2,y)) * mix(.65,1.06,block.z);
+      diffuseColor.rgb *= shade;
+      ${id==="tokyo"?`
+        float lit = step(.58,fract(floor(y*.35)*.719+block.z));
+        diffuseColor.rgb *= mix(.18,.69,lit);
+      `:""}
+    `).replace("#include <emissivemap_fragment>",`
+      #include <emissivemap_fragment>
+      ${id==="tokyo"?"totalEmissiveRadiance *= mix(.02,.84,lit);":"totalEmissiveRadiance *= smoothstep(.3,.55,block.z);"}
+    `);
+  };
+  return material;
 }
 
 // Inset the UVs from tile boundaries so roofs do not pick up the window grid.

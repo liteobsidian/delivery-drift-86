@@ -1,3 +1,4 @@
+import { isWrecked } from "../garage/commands";
 import { hasArrived } from "../missions/campaign";
 import type { FreeOffer } from "../missions/content/free";
 import { CHAPTERS, PILOTS, STORY_BY_ID, type CityId } from "../missions/content/manifest";
@@ -96,8 +97,8 @@ export class SeasonNavigation {
     else next();
   }
 
-  openOffice(screen: "garage" | "settings"): void {
-    this.officeOrigin = this.port.screen();
+  openOffice(screen: "garage" | "settings", origin = this.port.screen()): void {
+    this.officeOrigin = origin;
     this.port.go(screen);
   }
 
@@ -187,15 +188,16 @@ export class SeasonNavigation {
       wordmark.addEventListener("load", () => title.classList.add("has-wordmark"));
       wordmark.addEventListener("error", () => title.classList.remove("has-wordmark"));
     }
-    const text = home.mission?.title ?? (home.invitation ? `Приглашение · ${home.invitation.name}`
+    const wrecked = isWrecked(garage.ownedById[current]?.body);
+    const text = wrecked ? "Машина разбита" : home.mission?.title ?? (home.invitation ? `Приглашение · ${home.invitation.name}`
       : home.campaignFinished ? "Последний заезд подтверждён." : "Продолжай смену на доске города.");
     const ticket = element("div", "dispatch-home-ticket");
     ticket.append(element("p", "shift-context", "Следующий выезд"), element("p", "shift-current", text));
     body.append(ticket);
     if (this.store.snapshot.legacy && home.isFirst) body.append(element("p", "shift-copy", "Твой гараж перенесён. Первая смена начинается в Краснодаре."));
     const next = controls({
-      primary: true, disabled: true, label: home.isFirst ? "Начать смену" : "Продолжить смену",
-      action: () => this.continueShift(),
+      primary: true, disabled: true, label: wrecked ? "В гараж" : home.isFirst ? "Начать смену" : "Продолжить смену",
+      action: () => wrecked ? this.openOffice("garage") : this.continueShift(),
     });
     next.querySelector("button")!.append(instrumentIcon("go"));
     ticket.append(next);
@@ -204,7 +206,7 @@ export class SeasonNavigation {
       { label: "Работа", action: () => this.go("season-work") },
       { label: "Клуб", action: () => this.go("season-club") },
       { label: "Карьера", action: () => this.go("season-career") },
-      { label: "Гараж", disabled: !home.opensGarage, title: home.opensGarage ? undefined : "Откроется после первого заказа", action: () => this.openOffice("garage") },
+      { label: "Гараж", disabled: !home.opensGarage && !wrecked, title: home.opensGarage || wrecked ? undefined : "Откроется после первого заказа", action: () => this.openOffice("garage") },
       { label: home.unread ? `Телефон · ${home.unread}` : "Телефон", action: () => this.go("season-phone") },
       { label: "Настройки", action: () => this.openOffice("settings") },
     );

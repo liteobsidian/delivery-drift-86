@@ -40,7 +40,7 @@ export function validMoneyLines(lines: readonly ReceiptLine[]): boolean {
 /** Apply only to a copy owned by the result transaction. */
 export function applySettlement(
   profile: SeasonProfile, result: RaceResult, rewardClaimed: boolean, ownedRun: boolean,
-  options: { chapterCost?: { id: string; rub: number }; recordKey?: string } = {},
+  options: { rental?: boolean; chapterCost?: { id: string; rub: number }; recordKey?: string } = {},
 ): ConfirmedReceipt | "invalid" | "notOwned" {
   if (!validMoneyLines(result.lines)) return "invalid";
   const car = catalogCar(result.vehicle.carId);
@@ -51,7 +51,7 @@ export function applySettlement(
 
   const success = result.status === "completed" || result.status === "won";
   const zeroReason = rewardClaimed ? "rewardClaimed"
-    : !ownedRun || !result.rewardKey ? "unpaidLaunch" : !success ? "notCompleted" : undefined;
+    : !options.rental && (!ownedRun || !result.rewardKey) ? "unpaidLaunch" : !success ? "notCompleted" : undefined;
   const lines = zeroReason ? [] : [...result.lines];
   const award = lines.filter(line => line.amount > 0).reduce((sum, line) => sum + line.amount, 0);
   const costs = lines.filter(line => line.amount < 0).reduce((sum, line) => sum - line.amount, 0);

@@ -15,13 +15,13 @@ const cache = new WeakMap<RoadPath, ReturnType<typeof makeDeck>>();
 
 // Cut each bend once, including the centre seam. The tyre samples, retaining
 // walls, rail posts and rendered triangles must all use these same vertices.
-function makeDeck({ points, elevations, width, startApron }: RoadPath) {
+function makeDeck({ points, elevations, width, startApron, landings }: RoadPath) {
   const normals = points.slice(1).map((b, i) => {
     const a = points[i];
     const length = Math.hypot(b.x - a.x, b.z - a.z) || 1;
     return { x: (b.z - a.z) / length, z: (a.x - b.x) / length };
   });
-  const sections = points.map((p, i) => {
+  const corners = points.map((p, i) => {
     const a = normals[Math.max(0, i - 1)],
       b = normals[Math.min(i, normals.length - 1)];
     const scale = width / 2 / Math.max(0.25, 1 + a.x * b.x + a.z * b.z);
@@ -33,10 +33,27 @@ function makeDeck({ points, elevations, width, startApron }: RoadPath) {
     return [point(-1), point(0), point(1)];
   });
   if (startApron)
-    for (const corner of sections[0]) {
+    for (const corner of corners[0]) {
       corner.x += normals[0].z * startApron;
       corner.z -= normals[0].x * startApron;
     }
+  const sections = [corners[0]];
+  const spans: number[] = [];
+  for (let i = 0; i < corners.length - 1; i++) {
+    const a = corners[i],
+      b = corners[i + 1];
+    const landing = landings?.[i];
+    if (landing) {
+      const insert = (t: number, y: number) => {
+        sections.push(a.map((p, j) => ({ x: p.x + (b[j].x - p.x) * t, z: p.z + (b[j].z - p.z) * t, y })));
+        spans.push(i);
+      };
+      if (landing[0]) insert(landing[0], a[1].y);
+      if (landing[1]) insert(1 - landing[1], b[1].y);
+    }
+    sections.push(b);
+    spans.push(i);
+  }
   const faces: Face[] = [];
   function face(a: DeckPoint, b: DeckPoint, c: DeckPoint) {
     const det = (b.x - a.x) * (c.z - a.z) - (c.x - a.x) * (b.z - a.z);
@@ -60,13 +77,24 @@ function makeDeck({ points, elevations, width, startApron }: RoadPath) {
       face(b[j + 1], a[j + 1], a[j]);
     }
   }
-  return { sections, faces };
+  return { sections, faces, spans };
 }
 
 export function deck(road: RoadPath) {
   let value = cache.get(road);
   if (!value) cache.set(road, (value = makeDeck(road)));
   return value;
+}
+
+// Full-width retaining faces at the boundary between a tunnel and a solid ramp.
+export function abutments(road: RoadPath): number[] {
+  const { spans } = deck(road);
+  const changes: number[] = [];
+  if (road.openSpans)
+    for (let i = 1; i < spans.length; i++) {
+      if (road.openSpans.includes(spans[i - 1]) !== road.openSpans.includes(spans[i])) changes.push(i);
+    }
+  return changes;
 }
 
 export function deckHeight(road: RoadPath, x: number, z: number) {

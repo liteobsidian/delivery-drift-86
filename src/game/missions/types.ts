@@ -2,7 +2,7 @@ import type { GateCrossing } from "./gates";
 import type { WorldMapId } from "../types";
 
 export type MissionFamily = "delivery" | "sprint" | "tandem";
-export type LaunchType = "story" | "free" | "rematch" | "practice" | "replay" | "archive";
+export type LaunchType = "story" | "free" | "rematch" | "practice" | "replay" | "archive" | "rental";
 export type AttemptPhase = "countdown" | "running" | "paused" | "settling" | "result" | "abandoned";
 export type AttemptAssistance = "navigation" | "calmer-pace";
 export type AttemptStatus = "completed" | "won" | "lost" | "tied" | "failed";

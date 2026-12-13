@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { deck, deckHeight, type DeckPoint } from "./deck";
+import { abutments, deck, deckHeight, type DeckPoint } from "./deck";
 import type { CityLayout } from "./map-layouts";
 import type { MovableBridge } from "./movable-bridge";
 
@@ -38,19 +38,24 @@ export class Guardrails {
   ) {
     const panels: Panel[] = [];
     for (const road of layout.roads) {
-      if (!road.elevations?.some((y) => y >= 2.6)) continue;
-      const { sections } = deck(road);
+      if (!road.elevations?.some((y) => y >= (road.landings ? 0.5 : 2.6))) continue;
+      const { sections, spans } = deck(road);
       const movable = road.id === layout.movableBridge?.roadId;
       const others = layout.roads.filter((r) => r !== road && r.elevations);
-      const span = (from: DeckPoint, to: DeckPoint, open: boolean) => {
+      const span = (from: DeckPoint, to: DeckPoint, open: boolean, wall = false) => {
         const n = Math.ceil(Math.hypot(to.x - from.x, to.z - from.z) / 4);
         for (let i = 0; i < n; i++) {
           const a = lerp(from, to, i / n),
             b = lerp(from, to, (i + 1) / n),
             mid = lerp(a, b, 0.5);
-          if (mid.y < 0.55) continue;
-          // Leave a mouth at branches on the same level, never at an underpass.
-          if (others.some((other) => Math.abs((deckHeight(other, mid.x, mid.z) ?? -10) - mid.y) < 1.55)) continue;
+          if (Math.max(a.y, b.y) < 0.22) continue;
+          // A branch can interrupt the rail without opening a hole in the concrete below.
+          const wallOnly =
+            wall ||
+            mid.y < (road.landings ? 0.25 : 0.55) ||
+            others.some(
+              (other) => Math.abs((deckHeight(other, mid.x, mid.z) ?? -10) - mid.y) < (road.landings ? 0.12 : 1.55),
+            );
           const length = Math.hypot(b.x - a.x, b.z - a.z);
           if (length < 0.01) continue;
           const panel: Panel = {
@@ -61,10 +66,12 @@ export class Guardrails {
             dz: (b.z - a.z) / length,
             open,
             movable,
-            index: panels.length,
+            index: wallOnly ? -1 : panels.length,
           };
-          panels.push(panel);
-          if (movable) this.movable.push(panel);
+          if (!wallOnly) {
+            panels.push(panel);
+            if (movable) this.movable.push(panel);
+          }
           for (let x = -1; x <= 1; x++)
             for (let z = -1; z <= 1; z++) {
               const key = cell(mid.x + x * 12, mid.z + z * 12);
@@ -76,9 +83,13 @@ export class Guardrails {
       };
       for (let i = 1; i < sections.length; i++)
         for (const side of [0, 2]) {
-          span(sections[i - 1][side], sections[i][side], movable || !!road.openSpans?.includes(i - 1));
+          span(sections[i - 1][side], sections[i][side], movable || !!road.openSpans?.includes(spans[i - 1]));
         }
-      for (const end of [sections[0], sections.at(-1)!]) span(end[0], end[2], false);
+      for (const i of [0, sections.length - 1]) {
+        const open = movable || !!road.openSpans?.includes(spans[i === 0 ? 0 : i - 1]);
+        span(sections[i][0], sections[i][2], open);
+      }
+      for (const i of abutments(road)) span(sections[i][0], sections[i][2], false, true);
     }
     const steel = new THREE.MeshStandardMaterial({ roughness: 0.43, metalness: 0.28 });
     this.mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(), steel, panels.length * pieces.length);
@@ -138,6 +149,22 @@ export class Guardrails {
     this.update(0);
   }
 
+  // A missing surface sample is not a crash. The centre of the car must
+  // actually travel through an opening torn out of the rail at its own level.
+  crossedBreach(x: number, z: number, to: THREE.Vector3, y: number) {
+    for (const panel of this.broken) {
+      const { a, dx, dz, length } = panel;
+      const start = (x - a.x) * dz - (z - a.z) * dx;
+      const end = (to.x - a.x) * dz - (to.z - a.z) * dx;
+      if (start * end > 0 || start === end) continue;
+      const t = start / (start - end);
+      const u = (x + (to.x - x) * t - a.x) * dx + (z + (to.z - z) * t - a.z) * dz;
+      if (u < -0.06 || u > length + 0.06) continue;
+      if (Math.abs(y - lerp(a, panel.b, u / length).y) < 0.7) return true;
+    }
+    return false;
+  }
+
   resolve(pos: THREE.Vector3, radius: number, vel: THREE.Vector3, y: number) {
     let impact = 0;
     const nearby = this.grid.get(cell(pos.x, pos.z));
@@ -151,8 +178,8 @@ export class Guardrails {
       const distance2 = x * x + z * z;
       if (distance2 > radius * radius) continue;
       const level = y - (a.y + (u / length) * (b.y - a.y));
-      const below = level < -0.75;
-      if (level > 1.05 || (below ? p.open : !!p.broken)) continue;
+      const below = level < -0.75 || (y < 0.05 && level < -0.22);
+      if (level > 1.05 || (below ? p.open && level < -2.35 : p.index < 0 || !!p.broken)) continue;
       const distance = Math.sqrt(distance2);
       const nx = distance ? x / distance : -dz,
         nz = distance ? z / distance : dx;
@@ -161,7 +188,7 @@ export class Guardrails {
       // A sideswipe at racing speed should scrape along the rail, not tear it out.
       if (!below && inward >= 15) {
         for (const other of nearby) {
-          if (other.broken || other.movable !== p.movable) continue;
+          if (other.index < 0 || other.broken || other.movable !== p.movable) continue;
           const mid = lerp(other.a, other.b, 0.5);
           if (Math.hypot(mid.x - pos.x, mid.z - pos.z, mid.y - y) > 4.4) continue;
           other.broken = { age: 0, vx: vel.x * 0.34, vz: vel.z * 0.34 };

@@ -1,3 +1,4 @@
+import {frond} from "./coast";
 import * as THREE from "three";
 import type { CityLayout } from "./map-layouts";
 import type { RoadSpatialIndex } from "./road-spatial-index";
@@ -46,6 +47,7 @@ export function boulevard(layout: CityLayout, index: RoadSpatialIndex,
   const boxes: Part[] = [],
     leaves: Part[] = [],
     branches: Part[] = [];
+  const fronds:Part[]=[];
   const cables: number[] = [];
   const dummy = new THREE.Object3D();
   function part(
@@ -71,6 +73,18 @@ export function boulevard(layout: CityLayout, index: RoadSpatialIndex,
   function tree(x: number, z: number) {
     if (trees.some((p) => (p.x - x) ** 2 + (p.z - z) ** 2 < 38)) return;
     trees.push({ x, z });
+    if(layout.id==="sochi" && trees.length%4!==0){
+      const h=5.1+Math.abs(Math.sin(z*.45+x))*3.2;
+      part(branches,0x835939,x,h*.5,z,.20,h,.20);
+      for(let j=0;j<9;j++)part(branches,0x5d402c,x,h-.18*j,z,.29-.011*j,.19,.29-.011*j);
+      for(let j=0;j<14;j++){
+        const upper=j>=8;
+        const size=(upper?2.16:3.26)+.24*Math.sin(x+j);
+        part(fronds,upper?0xefefc1:0xadb884,x,h,z,size,size,size,j*2.4+x,upper?.54:-.23+.28*Math.sin(j));
+      }
+      part(boxes,0x383528,x,.106,z,1.3,.03,1.3);
+      return;
+    }
     const h = 4 + random() * 2.2;
     const color = random() < 0.22 ? 0xffac55 : random() < 0.45 ? 0xc3de92 : 0xe9ebbd;
     part(branches, 0x645345, x, h * 0.45, z, 0.21, h * 0.9, 0.21);
@@ -184,6 +198,10 @@ export function boulevard(layout: CityLayout, index: RoadSpatialIndex,
   }
   batch(boxes, new THREE.BoxGeometry(), new THREE.MeshStandardMaterial({ roughness: 0.89 }));
   batch(branches, new THREE.CylinderGeometry(0.63, 1, 1, 7), new THREE.MeshStandardMaterial());
+  if(fronds.length){
+    const palm=frond();
+    batch(fronds,palm.geo,palm.material);
+  }
   if (leaves.length)
     batch(
       leaves,
