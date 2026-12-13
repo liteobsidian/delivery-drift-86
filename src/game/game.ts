@@ -1,7 +1,7 @@
 import { extendSettings } from "virtual:settings-extension";
 import { GARAGE_ROLES, GARAGE_TRIALS, runGarageTrial, type GarageTrial } from "./garage/trials";
 import { TIMUR_LESSONS, practiceForSeasonResult, schoolDriver, SCHOOL_FINISH, SCHOOL_FOLLOW, SCHOOL_LEAD, type TimurLessonId } from "./timur-school";
-import { RaceReplay, SeasonReplay } from "./race-replay";
+import { RaceReplay, SeasonReplay, type ReplayView } from "./race-replay";
 import { scaleMoney } from "./economy";
 import { cargoPercent, formatCompactNumber } from "./number-format";
 import { vehicleStylePreview } from "./vehicle-style-preview";
@@ -1288,9 +1288,28 @@ export class Game {
   private startReplay(preview: boolean): boolean {
     const probe = new THREE.Vector3();
     const velocity = new THREE.Vector3();
-    const clear = (position: THREE.Vector3) => {
+    const sight = new THREE.Line3();
+    const centre = new THREE.Vector3();
+    const obscuresFront = (vehicle: THREE.Object3D) => {
+      if (!vehicle.visible) return false;
+      centre.copy(vehicle.position);
+      centre.y += 0.8;
+      sight.closestPointToPoint(centre, true, probe);
+      return centre.distanceToSquared(probe) < 1.8 * 1.8;
+    };
+    const clear = (position: THREE.Vector3, front: boolean) => {
+      if (front) {
+        sight.start.copy(this.car.group.position);
+        sight.start.y += 0.8;
+        sight.end.copy(position);
+        if (this.seasonCompetition && obscuresFront(this.seasonCompetition.rival.group)) return false;
+        const traffic = this.activeTraffic?.group;
+        if (traffic?.visible && traffic.children.some(obscuresFront)) return false;
+      }
       probe.copy(position);
       this.world.collideBuildings(probe, 0.35, velocity.set(1, 0, 1), position.y);
+      const { x, y, z } = this.car.group.position;
+      this.world.clipChaseCamera(probe, x, y, z);
       return probe.distanceToSquared(position) < 0.0001;
     };
     const started = preview ? this.seasonReplay.beginPreview(clear) : this.seasonReplay.begin(clear);
@@ -1328,6 +1347,11 @@ export class Game {
     this.screenEl.innerHTML = `<section class="replay-player" aria-labelledby="replay-title">
       <header class="replay-heading">
         <h2 id="replay-title">Повтор заезда</h2>
+        <div class="replay-angles" role="group" aria-label="Ракурс камеры">
+          <button type="button" data-a="view-auto" aria-pressed="true">Авто</button>
+          <button type="button" data-a="view-front" aria-pressed="false">Спереди</button>
+          <button type="button" data-a="view-rear" aria-pressed="false">Сзади</button>
+        </div>
         <button type="button" class="btn small" data-a="season-replay-close">К результату</button>
       </header>
       <div class="replay-controls">
@@ -1336,7 +1360,16 @@ export class Game {
         <output></output>
       </div>
     </section>`;
+    const selectView = (view: ReplayView) => {
+      this.seasonReplay.setView(view);
+      for (const button of this.screenEl.querySelectorAll<HTMLButtonElement>(".replay-angles button")) {
+        button.setAttribute("aria-pressed", String(button.dataset.a === `view-${view}`));
+      }
+    };
     this.bindScreen({
+      "view-auto": () => selectView("auto"),
+      "view-front": () => selectView("front"),
+      "view-rear": () => selectView("rear"),
       "season-replay-close": () => this.closeSeasonReplay(),
       "season-replay-toggle": () => {
         if (this.seasonReplay.time >= this.seasonReplay.duration) {

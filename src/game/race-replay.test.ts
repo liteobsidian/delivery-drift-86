@@ -219,3 +219,58 @@ it("leaves a stationary finish still, with manual playback available", () => {
   expect(replay.beginPreview(() => true)).toBe(false);
   expect(replay.available).toBe(true);
 });
+
+it("opens both the result and full replay in front and holds a selected angle while paused or seeking", () => {
+  const replay = new SeasonReplay();
+  const vehicle = carForReplay();
+  const camera = new PerspectiveCamera();
+  for (let frame = 0; frame <= 240; frame++) {
+    vehicle.racePose.x = frame * 2.5;
+    replay.capture(frame / 20, vehicle.car);
+  }
+  expect(replay.beginPreview(() => true)).toBe(true);
+  replay.renderPreview(0.3, camera);
+  expect(camera.position.x).toBeGreaterThan(vehicle.shown.x + 3);
+  replay.stop();
+  replay.begin(() => true);
+  replay.render(0, camera);
+  expect(camera.position.x).toBeGreaterThan(5);
+  replay.seek(7);
+  replay.render(0, camera);
+  expect(camera.position.x).toBeLessThan(vehicle.shown.x);
+  replay.setView("front");
+  replay.render(0, camera);
+  expect(replay.time).toBe(7);
+  for (let i = 0; i < 30; i++) {
+    replay.render(0.05, camera);
+    expect(camera.position.x - vehicle.shown.x).toBeGreaterThan(5);
+  }
+  replay.seek(9);
+  replay.render(0, camera);
+  expect(camera.position.x - vehicle.shown.x).toBeGreaterThan(5);
+  replay.setView("rear");
+  replay.render(0, camera);
+  expect(replay.time).toBe(9);
+  expect(camera.position.x).toBeLessThan(vehicle.shown.x - 4);
+  replay.stop();
+  expect(vehicle.shown.x).toBe(600);
+});
+
+it("keeps the player in front view through a tandem cut and mirrors a blocked camera angle", () => {
+  const replay = new SeasonReplay();
+  const player = carForReplay(), rival = carForReplay();
+  const camera = new PerspectiveCamera();
+  rival.racePose.x = -20;
+  replay.capture(0, player.car, rival.car);
+  player.racePose.heading = Math.PI;
+  player.racePose.z = 100;
+  replay.capture(1, player.car, rival.car, { cut: true });
+  replay.begin(position => position.z >= 0);
+  replay.render(0, camera);
+  expect(camera.position.x).toBeGreaterThan(4);
+  expect(camera.position.z).toBeGreaterThan(3);
+  replay.seek(1);
+  replay.render(0, camera);
+  expect(camera.position.z).toBeLessThan(95);
+  expect(camera.position.z).toBeGreaterThan(92);
+});

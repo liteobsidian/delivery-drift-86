@@ -315,13 +315,23 @@ function resultClips(frames: readonly SeasonFrame[]): Clip[] {
   return clips.slice(-5);
 }
 
+export type ReplayView = "auto" | "front" | "rear";
+type CameraProbe = (position: Vector3, front: boolean) => boolean;
+const FRONT_SECONDS = 4.8;
+const SHOT_CYCLE = 12;
+
 export class SeasonReplay {
-  private montage?: { clips: Clip[]; index: number; elapsed: number };
+  private montage?: { clips: Clip[]; index: number; elapsed: number; front: boolean };
+  private view: ReplayView = "auto";
+  private facingFront = false;
+  private cameraYaw = 0;
+  private cameraHeight = 0;
+
   private frames: SeasonFrame[] = [];
   private player?: ReplayVehicle;
   private rival?: ReplayVehicle;
   private traffic?: ReplayTraffic;
-  private cameraAt?: (position: Vector3) => boolean;
+  private cameraAt?: CameraProbe;
   private cameraSegment = -1;
   private readonly cameraTarget = new Vector3();
   private readonly focus = new Vector3();
@@ -329,6 +339,12 @@ export class SeasonReplay {
 
   get duration(): number { return this.frames.at(-1)?.time ?? 0; }
   get available(): boolean { return this.frames.length > 1 && this.duration > 0; }
+
+  setView(view: ReplayView): void {
+    if (view === this.view) return;
+    this.view = view;
+    this.cameraSegment = -1;
+  }
 
   reset(traffic?: ReplayTraffic): void {
     this.stop();
@@ -356,18 +372,19 @@ export class SeasonReplay {
     });
   }
 
-  begin(cameraAt: (position: Vector3) => boolean): boolean {
+  begin(cameraAt: CameraProbe): boolean {
     if (!this.available) return false;
     this.montage = undefined;
     this.cameraAt = cameraAt;
+    this.view = "auto";
     this.seek(0);
     return true;
   }
 
-  beginPreview(cameraAt: (position: Vector3) => boolean): boolean {
+  beginPreview(cameraAt: CameraProbe): boolean {
     const clips = resultClips(this.frames);
     if (!clips.length || !this.begin(cameraAt)) return false;
-    this.montage = { clips, index: 0, elapsed: 0 };
+    this.montage = { clips, index: 0, elapsed: 0, front: true };
     this.seek(clips[0].from);
     return true;
   }
@@ -383,6 +400,7 @@ export class SeasonReplay {
       reel.index = (reel.index + 1) % reel.clips.length;
       clip = reel.clips[reel.index];
       reel.elapsed = 0;
+      reel.front = !reel.front;
       this.seek(clip.from);
     }
     const step = dt * clip.rate * .82;
@@ -420,32 +438,57 @@ export class SeasonReplay {
     if (rival) this.rival?.applyReplayPose(rival);
     if (a.traffic) this.traffic?.applyReplayFrame(a.traffic, b?.traffic ?? a.traffic, blend);
 
-    const span = rival ? Math.hypot(rival.x - player.x, rival.y - player.y, rival.z - player.z) : 0;
-    const framing = Math.min(1, 24 / Math.max(1, span)) / 2;
-    this.focus.set(player.x, player.y + 0.8, player.z);
-    if (rival) this.focus.lerp(this.cameraTarget.set(rival.x, rival.y + 0.8, rival.z), framing);
-
-    const sweep = 0.5 + 0.5 * Math.sin(this.time * 0.62);
-    const rear = mix(0.20, 0.65, sweep);
-    const side = a.shot === "drift" ? -Math.sign(a.slip) : 1;
-    const angle = a.shot === "jump" ? mix(0.85, 1.20, sweep) : a.shot === "drift" ? 1.08 : rear;
-    const yaw = player.heading + (a.shot === "drift" ? a.slip * 0.55 : 0);
-    const distance = mix(10.3, 7.5, sweep) + Math.min(span, 24) * 0.65;
-    const height = (a.shot === "jump" ? 2.5 : 3.8) + Math.min(span, 24) * 0.23;
-    // A lower, tighter three-quarter shot leaves the left side for the results.
-    const previewAngle = this.montage && a.shot === "follow" ? mix(.55, 1.28, sweep) : angle;
-    const push = this.montage && !rival ? .77 : 1;
-    this.placeCamera(yaw + previewAngle * side, distance * push, height * push);
-    if (!this.cameraAt(this.cameraTarget)) {
-      this.placeCamera(yaw - angle * side, distance, height);
-      if (!this.cameraAt(this.cameraTarget)) this.placeCamera(yaw, distance * 0.65, height + 5);
-    }
-    const cut = a.segment !== this.cameraSegment;
+    const reel = this.montage;
+    const clip = reel?.clips[reel.index];
+    const front = reel?.front ?? (this.view === "front" || (this.view === "auto" && this.time % SHOT_CYCLE < FRONT_SECONDS));
+    // Cut on a change of side. Interpolating through the car would put the lens inside the cockpit.
+    const cut = a.segment !== this.cameraSegment || front !== this.facingFront;
     this.cameraSegment = a.segment;
-    const easing = cut ? 1 : 1 - Math.exp(-dt * 6);
-    camera.position.lerp(this.cameraTarget, easing);
+    this.facingFront = front;
+    const easing = cut ? 1 : 1 - Math.exp(-dt * 7);
+    const sweep = 0.5 + 0.5 * Math.sin(this.time * 0.62);
+    this.focus.set(player.x, player.y + 0.8, player.z);
+    let yaw: number, distance: number, height: number, fov: number;
+    if (front) {
+      // Open on the grille, then track the outside front wheel. Anchor the rig to
+      // the recorded car, so a nitro run cannot overtake the camera between frames.
+      const progress = clip ? (this.time - clip.from) / (clip.to - clip.from) : (this.time % SHOT_CYCLE) / FRONT_SECONDS;
+      const push = this.view === "front" ? sweep : smoothstep(Math.min(1, Math.max(0, progress)));
+      const side = clip?.side ?? (Math.floor(this.time / SHOT_CYCLE) % 2 ? -1 : 1);
+      const turn = this.view === "front" ? 0.22 * Math.sin(this.time * 0.55) : side * mix(0.06, 0.79, push);
+      yaw = player.heading + Math.PI + turn;
+      distance = mix(6.7, 6.05, push);
+      const grade = a.shot === "jump" ? 0 : Math.max(-0.09, Math.min(0.35, player.pitch));
+      height = mix(0.51, 1.12, push) + grade * distance * Math.cos(turn);
+      fov = mix(39, 45, push);
+    } else {
+      const span = rival ? Math.hypot(rival.x - player.x, rival.y - player.y, rival.z - player.z) : 0;
+      if (rival) this.focus.lerp(this.cameraTarget.set(rival.x, rival.y + 0.8, rival.z),
+        Math.min(1, 24 / Math.max(1, span)) / 2);
+      const drift = a.shot === "drift";
+      const angle = a.shot === "jump" ? mix(0.85, 1.20, sweep)
+        : drift ? 1.08 : reel ? mix(0.55, 1.28, sweep) : mix(0.2, 0.65, sweep);
+      yaw = player.heading + (drift ? a.slip * 0.55 - Math.sign(a.slip) * angle : angle);
+      const push = reel && !rival ? 0.77 : 1;
+      distance = (mix(10.3, 7.5, sweep) + Math.min(span, 24) * 0.65) * push;
+      height = ((a.shot === "jump" ? 2.5 : 3.8) + Math.min(span, 24) * 0.23) * push;
+      fov = mix(62, 54, sweep);
+    }
+    this.cameraYaw = mixAngle(this.cameraYaw, yaw, easing);
+    this.cameraHeight = mix(this.cameraHeight, height, easing);
+    this.placeCamera(this.cameraYaw, distance, this.cameraHeight);
+    if (!this.cameraAt(this.cameraTarget, front)) {
+      const axis = player.heading + (front ? Math.PI : 0);
+      // A lead car directly in front blocks both near-centre angles. Try the
+      // opposite quarter, then a raised shot on the same end of the player.
+      const offset = Math.atan2(Math.sin(this.cameraYaw - axis), Math.cos(this.cameraYaw - axis));
+      const alternate = front ? (offset < 0 ? 1 : -1) * Math.max(0.7, Math.abs(offset)) : -offset;
+      this.placeCamera(axis + alternate, distance, this.cameraHeight);
+      if (!this.cameraAt(this.cameraTarget, front)) this.placeCamera(axis, distance * 0.77, this.cameraHeight + 2.5);
+    }
+    camera.position.copy(this.cameraTarget);
     camera.lookAt(this.focus);
-    camera.fov = mix(camera.fov, mix(62, 54, sweep), easing);
+    camera.fov = mix(camera.fov, fov, easing);
     camera.updateProjectionMatrix();
   }
 
