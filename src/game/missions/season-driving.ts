@@ -41,13 +41,14 @@ export class SeasonDriving {
       ? world.knockStreetLamp(before.center.x, before.center.z, car.pos.x, car.pos.z, car.airY, dt) : null;
     const protection = car.spec.cargoProtect;
     if (trafficHit > 4) {
-      car.damageCar(trafficHit * 0.8);
+      car.damageCar(trafficHit * 0.8,traffic.hitDirection?.x,traffic.hitDirection?.y);
       car.damage(14 * (1 - protection * 0.5));
       impact(0.8, 0.6);
     }
     if (lamp) {
       car.vel.multiplyScalar(0.9);
-      car.damageCar(1 + 4 * Math.min(1, car.vel.length() / 24));
+      car.damageCar(1 + 4 * Math.min(1, car.vel.length() / 24),lamp.x-car.pos.x,lamp.z-car.pos.z);
+      impact(.5,.3);
     }
     if (res.impact > 3) {
       car.damageCar(res.impact * 0.9);

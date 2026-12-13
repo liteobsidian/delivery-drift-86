@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { ROAD_W, LIGHT_CYCLE, LIGHT_YELLOW } from "./config";
 import type { CityPoint, TrafficRoute } from "./map-layouts";
 import type { World, LightVisual } from "./world";
+import { contactDent, dentPanels } from "./vehicle/dents";
 import { ContactEpisode, type ContactBody, type Position3 } from "./vehicle/contacts";
 
 export interface RouteData {
@@ -206,6 +207,7 @@ export class Traffic {
     for (let i = 0; i < INITIAL_CARS; i++) this.spawn();
   }
 
+  readonly hitDirection = new THREE.Vector2();
   private lastPlayerX = 0;
   private lastPlayerZ = 0;
 
@@ -261,6 +263,7 @@ export class Traffic {
     if (!car || !this.routes.length) return;
     car.offsetX = car.offsetZ = car.slipX = car.slipZ = 0;
     car.contact.reset();
+    restoreTrafficPanels(car.mesh);
     let positionFound = false;
     for (let attempt = 0; attempt < 48; attempt++) {
       const routeIndex = Math.floor(this.rnd() * this.routes.length);
@@ -302,6 +305,7 @@ export class Traffic {
     const bounds = models.map(trafficBounds);
     this.cars.forEach((car, index) => {
       const modelIndex = index % models.length;
+      restoreTrafficPanels(car.mesh);
       car.mesh.clear();
       car.mesh.add(models[modelIndex].clone(true));
       car.bounds = bounds[modelIndex];
@@ -426,7 +430,15 @@ export class Traffic {
       c.actualSpeed = Math.max(0, npc.velocity.x * c.dx + npc.velocity.z * c.dz);
       c.slipX = npc.velocity.x - c.actualSpeed * c.dx;
       c.slipZ = npc.velocity.z - c.actualSpeed * c.dz;
-      if (impact.firstImpact && impact.closingSpeed > 3) hit = Math.max(hit, impact.closingSpeed);
+      if (impact.firstImpact && impact.closingSpeed > 3) {
+        const x = physicalPlayer.position.x - cx, z = physicalPlayer.position.z - cz;
+        if (impact.closingSpeed>hit) {
+          this.hitDirection.set(-x,-z);
+          hit=impact.closingSpeed;
+        }
+        dentPanels(c.mesh, contactDent(Math.atan2(c.dx,c.dz),x,z,c.bounds.halfWidth,c.bounds.halfLength,impact.closingSpeed));
+        c.speed = Math.max(4,c.speed * (1-Math.min(.45,impact.closingSpeed*.018)));
+      }
     }
     if (contactResolved) {
       playerPos.x = physicalPlayer.position.x - playerOffsetX;
@@ -542,11 +554,23 @@ export class Traffic {
   }
 
   dispose(): void {
+    for (const car of this.cars) restoreTrafficPanels(car.mesh);
     disposeTrafficMeshes(this.modelSources.length ? this.modelSources : [this.group]);
     this.modelSources = [];
     for (const car of this.cars) car.mesh.clear();
     this.group.clear();
   }
+}
+
+function restoreTrafficPanels(root: THREE.Group) {
+  root.traverse(node => {
+    if (node instanceof THREE.Mesh && node.userData.dented) {
+      node.geometry.dispose();
+      node.geometry = node.userData.originalGeometry;
+      delete node.userData.originalGeometry;
+      delete node.userData.dented;
+    }
+  });
 }
 
 function disposeTrafficMeshes(roots: THREE.Object3D[]): void {

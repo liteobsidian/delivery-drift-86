@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { LoadedModel } from "./assets";
 // Packed asset sources, bundled through Vite so they land in dist/assets as
 // fingerprinted files (the deploy channel only accepts flat hashed files).
@@ -157,5 +158,29 @@ const ASSET_STATES: Record<string, string> = {
 
 export async function loadMidriseModel(): Promise<LoadedModel> {
   const { assets } = await loadAssetModule();
-  return loadModel(assets, "midrise", 0, size => 26 / size.y);
+  const model = await loadModel(assets, "midrise", 0, size => 26 / size.y);
+  // This prop has no moving parts. Bake the assembled state in metres once, before cloning.
+  const batches = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  const root = new THREE.Group();
+  model.root.updateMatrixWorld(true);
+  model.root.traverseVisible(node => {
+    if (!(node instanceof THREE.Mesh)) return;
+    const geometry: THREE.BufferGeometry = node.geometry;
+    const copy = geometry.index ? geometry.toNonIndexed() : geometry.clone();
+    copy.applyMatrix4(node.matrixWorld);
+    if (Array.isArray(node.material) && node.material.length !== 1) {
+      root.add(new THREE.Mesh(copy, node.material));
+      return;
+    }
+    const material = Array.isArray(node.material) ? node.material[0] : node.material;
+    const group = batches.get(material) ?? [];
+    group.push(copy);
+    batches.set(material, group);
+  });
+  for (const [material, parts] of batches) {
+    const merged = mergeGeometries(parts);
+    if (merged) root.add(new THREE.Mesh(merged, material));
+    else for (const part of parts) root.add(new THREE.Mesh(part, material));
+  }
+  return { root, size: model.size };
 }

@@ -126,11 +126,19 @@ interface SeasonHudFrame extends SeasonHudProgress {
   cargo: number;
   nitro: number;
   hasTarget: boolean;
+  condition: number;
+  speedRatio: number;
+  angle: number;
+  airborne: boolean;
+  boosting: boolean;
 }
 
 /** Paint the season telemetry into the shared racing HUD. Navigation geometry remains with the world view. */
 export function bindSeasonHud(root: HTMLElement): (frame: SeasonHudFrame) => void {
   const element = (selector: string) => root.querySelector<HTMLElement>(selector)!;
+  const condition = element(".hud-condition");
+  const slip = element(".hud-slip");
+  const band = element(".speed-band i");
   const order = element(".hud-order");
   const timer = element(".hud-timer");
   const speed = element(".hud-speed");
@@ -148,6 +156,13 @@ export function bindSeasonHud(root: HTMLElement): (frame: SeasonHudFrame) => voi
 
   return (frame) => {
     const view = describeSeasonHud(frame);
+    if (condition) {
+      condition.textContent = `Кузов ${Math.ceil(frame.condition)}%`;
+      condition.classList.toggle("critical",frame.condition<44);
+      band.style.transform = `scaleX(${Math.min(1,frame.speedRatio)})`;
+      slip.textContent = frame.airborne ? "Прыжок" : frame.angle>=12 ? `Занос  ${frame.angle}°` : "";
+      root.classList.toggle("boosting",frame.boosting);
+    }
     order.textContent = view.order;
     timer.textContent = `${Math.ceil(view.timeLeft)} с`;
     timer.classList.toggle("low", view.timeLeft < 12);

@@ -1,3 +1,6 @@
+import { lampGlow, paintSky } from "./lighting";
+import { boulevard } from "./boulevard";
+import { Pavement, REFLECTED } from "./pavement";
 import { tiltWetPatch } from "./wet-road-visuals";
 import { SPB_WET_PATCHES } from "./missions/content/spb/weather";
 import { SPB_LAYOUT } from "./missions/content/spb/layout";
@@ -31,7 +34,8 @@ import { RoadSpatialIndex } from "./road-spatial-index";
 import { perimeterBounds, buildPerimeter } from "./city-perimeter";
 import { StreetLights } from "./street-lights";
 import { paintRoadSurface, transverseMarking } from "./road-surface";
-import { buildRampArrows, buildRampSurface, rampProfileHeight, RAMP_ARROW_LEAD, RAMP_HEIGHT, type Ramp } from "./ramps";
+import { Roadworks, streetObjects } from "./roadworks";
+import { rampEdges, stuntRamps, buildRampArrows, buildRampSurface, rampProfileHeight, RAMP_ARROW_LEAD, RAMP_HEIGHT, type Ramp } from "./ramps";
 import { isOpenWater } from "./water-hazard";
 import { loadGlbModel } from "./glb";
 import terminalContainerUrl from "../assets/props/port-meshopt/shipping-container.glb?url";
@@ -130,6 +134,7 @@ export class World {
   readonly buildings: AABB[] = [];
   readonly puddles: Puddle[] = [];
   readonly cobbles: Cobble[] = [];
+  readonly roadworks: Roadworks;
   readonly ramps: Ramp[] = [];
   readonly lights: LightVisual[] = [];
   readonly lightGrid = new Map<string, LightVisual>(); // "i,j" -> light (enforced only)
@@ -163,6 +168,8 @@ export class World {
   private markerScale = 1;
   private time = 0;
   private krasnodarScenery?: ReturnType<typeof buildKrasnodarScenery>;
+  skyNight = { value: 0 };
+  readonly pavement = new Pavement();
   private skyDome?: THREE.Mesh<THREE.SphereGeometry, THREE.MeshBasicMaterial>;
 
   constructor(mapId: WorldMapId = "tokyo", layout = cityLayoutFor(mapId)) {
@@ -178,12 +185,20 @@ export class World {
     ];
     this.buildingSites = generateCityBuildingSites(this.layout, this.roadIndex);
     this.group.name = `world-${mapId}`;
-    this.group.add(this.buildSky());
+    const sky = this.buildSky();
+    sky.traverse(node => node.layers.enable(REFLECTED));
+    this.group.add(sky);
     const ground = this.buildGround();
     this.groundMaterial = ground.material;
     this.group.add(ground, buildElevatedRoads(this.layout.roads.filter(road => road.id !== layout.movableBridge?.roadId), this.groundMaterial, GS));
     if (this.layout.waterAreas.length) this.group.add(this.buildWater());
-    this.group.add(this.buildBuildings());
+    const blocks = this.buildBuildings();
+    blocks.traverse(node => {
+      if (!(node instanceof THREE.Mesh)) return;
+      node.layers.enable(REFLECTED);
+      node.castShadow = node.receiveShadow = true;
+    });
+    this.group.add(blocks, boulevard(this.layout, this.roadIndex));
     if (this.layout.terminalWindow) {
       this.terminal = new TerminalWindow(this.layout.terminalWindow);
       this.group.add(this.terminal.group, buildPortWayfinding());
@@ -223,6 +238,11 @@ export class World {
     for (const site of this.layout.landmarks) {
       if (site.kind === "bridge") landmarks.getObjectByName(site.id)!.add(this.buildRoadDeck(site));
     }
+    landmarks.traverse(node => {
+      if (!(node instanceof THREE.Mesh) || node.material === this.groundMaterial) return;
+      node.castShadow = node.receiveShadow = true;
+      node.layers.enable(REFLECTED);
+    });
     this.group.add(landmarks);
     if (this.layout === SOCHI_LAYOUT) this.group.add(buildSochiWayfinding());
     if (mapId === "krasnodar") {
@@ -232,6 +252,8 @@ export class World {
     if (mapId === "tokyo") this.group.add(this.buildRoadSigns());
     this.group.add(this.buildPuddles());
     this.group.add(this.buildRamps());
+    this.roadworks = new Roadworks(streetObjects(this.layout, this.roadIndex, this.ramps));
+    this.group.add(this.roadworks.group);
     this.group.add(this.buildLights());
     this.buildMarker();
     this.group.add(this.marker);
@@ -457,6 +479,7 @@ export class World {
 
   update(dt: number): void {
     this.time += dt;
+    this.roadworks.update(dt);
     this.krasnodarScenery?.update(this.time);
     this.crossing?.update(dt);
     this.streetLights.update(dt);
@@ -567,6 +590,7 @@ export class World {
       side: THREE.BackSide, vertexColors: true, depthWrite: false, fog: false, toneMapped: false,
     }));
     this.skyDome = dome;
+    this.skyNight = paintSky(dome);
     this.setSkyPalette(style.horizon, style.sky);
     dome.renderOrder = -10;
     g.add(dome);
@@ -678,6 +702,7 @@ export class World {
         fog: false,
       })
     );
+    stars.name = "stars";
     g.add(stars);
     // moon
     const moon = new THREE.Mesh(
@@ -686,6 +711,7 @@ export class World {
     );
     moon.position.set(-320, 330, -520);
     moon.lookAt(0, 0, 0);
+    moon.name = "moon";
     g.add(moon);
     const glow = new THREE.Mesh(
       new THREE.CircleGeometry(48, 24),
@@ -698,6 +724,7 @@ export class World {
     );
     glow.position.set(-320, 330, -521);
     glow.lookAt(0, 0, 0);
+    glow.name = "lunar-halo";
     g.add(glow);
     return g;
   }
@@ -711,6 +738,7 @@ export class World {
       metalness: this.mapId === "yokohama" ? 0.14 : this.mapId === "sochi" ? 0.1 : 0.08,
     });
     const mesh = new THREE.Mesh(geo, mat);
+    this.pavement.install(mat);
     mesh.name = "city-ground";
     mesh.rotation.x = -Math.PI / 2;
     mesh.receiveShadow = true;
@@ -883,6 +911,13 @@ export class World {
       g.restore();
     }
 
+    // Pack the wet surface mask into the opaque material's unused texture alpha.
+    // Roads painted below restore full alpha. Grass and yards retain their colour.
+    g.save();
+    g.globalCompositeOperation = "destination-out";
+    g.fillStyle = "rgba(0,0,0,.5)";
+    g.fillRect(0, 0, S, S);
+    g.restore();
     paintRoadSurface(g, this.layout, this.roadIndex, GS, S);
     if (this.mapId === "krasnodar") {
       const cobbles = K01_COBBLES;
@@ -925,13 +960,13 @@ export class World {
       const px = a.x + (b.x - a.x) * t - (b.z - a.z) / length * lateral;
       const pz = a.z + (b.z - a.z) * t + (b.x - a.x) / length * lateral;
       g.fillStyle = rng() < 0.5 ? "rgba(16,19,26,.22)" : "rgba(166,158,143,.22)";
-      const size = 0.15 + rng() * 0.68;
+      const size = 0.05 + rng() * 0.23;
       g.fillRect(u(px - size / 2), v(pz - size / 2), w(size), w(size));
     }
 
     const tex = new THREE.CanvasTexture(cv);
     tex.colorSpace = THREE.SRGBColorSpace;
-    tex.anisotropy = 4;
+    tex.anisotropy = 8;
     return tex;
   }
 
@@ -1420,7 +1455,7 @@ export class World {
   /** drop loaded mid-rise models onto the reserved spots (call once, after assets load) */
   setHeroBuildings(model: THREE.Group, modelSize: THREE.Vector3): void {
     const rng = mulberry32(4242);
-    this.heroBuildings.clear();
+    this.clearHeroBuildings();
     if (!this.heroSpots.length) return;
     this.heroBuildings.name = "tokyo-midrise-models";
     const hidden = new THREE.Matrix4().makeScale(1e-4, 1e-4, 1e-4).setPosition(0, -20, 0);
@@ -1428,25 +1463,43 @@ export class World {
       mesh.setMatrixAt(index, hidden);
       mesh.instanceMatrix.needsUpdate = true;
     }
-    for (const s of this.heroSpots) {
-      const clone = model.clone(true);
+    const transforms = this.heroSpots.map(s => {
+      const placement = new THREE.Object3D();
       const fit = Math.min(
         (s.h * 1.05) / modelSize.y,
         (s.w * 0.94) / modelSize.x,
         (s.d * 0.94) / modelSize.z
       );
-      clone.scale.setScalar(fit);
-      clone.position.set(s.x, 0, s.z);
-      clone.rotation.y = Math.floor(rng() * 4) * (Math.PI / 2);
-      this.heroBuildings.add(clone);
-    }
+      placement.scale.setScalar(fit);
+      placement.position.set(s.x, 0, s.z);
+      placement.rotation.y = Math.floor(rng() * 4) * (Math.PI / 2);
+      placement.updateMatrix();
+      return placement.matrix;
+    });
+    model.updateMatrixWorld(true);
+    model.traverseVisible(node => {
+      if (!(node instanceof THREE.Mesh)) return;
+      const buildings = new THREE.InstancedMesh(node.geometry, node.material, transforms.length);
+      const matrix = new THREE.Matrix4();
+      transforms.forEach((transform, index) => {
+        buildings.setMatrixAt(index, matrix.multiplyMatrices(transform, node.matrixWorld));
+      });
+      this.heroBuildings.add(buildings);
+    });
     this.group.add(this.heroBuildings);
   }
 
-  dispose(): void {
-    // The model library owns the resources shared by these clones.
-    this.heroBuildings.removeFromParent();
+  private clearHeroBuildings(): void {
+    // The world owns the instance buffers. The model library owns geometry and materials.
+    for (const mesh of this.heroBuildings.children) {
+      if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
+    }
     this.heroBuildings.clear();
+  }
+
+  dispose(): void {
+    this.heroBuildings.removeFromParent();
+    this.clearHeroBuildings();
     const geometries = new Set<THREE.BufferGeometry>();
     const materials = new Set<THREE.Material>();
     const textures = new Set<THREE.Texture>();
@@ -1467,6 +1520,7 @@ export class World {
     }
     for (const texture of textures) texture.dispose();
     for (const geometry of geometries) geometry.dispose();
+    this.pavement.dispose();
     this.group.clear();
   }
 
@@ -1499,12 +1553,12 @@ export class World {
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const length = Math.hypot(dx, dz) || 1;
-      const count = Math.floor(length / 30);
+      const count = Math.floor(length / 17);
       for (let j = 1; j <= count; j++) {
-        if (rng() < 0.4) continue;
+        if (rng() < 0.12) continue;
         const t = j / (count + 1);
         const side = j % 2 === 0 ? 1 : -1;
-        const offset = road.width / 2 + 1.6;
+        const offset = road.width / 2 + .57;
         const x = a.x + dx * t - dz / length * offset * side;
         const z = a.z + dz * t + dx / length * offset * side;
         if (this.roadIndex.covers(x, z, 0.28)) continue;
@@ -1514,7 +1568,8 @@ export class World {
     const poles = new THREE.InstancedMesh(poleGeo, poleMat, positions.length);
     const tips = new THREE.InstancedMesh(tipGeo, tipMat, positions.length);
     this.streetLights = new StreetLights(poles, tips, positions, height);
-    g.add(poles, tips);
+    tips.layers.enable(REFLECTED);
+    g.add(poles, tips, lampGlow(tips));
 
     if (this.mapId === "tokyo") {
       // Neon signs belong to the downtown skyline, not the cargo terminal.
@@ -2197,6 +2252,8 @@ export class World {
       if (obstructsRoad) continue;
       this.ramps.push({ x, z, width, length: RAMP_LENGTH, dx, dz });
     }
+    this.ramps.push(...stuntRamps(this.layout.roads));
+    if(this.ramps.length) g.add(rampEdges(this.ramps));
     const arrows = buildRampArrows(this.ramps);
     this.rampArrowTexture = arrows.texture;
     g.add(buildRampSurface(this.ramps, this.groundMaterial, GS), arrows.mesh);

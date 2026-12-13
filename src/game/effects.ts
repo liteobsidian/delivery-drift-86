@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { Trails } from "./trails";
+import { lightTexture } from "./lighting";
 
 interface Particle {
   mesh: THREE.Mesh;
@@ -16,6 +18,14 @@ const FLASH = 10;
 /** Pooled billboard particles: tire smoke, splashes, hit flashes. Zero allocation in the loop. */
 export class Effects {
   readonly group = new THREE.Group();
+  readonly trails = new Trails();
+  private sparks = new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial({
+    color:0xffbb4a,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,toneMapped:false,
+  }),80);
+  private shards = Array.from({length:80},()=>({p:new THREE.Vector3(),v:new THREE.Vector3(),life:0}));
+  private sparkIndex = 0;
+  private streak = new THREE.Object3D();
+  private flare = lightTexture();
   private smoke: Particle[] = [];
   private smokeTex: THREE.Texture;
   private flash: Particle[] = [];
@@ -23,6 +33,9 @@ export class Effects {
   private fi = 0;
 
   constructor() {
+    this.sparks.frustumCulled=false;
+    this.sparks.count=0;
+    this.group.add(this.trails.group,this.sparks);
     this.smokeTex = makeSmokeTexture();
     const geo = new THREE.PlaneGeometry(1, 1);
     for (let i = 0; i < SMOKE; i++) {
@@ -43,6 +56,7 @@ export class Effects {
     for (let i = 0; i < FLASH; i++) {
       const mat = new THREE.MeshBasicMaterial({
         color: 0xffcc66,
+        map: this.flare,
         transparent: true,
         opacity: 0,
         depthWrite: false,
@@ -55,18 +69,39 @@ export class Effects {
     }
   }
 
-  spawnSmoke(x: number, z: number, strong: boolean): void {
+  reset() {
+    this.trails.reset();
+    for(const pool of [this.flash,this.smoke]) for(const p of pool) {
+      p.life=0;
+      p.mesh.visible=false;
+    }
+    for(const p of this.shards) p.life=0;
+    this.sparks.count=0;
+  }
+
+  impact(x:number,y:number,z:number,strength:number) {
+    for(let i=0;i<Math.min(38,5+strength*2);i++) {
+      const spark=this.shards[this.sparkIndex++%this.shards.length];
+      spark.p.set(x,y,z);
+      spark.life=.18+Math.random()*.54;
+      spark.v.set((Math.random()-.5)*17,Math.random()*6,(Math.random()-.5)*17);
+    }
+    this.spawnFlash(x,z,0xff9838,y);
+  }
+
+  spawnSmoke(x: number, z: number, strong: boolean, elevation=0, engine=false): void {
     const p = this.smoke[this.si];
     this.si = (this.si + 1) % SMOKE;
     p.mesh.visible = true;
-    p.mesh.position.set(x, 0.4, z);
+    p.mesh.position.set(x,elevation+.32,z);
+    (p.mesh.material as THREE.MeshBasicMaterial).color.setHex(engine ? 0x484350 : strong ? 0xe9efff : 0xb5c6e4);
     const s = strong ? 1.4 : 0.9;
     p.mesh.scale.set(s, s, 1);
-    p.life = p.maxLife = strong ? 0.9 : 0.65;
+    p.life = p.maxLife = strong ? 1.48 : 1.08;
     p.vx = (Math.random() - 0.5) * 2;
     p.vz = (Math.random() - 0.5) * 2;
     p.vy = 1.2 + Math.random();
-    p.grow = strong ? 3.2 : 2.2;
+    p.grow = strong ? 3.55 : 2.7;
   }
 
   spawnSplash(x: number, z: number): void {
@@ -86,11 +121,11 @@ export class Effects {
     }
   }
 
-  spawnFlash(x: number, z: number, color = 0xffcc66): void {
+  spawnFlash(x: number, z: number, color = 0xffcc66, y=.9): void {
     const p = this.flash[this.fi];
     this.fi = (this.fi + 1) % FLASH;
     p.mesh.visible = true;
-    p.mesh.position.set(x, 0.9, z);
+    p.mesh.position.set(x, y, z);
     p.mesh.scale.set(2.5, 2.5, 1);
     const mat = p.mesh.material as THREE.MeshBasicMaterial;
     mat.color.setHex(color);
@@ -99,6 +134,24 @@ export class Effects {
   }
 
   update(dt: number, camQuat: THREE.Quaternion): void {
+    let index=0;
+    for(const spark of this.shards) {
+      if(spark.life<=0) continue;
+      spark.life-=dt;
+      spark.v.y-=17*dt;
+      spark.p.addScaledVector(spark.v,dt);
+      if(spark.p.y<.03) {
+        spark.p.y=.03;
+        spark.v.y=Math.abs(spark.v.y)*.48;
+      }
+      this.streak.position.copy(spark.p);
+      this.streak.lookAt(spark.p.x+spark.v.x,spark.p.y+spark.v.y,spark.p.z+spark.v.z);
+      this.streak.scale.set(.026,.026,.55*Math.max(0,spark.life));
+      this.streak.updateMatrix();
+      this.sparks.setMatrixAt(index++,this.streak.matrix);
+    }
+    this.sparks.count=index;
+    if(index) this.sparks.instanceMatrix.needsUpdate=true;
     for (const p of this.smoke) {
       if (p.life <= 0) continue;
       p.life -= dt;
@@ -113,7 +166,7 @@ export class Effects {
       const s = p.mesh.scale.x + p.grow * dt;
       p.mesh.scale.set(s, s, 1);
       const mat = p.mesh.material as THREE.MeshBasicMaterial;
-      mat.opacity = (1 - t) * 0.5;
+      mat.opacity = (1 - t) * .68;
       p.mesh.quaternion.copy(camQuat);
     }
     for (const p of this.flash) {
@@ -133,6 +186,8 @@ export class Effects {
   }
 
   dispose(): void {
+    this.flare.dispose();
+    this.sparks.dispose();
     this.smokeTex.dispose();
     this.group.traverse((o) => {
       const mesh = o as THREE.Mesh;
@@ -145,13 +200,16 @@ export class Effects {
 
 function makeSmokeTexture(): THREE.Texture {
   const cv = document.createElement("canvas");
-  cv.width = cv.height = 64;
+  cv.width = cv.height = 128;
   const g = cv.getContext("2d")!;
-  const grad = g.createRadialGradient(32, 32, 4, 32, 32, 30);
-  grad.addColorStop(0, "rgba(255,255,255,0.9)");
-  grad.addColorStop(1, "rgba(255,255,255,0)");
-  g.fillStyle = grad;
-  g.fillRect(0, 0, 64, 64);
-  const tex = new THREE.CanvasTexture(cv);
-  return tex;
+  for(let i=0;i<95;i++) {
+    const angle=i*2.4, r=37*Math.sqrt(i/95);
+    const x=64+Math.cos(angle)*r, y=64+Math.sin(angle)*r;
+    const grad=g.createRadialGradient(x,y,0,x,y,11+Math.random()*16);
+    grad.addColorStop(0,"rgba(245,248,255,.39)");
+    grad.addColorStop(1,"rgba(198,217,243,0)");
+    g.fillStyle=grad;
+    g.fillRect(x-28,y-28,56,56);
+  }
+  return new THREE.CanvasTexture(cv);
 }

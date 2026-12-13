@@ -109,6 +109,17 @@ function windows(g: CanvasRenderingContext2D, kind: WorldMapId, variant: number)
       g.beginPath();
       g.roundRect(x + 5, y + 11, width - 10, height - 10, kind === "spb" ? [9, 9, 0, 0] : 1);
       g.fill();
+      const reflection = g.createLinearGradient(x,y+10,x+12,y+height);
+      reflection.addColorStop(0,"#061420ac");
+      reflection.addColorStop(.31,"#eef1fb14");
+      reflection.addColorStop(.63,"#00121a44");
+      reflection.addColorStop(1,"#07152491");
+      g.fillStyle = reflection;
+      g.fillRect(x+5,y+11,width-10,height-10);
+      box("#22222775", x+4, y+10, width-8, 6);
+      box("#f2e7cb78", x+6, y+15, 5+((col+variant)*7)%8, height-18);
+      box("#dfceb9", x+4, y+height*.48, width-8, 2);
+      box("#201e2488", x-2, y+height+8, width+6, 4);
       box("#b3b8a9", x + width / 2 - 1, y + 14, 2, height - 14);
       box("#958c76", x - 3, y + height + 5, width + 6, 3);
       if (kind === "sochi") {
@@ -118,6 +129,22 @@ function windows(g: CanvasRenderingContext2D, kind: WorldMapId, variant: number)
     }
   }
   box(kind === "spb" ? "#a49483" : "#979079", 0, 231, TILE, 25);
+  if (kind === "krasnodar") {
+    const door = variant ? 82 : 142;
+    box("#483f38",door-5,135,44,121);
+    box("#2a3338",door,142,34,110);
+    box("#9ea7a1",door+4,147,26,49);
+    for(let j=0;j<4;j++) box("#384044",door+4,148+j*13,26,2);
+    box("#b08048",door+5,210,3,14);
+    box("#100e1775",door-13,132,64,10);
+    box("#333939",door-14,126,64,8);
+    for (let x=2;x<256;x+=245) {
+      box("#393b4269",x+2,0,5,256);
+      box("#635a50",x,0,4,256);
+      box("#ccb9a3",x+1,0,1.2,256);
+    }
+    for(let y=3;y<230;y+=7) box("#51322128",0,y,256,.75);
+  }
   if (kind === "spb") {
     for (let x = 3; x < TILE; x += 61) box("rgba(251,234,197,.59)", x, 0, 5, 231);
     box(style.trim, 0, 0, TILE, 6);
@@ -167,15 +194,47 @@ export function createCityFacade(id: WorldMapId): THREE.MeshStandardMaterial {
     roof(g, id, variant);
     g.restore();
   }
+  const light = document.createElement("canvas");
+  light.width = light.height = ATLAS;
+  const mask = light.getContext("2d")!;
+  const pixels = g.getImageData(0,0,ATLAS,ATLAS);
+  const lamps = mask.createImageData(ATLAS,ATLAS);
+  for (let i=0; i<pixels.data.length; i+=4) {
+    const [r,g,b] = [pixels.data[i],pixels.data[i+1],pixels.data[i+2]];
+    if (i<ATLAS*TILE*4 && ((r===232 && g===182 && b===126) || (id==="tokyo" && (r===234 || r===110)))) {
+      lamps.data.set([r,g,b,255],i);
+    }
+    const grain = ((i*6131 >>> 6)%23) - 11;
+    for(let j=0;j<3;j++) pixels.data[i+j]+=grain;
+  }
+  g.putImageData(pixels,0,0);
+  mask.putImageData(lamps,0,0);
+  if(id==="krasnodar" || id==="spb" || id==="kazan") {
+    const n=id==="spb"?3:id==="kazan"?4:2;
+    for(let variant=0;variant<(id==="kazan"?1:2);variant++) {
+      for(let row=0;row<n;row++) for(let col=0;col<4;col++) {
+        if ((col*7+row*3+variant)%9>=2) continue;
+        const x=variant*TILE+17+col*62,y=23+row*222/n;
+        const h=222/n*.61;
+        mask.fillStyle="#ffab61";
+        for(const dx of [0,19]) {
+          mask.fillRect(x+dx,y,16,h*.28);
+          mask.fillRect(x+dx,y+h*.34,16,h*.48);
+        }
+      }
+    }
+  }
+  const emissive = new THREE.CanvasTexture(light);
+  emissive.colorSpace = THREE.SRGBColorSpace;
   const texture = new THREE.CanvasTexture(atlas);
   texture.colorSpace = THREE.SRGBColorSpace;
   texture.anisotropy = 4;
   return new THREE.MeshStandardMaterial({
     map: texture,
     roughness: 0.82,
-    emissive: id === "tokyo" ? 0xafc9ff : 0x5d5149,
+    emissive: 0xffe6ce,
     emissiveIntensity: id === "tokyo" ? 0.48 : 0.15,
-    emissiveMap: texture,
+    emissiveMap: emissive,
   });
 }
 

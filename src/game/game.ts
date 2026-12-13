@@ -58,10 +58,11 @@ import {
 } from "./blueprints";
 import { FACTORY_LOOK, VEHICLE_CATALOG, type VehicleLook } from "./vehicle-customization";
 import { formatLapSplitDelta, lapSplitDelta } from "./lap-splits";
+import { studioProbe } from "./lighting";
 import { Roadside } from "./roadside";
 import { World } from "./world";
 import { CITY_STYLE } from "./city-style";
-import { Car, disposeCarVisual } from "./car";
+import { Car, disposeCarVisual, getCarGlowTexture } from "./car";
 import { trafficLanePosition, Traffic } from "./traffic";
 import { Police } from "./police";
 import { loadGameAssets, loadHeroModel, loadOptionalMidrise, type LoadedModel } from "./assets";
@@ -350,7 +351,6 @@ export class Game {
   assetsReady = false; // downloaded models swapped in
   private camPos = new THREE.Vector3(0, 5, 55);
   private camForward = new THREE.Vector3();
-  private camDesired = new THREE.Vector3();
   private camLook = new THREE.Vector3();
   private readonly notices = new RaceNotices();
   private hudTimer = 0;
@@ -426,7 +426,16 @@ export class Game {
     this.resize();
     window.addEventListener("resize", this.resize);
 
-    this.keyLight.position.set(-120, 200, -80);
+    this.keyLight.position.set(260, 185, -166);
+    this.keyLight.castShadow = true;
+    const shadow = this.keyLight.shadow;
+    shadow.autoUpdate = false;
+    shadow.mapSize.set(2048,2048);
+    Object.assign(shadow.camera, {left:-258,right:258,top:215,bottom:-215,near:1,far:720});
+    shadow.camera.updateProjectionMatrix();
+    shadow.bias = -.00025;
+    shadow.normalBias = .12;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.accentLight.position.set(100, 60, 120);
     this.scene.add(this.ambientLight, this.keyLight, this.accentLight);
 
@@ -713,7 +722,8 @@ export class Game {
   }
 
   private configureCar(car: Car): void {
-    car.onSmoke = (x, z, strong) => this.effects.spawnSmoke(x, z, strong);
+    car.onSmoke = (x, z, strong) => this.effects.spawnSmoke(x, z, strong, car.airY);
+    car.onImpact = (x,y,z,amount) => this.effects.impact(x,y,z,amount);
     car.onWheelLost = (x, z) => {
       const geo = new THREE.CylinderGeometry(0.34, 0.34, 0.26, 12);
       geo.rotateZ(Math.PI / 2);
@@ -743,9 +753,10 @@ export class Game {
 
     // blob shadow under car
     const blob = new THREE.Mesh(
-      new THREE.CircleGeometry(1.9, 16),
+      new THREE.PlaneGeometry(3.9, 6.7),
       new THREE.MeshBasicMaterial({
         color: 0x000000,
+        map: getCarGlowTexture(),
         transparent: true,
         opacity: 0.4,
         depthWrite: false,
@@ -753,6 +764,7 @@ export class Game {
     );
     blob.rotation.x = -Math.PI / 2;
     blob.position.y = 0.02;
+    blob.userData.ownCarGeometry = true;
     blob.name = "blob-shadow";
     car.group.add(blob);
   }
@@ -1138,6 +1150,8 @@ export class Game {
     const card = this.seasonCard;
     if (!card) return this.showScreen("season");
     const nav = this.seasonNavigation;
+    this.requestHero(this.currentCarSpec().glb);
+    if (card.route.competition) this.requestHero(card.route.competition.rivalSpec.glb);
     renderSeasonBrief(this.screenEl, card, this.seasonOperation, this.seasonError, nav && {
       car: this.currentCarSpec().name,
       carId: this.profile.carId,
@@ -1430,6 +1444,7 @@ export class Game {
     this.requestHero(spec.glb);
     this.useWorld(route.mapId, publishedCity(route.mapId)?.layout);
     this.applyCityLight(route.mapId, plan.timeOfDay);
+    this.resetStreet();
     this.car.resetPose(route.spawn.x, route.spawn.z, route.spawn.heading);
     this.car.cargo = 100;
     this.traffic.resetForPlayer(this.car.pos, plan.trafficSeed ?? route.trafficSeed);
@@ -1442,7 +1457,8 @@ export class Game {
         this.seasonReplay.capture(this.seasonReplayTime - 1e-6, this.car, rival, { force: true });
       };
       this.seasonCompetition.rival.group.name = "season-rival";
-      this.seasonCompetition.rival.onSmoke = (x, z, strong) => this.effects.spawnSmoke(x, z, strong);
+      rival.onSmoke = (x,z,strong) => this.effects.spawnSmoke(x,z,strong,rival.airY);
+      rival.onImpact = (x,y,z,amount) => this.effects.impact(x,y,z,amount);
       this.scene.add(this.seasonCompetition.rival.group);
       this.traffic.group.visible = false;
     }
@@ -2764,12 +2780,29 @@ export class Game {
         sun: 0xa9c5ff, sunIntensity: 1.05, accent: 0xffc777, accentIntensity: 0.62 }
       : base;
     this.scene.background = new THREE.Color(style.horizon);
-    this.scene.fog = new THREE.FogExp2(style.horizon, style.fog);
+    const night = timeOfDay === "night" || (!timeOfDay && (mapId === "tokyo" || mapId === "yokohama"));
+    this.scene.fog = new THREE.FogExp2(night ? 0x294363 : style.horizon, night ? .012 : .0078);
+    this.keyLight.shadow.needsUpdate = true;
+    if (this.activeWorld) {
+      this.activeWorld.pavement.night = night;
+      this.activeWorld.skyNight.value = Number(night);
+      const glow = this.activeWorld.group.getObjectByName("street-glow");
+      if (glow) glow.visible = night;
+      this.activeWorld.group.traverse(node => {
+        if (node.name.startsWith("architecture-") && node instanceof THREE.Mesh) {
+          node.material.emissiveIntensity = night ? 1.65 : .09;
+        }
+      });
+      for (const name of ["stars","moon","lunar-halo"]) {
+        const node = this.activeWorld.group.getObjectByName(name);
+        if (node) node.visible = night;
+      }
+    }
     this.activeWorld?.setSkyPalette(style.horizon, style.sky);
     this.ambientLight.color.setHex(style.fill);
     this.ambientLight.groundColor.setHex(style.bounce);
     this.keyLight.color.setHex(style.sun);
-    this.keyLight.intensity = style.sunIntensity;
+    this.keyLight.intensity = style.sunIntensity * (night ? 1.15 : 1.85);
     this.accentLight.color.setHex(PRODUCTION_SEASON && mapId === "tokyo" && timeOfDay !== "night" ? 0xb9cbd0 : style.accent);
     this.accentLight.intensity = style.accentIntensity;
   }
@@ -2899,6 +2932,7 @@ export class Game {
       if (this.careerCar.spec.glb === key) this.careerCar.setHeroModel(model);
       if (this.nevaCar?.spec.glb === key) this.nevaCar.setHeroModel(model);
       if (this.radioCar?.spec.glb === key) this.radioCar.setHeroModel(model);
+      if (this.seasonCompetition?.rival.spec.glb === key) this.seasonCompetition.rival.setHeroModel(model);
       if (this.practiceCar?.spec.glb === key) this.practiceCar.setHeroModel(model);
     }, () => {
       if (!this.disposed) this.heroModels.set(key, "failed");
@@ -3378,12 +3412,7 @@ export class Game {
     this.chaseTriggered = false;
     this.chaseTimedOut = 0;
     this.police.stop();
-    for (const d of this.debris) {
-      this.scene.remove(d);
-      d.geometry.dispose();
-      (d.material as THREE.Material).dispose();
-    }
-    this.debris = [];
+    this.resetStreet();
     this.wasInPuddle = false;
     this.sinkLeft = 0;
     this.shake = 0;
@@ -3498,6 +3527,10 @@ export class Game {
     this.hMoney = el("div", "hud-money", "₽0");
     this.hDrift = el("div", "hud-drift", "");
     this.hNitro = el("div", "hud-nitro", "НИТРО <span class='nitro-track'><i></i></span>");
+    if (PRODUCTION_SEASON) {
+      right.append(el("div","speed-band","<i></i>"),el("div","hud-condition"));
+      this.hudEl.append(el("div","hud-slip"));
+    }
     right.appendChild(this.hSpeed);
     right.appendChild(this.hMoney);
     right.appendChild(this.hDrift);
@@ -3962,6 +3995,8 @@ export class Game {
     const prevX = this.car.pos.x;
     const prevZ = this.car.pos.z;
     const res = this.car.step(dt, inp, this.world);
+    this.strikeStreet(this.car,prevX,prevZ);
+    this.effects.trails.step(this.car,dt,!this.reducedMotion.matches);
     if (this.beginSinkingIfInWater()) return;
     const signs = this.roadside.update(dt, {x:prevX,z:prevZ}, this.car.pos,
       !this.car.isFlipping && !this.car.wrecked && this.car.airY<1 && this.car.vel.lengthSq()>16);
@@ -4257,6 +4292,11 @@ export class Game {
       this.updateSeasonDestination();
     }
     const competition = this.seasonCompetition;
+    if(this.car.hp<44 && run.state.elapsedTicks%7===0) {
+      const car=this.car;
+      this.effects.spawnSmoke(car.pos.x+Math.sin(car.heading)*1.44, car.pos.z+Math.cos(car.heading)*1.44,
+        car.hp<22, car.airY+.47,true);
+    }
     const input = VERIFICATION && this.seasonPilot ? this.seasonPilot({
       tick: run.state.elapsedTicks,
       car: pilotCarSnapshot(this.car),
@@ -4279,6 +4319,18 @@ export class Game {
       },
       this.seasonCard?.route.wrongWayCorridor,
     );
+    this.strikeStreet(car, before.center.x, before.center.z);
+    this.effects.trails.step(car,dt,!this.reducedMotion.matches);
+    if(res.inPuddle && !this.wasInPuddle && car.speed>6) {
+      this.audio.splash();
+      this.effects.spawnSplash(car.pos.x,car.pos.z);
+    }
+    this.wasInPuddle=res.inPuddle;
+    if(res.landing>6) {
+      this.shake=Math.min(1,res.landing/26);
+      this.audio.thud(this.shake);
+      if(res.landing>15) car.damageCar((res.landing-15)*.55);
+    }
     if (car.hp <= 0 && !car.wrecked) this.startWreck();
     const contactMovedCar = car.pos.x !== afterMovement.center.x || car.pos.z !== afterMovement.center.z;
     const supported = !res.airborne && !car.isFlipping;
@@ -4335,10 +4387,36 @@ export class Game {
     this.tickHud(dt);
   }
 
+  private resetStreet() {
+    this.effects.reset();
+    this.world.roadworks.reset();
+    for (const part of this.debris) {
+      this.scene.remove(part);
+      part.geometry.dispose();
+      (part.material as THREE.Material).dispose();
+    }
+    this.debris = [];
+  }
+
+  private strikeStreet(car: Car, x:number,z:number) {
+    const item = this.world.roadworks.strike(car,x,z);
+    if (!item || car!==this.car) return;
+    this.audio.thud(item.barrier ? .63 : .2);
+    this.shake=Math.max(this.shake,item.barrier ? .38 : .08);
+    if(item.barrier) this.effects.spawnFlash(item.x,item.z);
+  }
+
   private stepSeasonCompetition(dt: number, run: SeasonRun, competition: CompetitionDriving, input: Parameters<Car["step"]>[1]): void {
     const { car, world } = this;
     const previousGate = competition.nextGate;
+    const px=car.pos.x,pz=car.pos.z,rx=competition.rival.pos.x,rz=competition.rival.pos.z;
     const { judge, restartCountdown, impact = 0 } = competition.step(dt, input, world, false);
+    if (restartCountdown) this.resetStreet();
+    else {
+      this.effects.trails.step(car,dt,!this.reducedMotion.matches);
+      this.strikeStreet(car,px,pz);
+      this.strikeStreet(competition.rival,rx,rz);
+    }
     if (impact >= 3) {
       this.audio.thud(Math.min(1, impact / 16));
       this.shake = Math.min(1, this.shake + impact * 0.05);
@@ -4364,7 +4442,7 @@ export class Game {
       this.updateHud();
     }
     if (restartCountdown || competition.nextGate !== previousGate) this.updateSeasonDestination();
-    this.audio.updateEngine(Math.min(1, Math.abs(car.speed) / car.spec.topSpeed), input.throttle, 0);
+    this.audio.updateEngine(Math.min(1, Math.abs(car.speed) / car.spec.topSpeed), input.throttle, Math.min(1,Math.abs(car.vel.x*Math.cos(car.heading)-car.vel.z*Math.sin(car.heading))/14));
     this.tickHud(dt);
   }
 
@@ -4379,7 +4457,11 @@ export class Game {
       ? world.roadSupportAt(x, z, car.airY, stop?.bay.edgeId ? [stop.bay.edgeId] : undefined) : null;
     const route = this.seasonCard?.route.crossingAlternatives;
     const activeCrossing = route && this.seasonGates?.nextGateIds.includes(route.level) ? this.world.crossing?.status : undefined;
+    const slip = Math.atan2(Math.abs(car.vel.x*Math.cos(car.heading)-car.vel.z*Math.sin(car.heading)),Math.max(1,car.speed));
     this.paintSeasonHud({
+      condition: car.hp, speedRatio: Math.abs(car.speed)/car.spec.topSpeed,
+      angle: car.speed > 5 ? Math.round(slip*180/Math.PI) : 0,
+      airborne: car.replayAirborne, boosting: car.boosting && !this.reducedMotion.matches,
       attempt: run.state, title: this.seasonCard?.title ?? "",
       gatesComplete: currentStopGatesCleared(run.state) || this.seasonGates?.complete, competition: this.seasonCompetition,
       speed: car.speed, cargo: car.cargo, nitro: this.nitroFuel,
@@ -4428,6 +4510,7 @@ export class Game {
     if (this.schoolAutopilot) input = this.schoolAutopilot.command(this.car, lead ?? this.car, tick, SCHOOL_FINISH, false, 1);
     const from = { x: this.car.pos.x, z: this.car.pos.z };
     const result = this.car.step(dt, { ...input, nitro: false }, this.world);
+    this.effects.trails.step(this.car,dt,!this.reducedMotion.matches);
     const clean = !result.airborne && !result.offRoad && !result.rolled && !this.car.isFlipping && result.impact === 0;
     const controlled = isControlledDrift(input.handbrake, input.steer, result.drift, result.speed, clean);
     this.timeLeft -= dt;
@@ -5080,6 +5163,11 @@ export class Game {
 
   // ================= render =================
 
+  private probe?: THREE.WebGLRenderTarget;
+  private boost = 0;
+  private chaseYaw = 0;
+  private chaseHeight = 0;
+
   private renderFrame(dt: number): void {
     if (VERIFICATION && !this.readyFlagged) {
       this.readyFlagged = true;
@@ -5114,34 +5202,35 @@ export class Game {
     const tandem = this.seasonCompetition?.scenario.family === "tandem" ? this.seasonCompetition.rival : undefined;
     const behind = tandem ? (this.car.pos.x - tandem.pos.x) * fwd.x + (this.car.pos.z - tandem.pos.z) * fwd.z : 0;
     const room = Math.max(pairStart ? 4 : 0, Math.min(8, Math.max(0, behind - (pairStart ? 0 : 2))));
-    const dist = (portrait ? 11.5 : 9) + room;
-    const height = (portrait ? 5.6 : 4.2) + room * 0.45;
-    const desired = this.camDesired.set(
-      this.car.pos.x - fwd.x * dist,
-      height,
-      this.car.pos.z - fwd.z * dist
-    );
-    const k = this.countdownLeft > 0 ? 1 : 1 - Math.exp(-dt * 4.6);
-    this.camPos.lerp(desired, k);
+    const motion = !this.reducedMotion.matches;
+    const car = this.car;
+    const speedRatio = Math.min(1, car.vel.length() / car.spec.topSpeed);
+    const start = this.countdownLeft > 0;
+    const intro = motion && !pairStart ? THREE.MathUtils.smoothstep(this.countdownLeft, 100, 3000) : 0;
+    const slip = Math.atan2(car.vel.x * fwd.z - car.vel.z * fwd.x, Math.max(4, car.speed));
+    const yaw = car.heading + THREE.MathUtils.clamp(slip, -.95, .95) * .58 + intro * .96;
+    const delta = yaw - this.chaseYaw;
+    this.chaseYaw += Math.atan2(Math.sin(delta),Math.cos(delta)) * (start ? 1 : 1-Math.exp(-dt*8));
+    this.chaseHeight += (car.airY - this.chaseHeight) * (start ? 1 : 1-Math.exp(-dt*8));
+    this.boost += (Number(car.boosting && !start) - this.boost) * (start ? 1 : 1-Math.exp(-dt*7));
+    const dist = (portrait ? 11 : 6.8) + room + speedRatio*.9 - 1.8*intro + this.boost*.45;
+    const height = (portrait ? 5 : 2.64) + room*.43 + speedRatio*.56 - 1.15*intro;
+    const fx = Math.sin(this.chaseYaw), fz = Math.cos(this.chaseYaw);
+    this.camPos.set(car.pos.x - fx * dist, height + this.chaseHeight, car.pos.z - fz * dist);
     this.camera.position.copy(this.camPos);
-    if (this.shake > 0.01) {
-      this.camera.position.x += (Math.random() - 0.5) * this.shake * 0.5;
-      this.camera.position.y += (Math.random() - 0.5) * this.shake * 0.35;
-      this.camera.position.z += (Math.random() - 0.5) * this.shake * 0.5;
+    if (motion && this.shake > 0.01) {
+      this.camera.position.x += (Math.random() - .5) * this.shake * .32;
+      this.camera.position.y += (Math.random() - .5) * this.shake * .28;
     }
-    const look = this.camLook.set(
-      this.car.pos.x + fwd.x * 6,
-      1.1,
-      this.car.pos.z + fwd.z * 6
-    );
-    this.camera.lookAt(look);
+    const ahead = 5.2 - intro*4.9;
+    this.camera.lookAt(this.camLook.set(car.pos.x + fx*ahead, 1.28 + this.chaseHeight*.83 - intro*.48, car.pos.z + fz*ahead));
+    if (motion) this.camera.rotateZ(-.038 * Math.sin(slip));
     if (this.freeCam) {
       this.camera.position.set(this.freeCam[0], this.freeCam[1], this.freeCam[2]);
       this.camera.lookAt(this.freeCam[3], this.freeCam[4], this.freeCam[5]);
     }
-    const speedRatio = Math.min(1, Math.abs(this.car.speed) / this.car.spec.topSpeed);
-    const targetFov = 60 + speedRatio * 16 + (portrait ? 6 : 0);
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 5);
+    const targetFov = 53 + (motion ? speedRatio*9 + this.boost*9 : 5) + (portrait ? 6 : 0);
+    this.camera.fov += (targetFov - this.camera.fov) * (start ? 1 : 1-Math.exp(-dt*7));
     this.camera.updateProjectionMatrix();
 
     this.drawRaceFrame(dt);
@@ -5149,7 +5238,14 @@ export class Game {
 
   private drawRaceFrame(dt: number): void {
     if (this.screen !== "race-replay") this.traffic.render(this.screen === "result" ? 1 : Math.min(1, this.acc / (1 / 60)));
-    this.effects.update(dt, this.camera.quaternion);
+    this.effects.group.visible = this.screen !== "race-replay";
+    for (const part of this.debris) part.visible=this.effects.group.visible;
+    this.effects.update(this.screen==="playing" ? dt : 0, this.camera.quaternion);
+    this.probe ??= studioProbe(this.renderer);
+    this.car.reflect(this.probe.texture);
+    this.seasonCompetition?.rival.reflect(this.probe.texture);
+    this.renderer.shadowMap.enabled = true;
+    this.activeWorld?.pavement.render(this.renderer, this.scene, this.camera, this.car.group, this.car.braking, this.boost);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -5159,7 +5255,9 @@ export class Game {
     const styleLayoutChanged = (this.viewportHeight <= 325) !== (h <= 325);
     this.viewportWidth = w;
     this.viewportHeight = h;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const mobile = window.matchMedia("(pointer:coarse)").matches;
+    const dpr = Math.min(window.devicePixelRatio || 1, mobile ? 1.4 : 2,
+      Math.sqrt((mobile ? 1350000 : 3600000)/Math.max(1,w*h)));
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
@@ -5265,6 +5363,8 @@ export class Game {
     this.effects.dispose();
     for (const world of this.worldCache.values()) world.dispose();
     this.worldCache.clear();
+    this.probe?.dispose();
+    this.keyLight.shadow.dispose();
     this.renderer.dispose();
     this.screenEl.remove();
     this.hudEl.remove();

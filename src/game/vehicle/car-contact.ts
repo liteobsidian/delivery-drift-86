@@ -35,8 +35,8 @@ export class CarContact {
     a.alignToSimulation();
     b.alignToSimulation();
     if (event.firstImpact && event.closingSpeed > 3) {
-      a.damageCar(event.closingSpeed * 0.8 / a.spec.massFeel);
-      b.damageCar(event.closingSpeed * 0.8 / b.spec.massFeel);
+      a.damageCar(event.closingSpeed * 0.8 / a.spec.massFeel,bx-ax,bz-az);
+      b.damageCar(event.closingSpeed * 0.8 / b.spec.massFeel,ax-bx,az-bz);
     }
     return event;
   }

@@ -1,3 +1,4 @@
+import { contactDent, dentPanels } from "./vehicle/dents";
 import type { BodyState } from "./profile/model";
 import * as THREE from "three";
 import type { CarSpec } from "./types";
@@ -78,6 +79,15 @@ export class Car {
   private heroModel: LoadedModel | null = null;
   private readonly heroBoundsCenter = new THREE.Vector3();
   private wheelSpin = 0;
+  onImpact?: (x:number,y:number,z:number,strength:number) => void;
+  private impactX = 0;
+  private impactZ = 0;
+  private dive = 0;
+  private rebound = 0;
+  boosting = false;
+  braking = false;
+  private reflectiveBody?: THREE.Group;
+  private readonly tail = new Set<THREE.MeshStandardMaterial>();
   private smokeTimer = 0;
   private animT = 0;
   onSmoke: ((x: number, z: number, strong: boolean) => void) | null = null;
@@ -140,6 +150,55 @@ export class Car {
     if (this.wheelLost) this.hideRearWheel();
   }
 
+  reflect(probe: THREE.Texture): void {
+    if (this.reflectiveBody !== this.body) {
+      this.reflectiveBody = this.body;
+      if (this.spec.glb==="vaz2107turbo" && this.heroModel) {
+        const cv = document.createElement("canvas");
+        cv.width=256;cv.height=64;
+        const g=cv.getContext("2d")!;
+        g.fillStyle="#161923";
+        g.fillRect(0,0,256,64);
+        g.fillStyle="#e9e9dc";
+        g.fillRect(4,4,248,56);
+        g.fillStyle="#14161d";
+        g.font="bold 46px sans-serif";
+        g.fillText("А 086 ДД",10,48,176);
+        g.fillRect(192,4,3,56);
+        g.font="bold 30px sans-serif";
+        g.fillText("23",206,35);
+        g.font="bold 15px sans-serif";
+        g.fillText("RUS",207,52);
+        const plate = new THREE.CanvasTexture(cv);
+        plate.colorSpace=THREE.SRGBColorSpace;
+        const mesh=new THREE.Mesh(new THREE.PlaneGeometry(.53,.132),new THREE.MeshStandardMaterial({map:plate}));
+        mesh.position.set(0,.587,2.045);
+        mesh.userData.ownCarGeometry = true;
+        mesh.material.addEventListener("dispose",()=>plate.dispose());
+        this.body.add(mesh);
+      }
+      this.tail.clear();
+      this.body.traverse(node => {
+        if (!(node instanceof THREE.Mesh)) return;
+        for (const m of Array.isArray(node.material) ? node.material : [node.material]) {
+          if (!(m instanceof THREE.MeshStandardMaterial)) continue;
+          m.envMap = probe;
+          m.envMapIntensity = /glass|chrome/i.test(m.name) ? 1.4 : .54;
+          if (/bodypaint|tinted_glass/i.test(m.name)) {
+            m.roughness = .19;
+            m.metalness = .32;
+          }
+          if (/brake_light|taillight/i.test(m.name)) this.tail.add(m);
+          m.needsUpdate = true;
+        }
+      });
+    }
+    for (const lamp of this.tail) {
+      lamp.emissive.setHex(0xff1005);
+      lamp.emissiveIntensity = this.braking ? 3.2 : .44;
+    }
+  }
+
   /** current visual upgrade levels (livery/spoiler/underglow/wheels) */
   private upgrades: UpgradeLevels = { engine: 0, tires: 0, suspension: 0, turbo: 0 };
 
@@ -178,6 +237,8 @@ export class Car {
     this.heading = heading;
     this.airY = this.shadowY = elevation;
     this.airV = 0;
+    this.dive = this.rebound = 0;
+    this.boosting = this.braking = false;
     this.yawRate = 0;
     this.wallEpisode = false;
     this.wheelSupports.fill(elevation);
@@ -192,8 +253,15 @@ export class Car {
   }
 
   /** Damage the car body; updates visual damage stages. */
-  damageCar(amount: number): void {
-    if (this.hp <= 0) return;
+  damageCar(amount: number, x=this.impactX, z=this.impactZ): void {
+    if (this.hp <= 0 || amount <= 0) return;
+    if (amount > 1.7) {
+      const {halfWidth,halfLength} = this.trafficFootprint;
+      const dent = contactDent(this.heading,x,z,halfWidth,halfLength,amount);
+      dentPanels(this.body,dent);
+      const s=Math.sin(this.heading), c=Math.cos(this.heading);
+      this.onImpact?.(this.pos.x-c*dent.x-s*dent.z,this.airY+.5,this.pos.z+s*dent.x-c*dent.z,amount);
+    }
     this.hp = Math.max(0, this.hp - amount);
     this.applyDamageLook();
     if (this.hp < 55) this.loseSpoiler();
@@ -207,8 +275,7 @@ export class Car {
     const p = this.parts;
     if (!p) return;
     const stage = 1 - this.hp / 100;
-    // The compressed chassis already carries its own scale and axis transforms.
-    // Keep it aligned with the wheel rig and simulate body wear on separate parts.
+    // Persistent wear is separate from individual impacts in the current race.
     if (p.bumpers[0]) {
       p.bumpers[0].scale.z = 1 - 0.5 * stage;
       if (this.bumperLost) p.bumpers[0].visible = false;
@@ -216,7 +283,7 @@ export class Car {
     if (this.spoilerLost) p.spoiler.visible = false;
     for (const material of p.glassMats) {
       if (stage <= 0.35) continue;
-      material.color.setHex(stage > 0.6 ? 0xc4d2dc : 0x9db4c4);
+      material.color.setHex(stage > 0.6 ? 0x778794 : 0x46525c);
       material.roughness = 0.55;
       material.transparent = true;
       material.opacity = stage > 0.6 ? 0.85 : 0.92;
@@ -375,6 +442,8 @@ export class Car {
 
     // --- steering (less at high speed, inverted in reverse) ---
     const speedFactor = THREE.MathUtils.clamp(speed / 8, -1, 1);
+    // A damaged front end reduces engine output progressively, without changing reverse or braking.
+    const engineHealth = 1 - .24 * THREE.MathUtils.smoothstep(70-this.hp,0,65);
     const highSpeedDamp = 1 / (1 + Math.abs(speed) * 0.028 * this.spec.massFeel);
     const steerInput = -input.steer; // D (right) => heading decreases => +x travel
     const lateralSpeed = this.vel.x * fwd.z - this.vel.z * fwd.x;
@@ -391,13 +460,15 @@ export class Car {
     const brakingGrip = this.inFlight ? 0 : puddle ? 0.79 : onCobble ? 0.88 : onRoad ? 1 : 0.68;
     // --- engine / brake ---
     const boosting = input.nitro && input.throttle > 0 && speed >= -0.1;
+    this.boosting = boosting;
+    this.braking = input.brake > 0 || input.handbrake;
     const topSpeed = this.spec.topSpeed * (this.gripPenalty ? 0.85 : 1) * (boosting ? 1.32 : 1);
     const drag = (this.inFlight ? 0.09 : onRoad ? 0.28 : 0.46) + Math.abs(speed) * 0.006;
     const dragFactor = Math.max(0, 1 - drag * dt);
     if (!this.inFlight && input.throttle > 0 && speed <= topSpeed) {
       const forwardSpeed = Math.max(0, speed);
       const fade = 1 - forwardSpeed / topSpeed;
-      const push = this.spec.accel * (boosting ? 1.28 : 1) * fade * dt;
+      const push = this.spec.accel * engineHealth * (boosting ? 1.28 : 1) * fade * dt;
       // The calibrated acceleration is net of drag. Coasting still uses the full drag.
       const speedGain = Math.min(push, topSpeed - speed);
       this.vel.addScaledVector(fwd, (speedGain + forwardSpeed * drag * dt) * input.throttle / dragFactor);
@@ -452,7 +523,10 @@ export class Car {
       this.lateralGripScale *
       (1 - 0.30 * saturation) *
       (holdingSlide ? 0.76 : 1);
-    const kill = this.inFlight ? 0 : Math.min(1, gripRate * dt);
+    // Ease the transition from a powered slide to rolling grip, especially on wet roads.
+    const recovering = !input.handbrake && this.lateralGripScale < 1 && speed>5 && !arcadeDrift;
+    const recovery = recovering ? 1 - .24 * THREE.MathUtils.smoothstep(latMag,3,11) : 1;
+    const kill = this.inFlight ? 0 : Math.min(1, gripRate * recovery * dt);
     this.vel.addScaledVector(tmpLat, -kill);
     if (holdingSlide && input.throttle > 0 && speed > 0) {
       // Retain most of the speed lost to sideways scrub while powering through a drift.
@@ -468,6 +542,7 @@ export class Car {
     res.latG = latAccel;
 
     // --- collisions ---
+    const incomingX=this.vel.x, incomingZ=this.vel.z;
     let wallImpact = world.collideBuildings(this.pos, 1.5, this.vel, this.airY);
 
     // Cross the crest at the actual point of takeoff, then integrate the remaining step in the air.
@@ -478,6 +553,8 @@ export class Car {
     } else {
       this.pos.addScaledVector(this.vel, dt);
     }
+    this.impactX = incomingX-this.vel.x;
+    this.impactZ = incomingZ-this.vel.z;
     res.impact = this.wallEpisode ? 0 : wallImpact;
     this.wallEpisode = wallImpact > 0;
     const ground = world.surfaceHeightAt?.(this.pos.x, this.pos.z, this.airY) ?? world.rampHeightAt(this.pos.x, this.pos.z);
@@ -526,14 +603,12 @@ export class Car {
 
     // --- smoke when drifting ---
     this.smokeTimer -= dt;
-    if (latMag > 6 && this.smokeTimer <= 0) {
-      this.smokeTimer = 0.05;
-      const back = fwd2.clone().multiplyScalar(-1.8);
-      this.onSmoke?.(
-        this.pos.x + back.x + (Math.random() - 0.5),
-        this.pos.z + back.z + (Math.random() - 0.5),
-        latMag > 12
-      );
+    if (!res.airborne && latMag > 4.6 && this.smokeTimer <= 0 && this.onSmoke) {
+      this.smokeTimer = .038;
+      for (const side of [-.74,.74]) {
+        this.onSmoke(this.pos.x - fwd2.x*1.36 + fwd2.z*side,
+          this.pos.z - fwd2.z*1.36 - fwd2.x*side, latMag>8);
+      }
     }
 
     this.shadowY = world.shadowHeightAt?.(this.pos.x, this.pos.z, this.airY)
@@ -542,7 +617,13 @@ export class Car {
       && (fromX !== this.pos.x || fromZ !== this.pos.z)) {
       res.motion = { from: initialPose, to: this.gateProbes() };
     }
-    this.syncMesh(dt, latMag, steerInput, onRoad || res.airborne, pitch);
+    // Load transfer and a damped landing impulse, independent of steering direction.
+    if (res.landing) this.rebound = Math.min(.13,res.landing*.007);
+    this.rebound *= Math.exp(-dt*12);
+    const load = res.airborne ? 0 : input.throttle*.016 - input.brake*.042;
+    this.dive += (load-this.dive)*(1-Math.exp(-dt*9));
+    const slip = this.vel.x*fwd2.z - this.vel.z*fwd2.x;
+    this.syncMesh(dt, slip, steerInput, onRoad || res.airborne, pitch + this.dive);
     return res;
   }
 
@@ -558,7 +639,7 @@ export class Car {
       shadow.position.y = -height + 0.02;
       shadow.scale.setScalar(1 + height * 0.035);
       if (shadow instanceof THREE.Mesh && shadow.material instanceof THREE.MeshBasicMaterial) {
-        shadow.material.opacity = 0.42 / (1 + height * 0.24);
+        shadow.material.opacity = 1.15 / (1 + height * 0.24);
       }
     }
   }
@@ -578,9 +659,9 @@ export class Car {
     this.group.rotation.y = this.heading + Math.PI;
 
     // body roll visual
-    const targetRoll = THREE.MathUtils.clamp(-latMag * 0.02 * Math.sign(steerInput || 1), -0.3, 0.3);
-    this.body.rotation.z += (targetRoll - this.body.rotation.z) * Math.min(1, dt * 8);
-    this.body.rotation.x += (pitch - latMag * 0.012 - this.body.rotation.x) * Math.min(1, dt * 6);
+    const targetRoll = this.inFlight ? 0 : THREE.MathUtils.clamp(latMag * .009,-.092,.092);
+    if (!this.isFlipping) this.body.rotation.z += (targetRoll - this.body.rotation.z) * Math.min(1, dt * 8);
+    this.body.rotation.x += (pitch - this.body.rotation.x) * Math.min(1, dt * (pitch > .12 ? 22 : 10));
 
     // curb bump
     const targetY = onRoad ? 0 : 0.14;
@@ -588,11 +669,11 @@ export class Car {
     if (!onRoad && this.flipT < 0) {
       this.body.position.y = this.curbBump + Math.random() * 0.03;
     } else if (this.flipT < 0) {
-      this.body.position.y = this.curbBump;
+      this.body.position.y = this.curbBump - this.rebound;
     }
 
     // wheels
-    this.wheelSpin += this.speed * dt * 1.6;
+    this.wheelSpin -= this.speed * dt / .324;
     for (let i = 0; i < this.wheels.length; i++) {
       this.wheels[i].rotation.x = this.wheelSpin;
     }
@@ -619,7 +700,10 @@ export class Car {
 export function disposeCarVisual(obj: THREE.Object3D, keepGeometry = false): void {
   obj.traverse((o) => {
     const mesh = o as THREE.Mesh;
-    if (!keepGeometry || mesh.userData.ownCarGeometry) mesh.geometry?.dispose();
+    if (!keepGeometry || mesh.userData.ownCarGeometry || mesh.userData.dented) {
+      mesh.geometry?.dispose();
+      if (mesh.userData.dented && (!keepGeometry || mesh.userData.ownCarGeometry)) mesh.userData.originalGeometry.dispose();
+    }
     const mat = mesh.material as THREE.Material | THREE.Material[] | undefined;
     if (Array.isArray(mat)) mat.forEach((m) => m.dispose());
     else mat?.dispose();
@@ -1100,7 +1184,7 @@ function hideMergedRearWheel(root: THREE.Group): THREE.Vector3 | undefined {
 
 let carGlowTexture: THREE.CanvasTexture | undefined;
 
-function getCarGlowTexture(): THREE.CanvasTexture {
+export function getCarGlowTexture(): THREE.CanvasTexture {
   if (carGlowTexture) return carGlowTexture;
   const gc = document.createElement("canvas");
   gc.width = gc.height = 128;

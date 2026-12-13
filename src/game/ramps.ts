@@ -125,3 +125,41 @@ function makeRampArrowTexture(): THREE.CanvasTexture {
   texture.anisotropy = 4;
   return texture;
 }
+
+// Optional outside line. The middle of each delivery start stays clear for fragile cargo.
+export function stuntRamps(roads: readonly import("./map-layouts").RoadPath[]): Ramp[] {
+  const starts: Record<string,number> = {
+    "k-bakery-origin":32, "t-odaiba-origin":30, "spb-season-carpenter-depot":24,
+    "sochi-season-service-apron":25, "y-dispatch":22, "q-market-origin":22,
+  };
+  return roads.flatMap(road=>{
+    const distance=starts[road.id];
+    if(!distance) return [];
+    const [a,b]=road.points;
+    const length=Math.hypot(b.x-a.x,b.z-a.z);
+    const dx=(b.x-a.x)/length,dz=(b.z-a.z)/length;
+    const offset=road.width/2-2.56;
+    return [{x:a.x+dx*distance+dz*offset,z:a.z+dz*distance-dx*offset,width:4.15,length:9.6,dx,dz}];
+  });
+}
+
+export function rampEdges(ramps: readonly Ramp[]) {
+  const mesh = new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial({toneMapped:false}),ramps.length*48);
+  const dummy=new THREE.Object3D();
+  const color=new THREE.Color();
+  let i=0;
+  for(const ramp of ramps) for(const side of [-1,1]) for(const dir of [-1,1]) {
+    const half=ramp.length/2, step=half/11;
+    for(let k=0;k<12;k++) {
+      const rail=k===11;
+      const along=dir*(rail?half*.5:(k+.5)*step);
+      dummy.position.set(...rampVertex(ramp,along,side*(ramp.width/2-(rail?.095:.33)),rail?.098:.048));
+      dummy.rotation.set(0,Math.atan2(-ramp.dz,ramp.dx),-dir*Math.atan2(RAMP_HEIGHT,half),'YXZ');
+      dummy.scale.set(Math.hypot(half,RAMP_HEIGHT)/(rail?1:11),rail?.12:.033,rail?.12:.31);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i,dummy.matrix);
+      mesh.setColorAt(i++,color.setHex(rail?0x55faff:k%2 ? 0x141d2a:0xff9f28));
+    }
+  }
+  return mesh;
+}

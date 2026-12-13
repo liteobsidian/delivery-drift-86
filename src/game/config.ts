@@ -322,6 +322,7 @@ export const CARS: CarSpec[] = [
 export const SEASON_STARTER_CAR: CarSpec = {
   ...CARS[0],
   name: "ВАЗ-2107",
+  color: 0x801d32,
   ...roadPerformance(150, 13.5),
   price: 0,
   spoiler: undefined,

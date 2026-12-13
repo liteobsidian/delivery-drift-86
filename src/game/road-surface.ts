@@ -92,7 +92,28 @@ export function paintRoadSurface(
   // Draw the entire asphalt network last, so it covers every inward-facing curb.
   strokeRoads(style.paving, layout.id === "spb" ? 4.2 : 2.6);
   if (style.line === "edge") strokeRoads("#e1d5b9", 0.44);
-  strokeRoads(style.asphalt, 0);
+  strokeRoads("#282a2d", 0);
+  strokeRoads("#777777", -.62);
+  strokeRoads("#d1c9aa", -.88);
+  strokeRoads(style.asphalt, -1.32);
+
+  // Stagger the dark wheel paths. Keep the shoulders clear at merging roads.
+  for (const road of layout.roads) {
+    for (const side of [-1, 1]) for (const track of [-.79,.79]) {
+      const offset = side * road.width * .24 + track;
+      const path = road.points.map((p,i) => {
+        const a = road.points[Math.max(0,i-1)], b = road.points[Math.min(i+1,road.points.length-1)];
+        const length = Math.hypot(b.x-a.x,b.z-a.z) || 1;
+        return { x:p.x + offset*(b.z-a.z)/length, z:p.z - offset*(b.x-a.x)/length };
+      });
+      trace(path);
+      g.strokeStyle = "rgba(12,17,23,.09)";
+      for (const width of [.94,.48]) {
+        g.lineWidth = size(width);
+        g.stroke();
+      }
+    }
+  }
 
   g.lineCap = "butt";
   g.globalAlpha = layout.id === "tokyo" ? 0.67 : 0.84;

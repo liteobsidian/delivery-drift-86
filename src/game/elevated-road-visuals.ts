@@ -57,6 +57,8 @@ export function buildElevatedRoads(roads: readonly RoadPath[], surface: THREE.Ma
     return result;
   };
   const top = surface.clone();
+  top.onBeforeCompile = surface.onBeforeCompile;
+  top.customProgramCacheKey = surface.customProgramCacheKey;
   top.side = THREE.DoubleSide;
   group.add(
     mesh("road-retaining-walls", wallPositions, new THREE.MeshStandardMaterial({ color: 0x777e79, side: THREE.DoubleSide })),
