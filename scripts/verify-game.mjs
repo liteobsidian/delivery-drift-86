@@ -714,12 +714,21 @@ await page.locator('[data-a="map:tokyo"]').click();
 await waitForRaceStart(page);
 const nitroBefore = await page.evaluate(() => window.__gameDebug?.nitroFuel?.());
 if (typeof nitroBefore !== "number") fail("Nitro fuel meter is not exposed");
+// A slow renderer may not simulate a single frame during a fixed wall-clock
+// sleep. Hold both keys until the fuel gauge responds, bounded by game time.
+const boostStart = await page.evaluate(() => window.__gameDebug.modeState().elapsed);
 await page.keyboard.down("KeyW");
 await page.keyboard.down("ShiftLeft");
-await page.waitForTimeout(700);
-await page.keyboard.up("ShiftLeft");
-await page.keyboard.up("KeyW");
-const nitroAfter = await page.evaluate(() => window.__gameDebug?.nitroFuel?.());
+try {
+  await page.waitForFunction(({ fuel, start }) => {
+    const debug = window.__gameDebug;
+    return debug.nitroFuel() < fuel || debug.modeState().elapsed - start >= 0.7;
+  }, { fuel: nitroBefore, start: boostStart }, { timeout: 12000 });
+} finally {
+  await page.keyboard.up("ShiftLeft");
+  await page.keyboard.up("KeyW");
+}
+const nitroAfter = await page.evaluate(() => window.__gameDebug.nitroFuel());
 if (!(nitroAfter < nitroBefore && nitroAfter >= 0)) fail("Shift did not consume bounded nitro fuel");
 
 // 3) Check direction without assuming a fixed frame rate on software-rendered CI.
