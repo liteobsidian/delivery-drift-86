@@ -3,7 +3,7 @@ import { COAST } from "../../vehicle/drive-command";
 import { PhysicalInput } from "./physical-input";
 
 it("waits at the grid without selecting reverse and holds the brake through a stop", () => {
-  const keys = new PhysicalInput("keyboard");
+  const keys = new PhysicalInput("keyboard", "pilot");
   try {
     const stop = { ...COAST, brake: 1 };
     const back = { ...COAST, reverse: 1 };

@@ -131,7 +131,7 @@ function recordRun(flight: Flight, run: () => unknown) {
 }
 
 function simulate(route: SeasonRoute, variant: Variant, device: ControlDevice, run: () => unknown) {
-  const flight: Flight = { input: new PhysicalInput(device), variant, tick: 0, commands: [], motion: [], gates: [], rivalPath: [],
+  const flight: Flight = { input: new PhysicalInput(device, "pilot"), variant, tick: 0, commands: [], motion: [], gates: [], rivalPath: [],
     poseResets: [], route, gateWitnesses: [] };
   let checkError = "";
   try {

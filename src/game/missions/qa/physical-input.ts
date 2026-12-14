@@ -42,7 +42,7 @@ export class PhysicalInput {
   private wheelPosition = { x: 0, y: 0 };
   events = 0;
 
-  constructor(readonly device: ControlDevice) {
+  constructor(readonly device: ControlDevice, private readonly source: "keys" | "pilot" = "keys") {
     const document = Object.assign(new EventTarget(), {
       hidden: false, createElement: () => new EventElement(), getElementById: () => this.root,
     });
@@ -93,12 +93,17 @@ export class PhysicalInput {
       this.toggleKey("KeyA", steer === -1);
       this.toggleKey("KeyD", steer === 1);
       this.toggleKey("KeyW", gas);
-      // S pressed from rest selects reverse. Hold an existing brake through
-      // the stop, but leave S released while waiting on the starting grid.
-      const down = brake ? "brake" : wanted.reverse > 0 ? "reverse" : null;
-      const held = this.input.state.reverse ? "reverse" : this.input.state.brake ? "brake" : null;
-      if (held !== down) this.toggleKey("KeyS", false);
-      this.toggleKey("KeyS", down !== null && (held === down || keyboardDownActionAtPress(speed) === down));
+      if (this.source === "keys") {
+        // A physical S press is identical for braking and reversing.
+        this.toggleKey("KeyS", brake || wanted.reverse > 0);
+      } else {
+        // S pressed from rest selects reverse. Hold an existing brake through
+        // the stop, but leave S released while waiting on the starting grid.
+        const down = brake ? "brake" : wanted.reverse > 0 ? "reverse" : null;
+        const held = this.input.state.reverse ? "reverse" : this.input.state.brake ? "brake" : null;
+        if (held !== down) this.toggleKey("KeyS", false);
+        this.toggleKey("KeyS", down !== null && (held === down || keyboardDownActionAtPress(speed) === down));
+      }
       this.toggleKey("Space", wanted.handbrake);
       this.toggleKey("ShiftLeft", wanted.nitro);
     } else {
