@@ -1,4 +1,4 @@
-import { Input } from "../../input";
+import { Input, keyboardDownActionAtPress } from "../../input";
 import type { DriveCommand } from "../../vehicle/drive-command";
 
 export type ControlDevice = "keyboard" | "touch";
@@ -93,7 +93,12 @@ export class PhysicalInput {
       this.toggleKey("KeyA", steer === -1);
       this.toggleKey("KeyD", steer === 1);
       this.toggleKey("KeyW", gas);
-      this.toggleKey("KeyS", brake || wanted.reverse > 0);
+      // S pressed from rest selects reverse. Hold an existing brake through
+      // the stop, but leave S released while waiting on the starting grid.
+      const down = brake ? "brake" : wanted.reverse > 0 ? "reverse" : null;
+      const held = this.input.state.reverse ? "reverse" : this.input.state.brake ? "brake" : null;
+      if (held !== down) this.toggleKey("KeyS", false);
+      this.toggleKey("KeyS", down !== null && (held === down || keyboardDownActionAtPress(speed) === down));
       this.toggleKey("Space", wanted.handbrake);
       this.toggleKey("ShiftLeft", wanted.nitro);
     } else {

@@ -100,7 +100,10 @@ for (const exe of [null, ...CANDIDATES]) {
   } catch { /* try the next one */ }
 }
 if (!browser) fail("no usable browser found (playwright bundled/chrome/chromium all unavailable)");
-const page = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+// SwiftShader rasterizes on the CPU. Keep the same CSS viewports and
+// exercise WebGL at half resolution on software-only runners.
+const renderOptions = { deviceScaleFactor: process.env.DD86_NATIVE_GPU === "1" ? 1 : 0.5 };
+const page = await browser.newPage({ ...renderOptions, viewport: { width: 1280, height: 720 } });
 await page.addInitScript(() => {
   // A legacy save has no mapId; the migration must keep the original city.
   localStorage.setItem("delivery-drift-86-save-v1", JSON.stringify({
@@ -211,7 +214,8 @@ await page.locator('[data-a="livery:none"]').press("Escape");
 if (!(await liveryOpen.evaluate(button => document.activeElement === button))) fail("Leaving the livery picker lost keyboard focus");
 await page.locator('.pit-head [data-a="back"]').click();
 await page.setViewportSize({ width: 1280, height: 720 });
-const eventPage = await browser.newPage({ viewport: { width: 1280, height: 720 } });
+const eventPage = await browser.newPage({ ...renderOptions, viewport: { width: 1280, height: 720 } });
+eventPage.setDefaultTimeout(90000);
 await eventPage.goto(`http://127.0.0.1:${port}/`, { waitUntil: "networkidle" });
 await eventPage.locator('[data-a="event-start"]').waitFor({ state: "visible" });
 await eventPage.screenshot({ path: join(SHOTS, "02-weekly-event.png") });
@@ -1197,7 +1201,7 @@ if (Object.keys(completedCareer.career).length !== 15 || !completedCareer.record
 }
 await page.close();
 
-const mobileContext = await browser.newContext({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
+const mobileContext = await browser.newContext({ ...renderOptions, hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
 const mobile = await mobileContext.newPage();
 mobile.on("pageerror", (e) => consoleErrors.push(String(e)));
 await mobile.clock.setFixedTime(new Date("2026-11-22T23:59:54Z"));
@@ -1351,7 +1355,7 @@ if (await secondTab.locator(".record-row").filter({ hasText: "Time Attack" }).co
 await mobileContext.close();
 
 // A fresh career can lose three separate patrols, submit a record and retry.
-const radioPage = await browser.newPage({ viewport: { width: 1000, height: 620 } });
+const radioPage = await browser.newPage({ ...renderOptions, viewport: { width: 1000, height: 620 } });
 await radioPage.addInitScript(() => {
   localStorage.setItem("delivery-drift-86-save-v2", '{"economyVersion":1,"money":76074,"carId":"ae86","ownedCars":["ae86"]}');
 });
@@ -1420,7 +1424,7 @@ if (await radioPage.evaluate(() => window.__gameDebug.radio() !== null || window
 await radioPage.close();
 
 // A fresh career can play the authored contract, share it, and return to its own car.
-const nevaPage = await browser.newPage({ viewport: { width: 1000, height: 650 } });
+const nevaPage = await browser.newPage({ ...renderOptions, viewport: { width: 1000, height: 650 } });
 await nevaPage.addInitScript(() => {
   localStorage.setItem("delivery-drift-86-save-v2", '{"economyVersion":1,"money":76074,"carId":"ae86","ownedCars":["ae86"]}');
 });
@@ -1503,7 +1507,7 @@ if ((await nevaPage.evaluate(() => window.__gameDebug.mapId())) !== "tokyo" ||
     !(await nevaPage.locator(".garage").getByText(/Toyota AE86 Sprinter/).first().isVisible())) fail("Leaving the contract did not restore the career car and world");
 await nevaPage.close();
 
-const rival = await browser.newPage({ hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
+const rival = await browser.newPage({ ...renderOptions, hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
 await rival.addInitScript(() => {
   localStorage.setItem("delivery-drift-86-save-v2", '{"economyVersion":1,"money":76074,"carId":"ae86","ownedCars":["ae86"]}');
 });

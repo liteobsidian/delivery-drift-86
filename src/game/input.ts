@@ -6,6 +6,10 @@ const JOY_RADIUS = 52; // px of finger travel for full deflection
 const JOY_DEAD = 8; // px deadzone around center
 const STOP_SPEED = 0.1;
 
+export function keyboardDownActionAtPress(speed: number): "brake" | "reverse" {
+  return Math.abs(speed) < STOP_SPEED ? "reverse" : "brake";
+}
+
 export class Input {
   keys = new Set<string>();
   state: InputState = { steer: 0, throttle: 0, brake: 0, reverse: 0, handbrake: false, nitro: false };
@@ -101,7 +105,7 @@ export class Input {
     }
     if (this.independentTouch) {
       if (keyboardDown) {
-        this.keyboardDownAction ??= Math.abs(speed) < STOP_SPEED ? "reverse" : "brake";
+        this.keyboardDownAction ??= keyboardDownActionAtPress(speed);
         brake = Number(this.keyboardDownAction === "brake");
         if (!brake) reverse = 1;
       }
