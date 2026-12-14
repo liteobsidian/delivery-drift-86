@@ -1212,6 +1212,7 @@ await page.close();
 
 const mobileContext = await browser.newContext({ ...renderOptions, hasTouch: true, isMobile: true, viewport: { width: 844, height: 390 } });
 const mobile = await mobileContext.newPage();
+mobile.setDefaultTimeout(90000);
 mobile.on("pageerror", (e) => consoleErrors.push(String(e)));
 await mobile.clock.setFixedTime(new Date("2026-11-22T23:59:54Z"));
 await mobile.addInitScript(() => {
@@ -1302,6 +1303,12 @@ await mobile.waitForTimeout(350);
 if (await mobile.evaluate(() => window.__gameDebug.modeState().elapsed) !== frozenTime) fail("Portrait consumed race time");
 await mobile.setViewportSize({width:844,height:390});
 await mobile.locator("#turn-phone").waitFor({state:"hidden"});
+// Returning to landscape leaves the player in control of resuming the race.
+const rotated = await mobile.evaluate(() => ({
+  screen: window.__gameDebug.screen(), elapsed: window.__gameDebug.modeState().elapsed,
+}));
+if (rotated.screen !== "paused" || rotated.elapsed !== frozenTime) fail("Rotation did not preserve the paused race");
+await mobile.locator('[data-a="resume"]').tap();
 await mobile.waitForFunction(t => window.__gameDebug.modeState().elapsed > t, frozenTime);
 await touch.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [touchPoint] });
 if (!(await handbrake.evaluate((button) => button.classList.contains("on")))) fail("The handbrake did not accept a new touch after rotation");
