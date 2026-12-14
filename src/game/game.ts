@@ -2905,7 +2905,7 @@ export class Game {
       : base;
     this.scene.background = new THREE.Color(style.horizon);
     const night = timeOfDay === "night" || (!timeOfDay && (mapId === "tokyo" || mapId === "yokohama"));
-    this.scene.fog = new THREE.FogExp2(night ? 0x294363 : style.horizon, night ? .012 : .0078);
+    this.scene.fog = new THREE.FogExp2(timeOfDay === "night" ? 0x294363 : style.horizon, night ? .012 : .0078);
     this.keyLight.shadow.needsUpdate = true;
     if (this.activeWorld) {
       this.activeWorld.pavement.night = night;
