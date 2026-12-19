@@ -65,8 +65,8 @@ publish() {
     -i "$key_file" "drift-game-deploy@$deploy_host"
 }
 
-https=(-q -sS --compressed --header 'Cache-Control: no-cache' --connect-timeout 10
-  --retry 3 --retry-max-time 150 --max-time 90)
+https=(-q -sS --compressed --header 'Cache-Control: no-cache' --connect-timeout 10 --max-time 90)
+retry=(--retry 3 --retry-max-time 150)
 mkdir -p "$temp_dir/served/assets"
 declare -A verified=()
 
@@ -81,11 +81,23 @@ verify_files() {
     if [[ $file == index.html ]]; then path=""; fi
     requests+=(--url "$site/$path" --output "$temp_dir/served/$file")
   done
-  curl "${https[@]}" --parallel --parallel-max 8 --fail-early \
-    --write-out '%{urlnum} %{response_code} %{exitcode}\n' "${requests[@]}" > "$temp_dir/results"
+  # A retry pending after the last parallel transfer can stall curl on CI.
+  # Collect every result first, then retry only the failed URLs individually.
+  curl "${https[@]}" --parallel --parallel-max 8 \
+    --write-out '%{urlnum} %{response_code} %{exitcode}\n' "${requests[@]}" > "$temp_dir/results" || {
+      # Transport failures have their own exitcode row. Missing rows fail below.
+      [[ -s "$temp_dir/results" ]] || return 1
+    }
   while read -r i status result; do
     file="${files[i]}"
     unset 'files[i]'
+    if [[ $result != 0 || $status =~ ^(408|429|500|502|503|504)$ ]]; then
+      path="$file"
+      if [[ $file == index.html ]]; then path=""; fi
+      status="$(curl "${https[@]}" --retry 2 --retry-max-time 150 --write-out '%{response_code}' \
+        --output "$temp_dir/served/$file" "$site/$path")"
+      result=0
+    fi
     if [[ $result == 0 && $status == 200 ]] && cmp -s "$file" "$temp_dir/served/$file"; then
       verified["$file"]=1
     elif [[ $mode == probe && $result == 0 && $status =~ ^(200|404|410)$ ]]; then
@@ -116,7 +128,7 @@ if [[ -e SHA256SUMS ]]; then
 
   # The public manifest is only a hint. Intersect complete digest/path lines with
   # the local allowlist so remote input can never introduce paths into a batch.
-  status="$(curl "${https[@]}" --max-filesize 1048576 --write-out '%{response_code}' \
+  status="$(curl "${https[@]}" "${retry[@]}" --max-filesize 1048576 --write-out '%{response_code}' \
     --output "$temp_dir/live" "$site/SHA256SUMS")"
   case "$status" in
     200)

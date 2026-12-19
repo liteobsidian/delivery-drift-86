@@ -226,7 +226,17 @@ test("a transient HTTPS error is retried without reuploading a valid asset", asy
   f.override[car] = { status: 503, once: true };
   await f.deploy();
   assert.equal(f.events().filter(e => e === `GET ${car}`).length, 2);
+  assert.equal(f.events().filter(e => e === `GET ${route}`).length, 1);
   assert.ok(!f.events().includes(`rename ${car}`));
+});
+
+test("a persistent 503 blocks promotion even if the body matches", async t => {
+  const f = await fixture(t);
+  writeFiles(f.live, { ...build, "index.html": "old page", SHA256SUMS: manifest(build) });
+  f.override[car] = { status: 503, body: build[car] };
+  await assert.rejects(f.deploy(), /HTTP 503/);
+  assert.equal(f.events().filter(e => e === `GET ${car}`).length, 4);
+  assert.ok(!f.events().some(e => e.startsWith("rename ")));
 });
 
 test("a stale public entry page fails the final HTTPS check", async t => {
