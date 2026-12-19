@@ -11,6 +11,10 @@ import "./season.css";
 import "./dispatch.css";
 import "./season-career.css";
 import "./instruments.css";
+import "./shift-home.css";
+import "./phone.css";
+import "./menu-motion.css";
+import "./progression-locks.css";
 import { startGame, stopGame } from "./game/boot";
 
 const root = document.createElement("div");

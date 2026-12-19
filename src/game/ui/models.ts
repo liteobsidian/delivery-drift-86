@@ -4,6 +4,7 @@ import { getStoryCard, PUBLISHED_CONTENT } from "../missions/content/registry";
 import type { SeasonProfile } from "../profile/model";
 import type { SeasonCard } from "../missions/season-entry";
 import { projectJournal } from "../story/journal";
+import { answered, messages } from "../story/messages";
 
 export const PRODUCTION_SEASON = import.meta.env.VITE_GAME_RELEASE === "season" && import.meta.env.VITE_SEASON_FIXTURE !== "1";
 
@@ -16,11 +17,16 @@ export function projectHome(profile: SeasonProfile) {
   const pendingScene = journal.find(item => item.state === "queued" || item.state === "inProgress");
   const invitation = CHAPTERS.find(city => `invite:${city.missions[0].id}` === career.pendingInvitationId);
   const invitationScene = unreadInvitationScene(profile);
+  const inbox = journal.filter(note => note.state === "queued" && answered(profile, note.id) === undefined);
+  const incoming = inbox.find(note => note.id === invitationScene) ?? inbox[0];
+  const notice = incoming ? messages[incoming.id] : undefined;
   return {
     revision: profile.revision, city: chapter, mission, pendingScene, invitation, invitationScene,
     canArrive: !!invitation && !invitationScene && PUBLISHED_CONTENT.some(city => city.cityId === invitation.cityId),
     opensGarage: career.completedMissionIds.includes("K01") || !!profile.legacy,
-    unread: journal.filter(item => item.state === "queued").length + Number(!!invitation),
+    unread: inbox.length + Number(!!invitation && !invitationScene),
+    notice: notice ? { sender: notice[0], preview: notice[1] }
+      : invitation && !invitationScene ? { sender: invitation.name, preview: "Новое приглашение в клуб" } : undefined,
     isFirst: !career.completedMissionIds.length && journal[0]?.state === "queued",
     campaignFinished: career.completedMissionIds.includes("T06"),
   };

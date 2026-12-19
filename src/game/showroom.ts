@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { inspectionFocalLength, InspectionMotion, type InspectionPart } from "./showroom-camera";
 import { showroomGround } from "./showroom-ground";
 import { showroomRain } from "./showroom-rain";
 import type { LoadedModel } from "./assets";
@@ -63,11 +64,26 @@ export function createShowroom(neutral = false) {
   let activeTune = "";
   const inspectionHeading = Math.atan2(3.8, 5.4);
   const parkingHeading = inspectionHeading - THREE.MathUtils.degToRad(19);
-  carGroup.rotation.y = parkingHeading;
+  let restHeading = parkingHeading;
+  carGroup.rotation.y = restHeading;
+  let bounds: THREE.Box3 | undefined;
+  let inspection: {
+    width: number; height: number; clearWidth: number; clearHeight: number; centerY: number;
+    motion: InspectionMotion; dirty: boolean;
+  } | undefined;
 
   function fitBackground(texture: THREE.Texture, horizon: number): void {
     if (!texture.image?.width) return;
     const ratio = camera.aspect / (texture.image.width / texture.image.height);
+    if (inspection && texture === workshop) {
+      // The shutter meets the floor 32% up this photo. Keep that seam behind
+      // the rear tires even when the name and controls push the car higher.
+      const floor = 1 - inspection.centerY / inspection.height;
+      const crop = Math.min(1, 1 / ratio, .32 / floor);
+      texture.repeat.set(crop * ratio, crop);
+      texture.offset.set((1 - texture.repeat.x) * .24, .32 - floor * crop);
+      return;
+    }
     texture.repeat.set(Math.min(1, ratio), Math.min(1, 1 / ratio));
     texture.offset.set((1 - texture.repeat.x) / 2, (1 - texture.repeat.y) * (1 - horizon));
   }
@@ -78,6 +94,7 @@ export function createShowroom(neutral = false) {
       disposeCarVisual(car, !!activeModel);
     }
     car = undefined;
+    bounds = undefined;
     activeModel = undefined;
     activeTune = "";
   }
@@ -88,6 +105,10 @@ export function createShowroom(neutral = false) {
     carGroup,
     clearCar,
     frame(aspect: number, streetMenu = false, workshopView = false): void {
+      if (inspection) {
+        inspection = undefined;
+        camera.zoom = 1;
+      }
       camera.aspect = aspect;
       const fit = Math.max(1, 1.27 / aspect);
       camera.position.set(-3.8 * fit, 1.38 * fit, -5.4 * fit);
@@ -102,6 +123,36 @@ export function createShowroom(neutral = false) {
         camera.setViewOffset(aspect, 1, aspect * .17, 0, aspect, 1);
       }
       camera.updateProjectionMatrix();
+    },
+    frameInspection(width: number, height: number, clearWidth: number, top: number, bottom: number): void {
+      camera.aspect = width / height;
+      inspection = {
+        width, height, clearWidth, clearHeight: bottom - top, centerY: (top + bottom) / 2,
+        motion: inspection?.motion ?? new InspectionMotion(), dirty: true,
+      };
+    },
+    inspect(part: InspectionPart, dt: number, animate: boolean): void {
+      if (!inspection || !bounds || (!inspection.dirty && !inspection.motion.moving(part))) return;
+      inspection.dirty = false;
+      const { width, height, clearWidth, clearHeight, centerY, motion } = inspection;
+      const turn = motion.advance(part, dt, animate);
+      if (turn) carGroup.rotation.y += turn;
+      const { yaw, range, eye, lead } = motion.view;
+      const bearing = restHeading + THREE.MathUtils.degToRad(yaw);
+      const radius = Math.hypot(bounds.max.x, bounds.max.z);
+      const tall = bounds.max.y - bounds.min.y;
+      const distance = radius * range;
+      const lift = eye * tall;
+      const focal = inspectionFocalLength(clearWidth, clearHeight, radius, tall);
+      // A level lens keeps the workshop verticals straight. Shift the projection
+      // to centre the nearest tire and the highest possible roof in the clear area.
+      const tire = lift / (distance - radius);
+      const roof = (lift - tall) / (distance + (eye > 1 ? radius : -radius));
+      const centerX = clearWidth * (.5 + lead * Math.sin(bearing - carGroup.rotation.y));
+      camera.position.set(-Math.sin(bearing) * distance, bounds.min.y + lift, -Math.cos(bearing) * distance);
+      camera.lookAt(0, camera.position.y, 0);
+      camera.zoom = 2 * focal * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) / height;
+      camera.setViewOffset(width, height, width / 2 - centerX, height / 2 - centerY + (tire + roof) * focal / 2, width, height);
     },
     setCar(spec: CarSpec, up: UpgradeLevels, model: LoadedModel, body?: BodyState): void {
       const style = spec.vehicleLook;
@@ -141,13 +192,24 @@ export function createShowroom(neutral = false) {
       car.traverse(node => { if (node instanceof THREE.Mesh) node.castShadow = !node.name.includes("glow"); });
       carGroup.add(car);
       weather.sample(car, box.translate(car.position));
+      // The wreck's pitch lifts one end beyond the upright model bounds.
+      bounds = wreck ? box.expandByScalar(box.max.z * Math.abs(car.rotation.x)) : box;
       streetLamp.shadow.needsUpdate = true;
       if (changedCar) {
-        carGroup.rotation.y = inspectionHeading;
+        carGroup.rotation.y = restHeading = inspectionHeading;
+        if (inspection) inspection.motion = new InspectionMotion();
       }
+      if (inspection) inspection.dirty = true;
     },
     rotate(radians: number): void {
+      if (inspection) {
+        inspection.motion.stop();
+        inspection.dirty = true;
+      }
       carGroup.rotation.y += radians;
+    },
+    setMomentum(radiansPerSecond: number): void {
+      inspection?.motion.release(radiansPerSecond);
     },
     update(dt: number, animateRain: boolean, outside: boolean): void {
       scene.background = outside ? street : (workshop ??= background(new URL("../assets/ui/workshop.webp", import.meta.url).href));
@@ -155,7 +217,7 @@ export function createShowroom(neutral = false) {
       streetLamp.visible = outside;
       asphalt.visible = outside && !!car;
       // The street has a fixed parking direction independent of the workshop turntable.
-      if (outside) carGroup.rotation.y = parkingHeading;
+      if (outside) carGroup.rotation.y = restHeading = parkingHeading;
       weatherGroup.visible = outside && animateRain;
       weatherGroup.rotation.y = ground.group.rotation.y = carGroup.rotation.y;
       ground.group.visible = !!car;

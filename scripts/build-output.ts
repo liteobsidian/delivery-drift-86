@@ -46,6 +46,13 @@ export default function gameBuildOutput(manifestName = ".game-build-files.json")
     configResolved(resolved) {
       config = resolved;
     },
+    // Browsers can remember a failed dynamic import for the entire document.
+    // Supply the hashed entry for a retry without preloading it on first paint.
+    transformIndexHtml(_html, { bundle }) {
+      const engine = Object.values(bundle ?? {}).find(file => file.type === "chunk"
+        && file.moduleIds.includes(path.resolve(config.root, "src/game/game.ts")));
+      if (engine) return [{ tag: "meta", attrs: { name: "game-entry", content: engine.fileName } }];
+    },
     async writeBundle(options, bundle) {
       const outDir = path.resolve(config.root, options.dir ?? config.build.outDir);
       const files: Record<string, string> = {};

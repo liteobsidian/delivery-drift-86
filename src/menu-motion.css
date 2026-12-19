@@ -1,0 +1,186 @@
+/* No animation owns navigation, focus or game timing. Tap targets are live
+   throughout, including before WebGL loads and while a page settles. */
+@media (prefers-reduced-motion:no-preference) {
+  #ui-overlay {
+    --settle:cubic-bezier(.16,.78,.22,1);
+    --snap:cubic-bezier(.18,.86,.27,1.26);
+  }
+  @keyframes arrive-left {
+    from { opacity:.15; transform:translateX(-2.2vw); }
+  }
+  @keyframes lift-face {
+    from { opacity:0; transform:perspective(850px) rotateX(-15deg) translateY(14px); }
+  }
+  @keyframes draw-brand {
+    from { clip-path:polygon(0 0,0 0,-12% 100%,0 100%); transform:translateX(-1vw); }
+    to { clip-path:polygon(0 0,113% 0,101% 100%,0 100%); }
+  }
+  @keyframes ease-into-yard { from { transform:scale(1.075); } }
+  @keyframes halogen {
+    0% { opacity:0; }
+    38% { opacity:.34; }
+    64% { opacity:1; filter:brightness(1.45); }
+    100% { opacity:1; }
+  }
+  @keyframes autumn {
+    0% { translate:0 0; rotate:0deg; opacity:0; }
+    8% { opacity:.87; }
+    26% { translate:-8vw 21dvh; rotate:-128deg; }
+    51% { translate:-5vw 43dvh; rotate:16deg; }
+    74% { translate:-13vw 66dvh; rotate:-104deg; opacity:.72; }
+    100% { translate:-10vw 88dvh; rotate:-40deg; opacity:0; }
+  }
+  @keyframes leaf-roll {
+    0% { transform:rotateY(7deg) rotateX(30deg); }
+    100% { transform:rotateY(146deg) rotateX(-14deg); }
+  }
+  @keyframes notify-driver {
+    0% { opacity:0; transform:perspective(800px) rotateX(21deg) translateY(-42%); }
+    66% { opacity:1; transform:perspective(800px) rotateX(-4deg) translateY(4%); }
+  }
+  @keyframes ring {
+    0%,80%,100% { rotate:0deg; }
+    20%,60% { rotate:14deg; }
+    40% { rotate:-14deg; }
+  }
+  .dispatch-home .shift-panorama {
+    animation:ease-into-yard 1.65s var(--settle);
+    transform-origin:75% 65%;
+  }
+  .courtyard-lights[aria-pressed=true] i { animation:halogen .36s ease-out backwards; }
+  .courtyard-lights[aria-pressed=true] i.lamp-far { animation-delay:.036s; }
+  .courtyard-lights i { transition:opacity .15s ease-out; }
+  .courtyard-breeze i {
+    display:block;
+    position:absolute;
+    top:3%;
+    left:var(--fall,57%);
+    width:clamp(7px,1vw,25px);
+    aspect-ratio:1;
+    animation:autumn var(--period,10s) ease-in-out var(--phase,-2s) infinite;
+  }
+  .courtyard-breeze i::before {
+    content:"";
+    display:block;
+    width:100%;
+    height:100%;
+    background:linear-gradient(112deg,#78512a,#d5a047 44%,#a56c1c 47%,#efd179);
+    clip-path:polygon(50% 0,61% 27%,72% 21%,70% 40%,94% 31%,89% 52%,100% 53%,70% 71%,73% 80%,54% 76%,52% 100%,48% 100%,47% 76%,24% 83%,29% 71%,0 54%,12% 51%,7% 29%,31% 39%,28% 20%,40% 27%);
+    animation:leaf-roll 1.34s ease-in-out var(--phase,-2s) infinite alternate;
+  }
+  .courtyard-breeze i:nth-child(2) { --fall:91%; --period:13s; --phase:-6s; scale:.76; }
+  .courtyard-breeze i:nth-child(3) { --fall:72%; --period:16s; --phase:-12s; scale:.52; }
+  .courtyard-breeze i:nth-child(4) { --fall:40%; --period:11s; --phase:-8s; scale:1.35; }
+  .dispatch-wordmark { animation:draw-brand .54s cubic-bezier(.34,.04,.16,1) backwards; }
+  .dispatch-home > .shift-context, .shift-telemetry { animation:arrive-left .32s var(--settle); }
+  .dispatch-home-ticket > :is(.shift-context,.shift-current) { animation:arrive-left .48s .07s var(--settle) backwards; }
+  .dispatch-home-ticket > .shift-actions { animation:lift-face .43s .1s var(--settle) backwards; }
+  .dispatch-home > .shift-actions button {
+    animation:lift-face .32s var(--settle) calc(.09s + .032s * var(--order)) backwards;
+    transform-origin:bottom center;
+  }
+  .dispatch-home > .shift-actions button::after { transition:transform .23s var(--settle); }
+  .dispatch-home > .shift-actions button svg:first-child { transition:transform .25s var(--snap); }
+  .dispatch-home > .shift-actions button:is(:enabled:hover,:focus-visible) svg:first-child { transform:translateY(-8%) scale(1.11); }
+  .shift-notice { animation:notify-driver .44s .52s var(--settle) backwards; }
+  .dispatch-home > .shift-actions button:has(.shift-badge) svg { animation:ring .46s .67s; }
+
+  /* Brief editorial cuts, with no view snapshots or second WebGL canvas. */
+  @keyframes pass-line {
+    from { transform:translateX(0) skewX(-16deg); }
+    to { transform:translateX(116%) skewX(-16deg); }
+  }
+  .screen-wrap:is([data-screen=season-career],[data-screen=season-brief],[data-screen=season-scene],
+      [data-screen=garage]:has(.dispatch-pit),[data-screen=cars]:has(.dispatch-roster))::before {
+    content:"";
+    position:fixed;
+    z-index:20;
+    pointer-events:none;
+    inset:-1px -23vw;
+    background:linear-gradient(90deg,transparent 11%,var(--dash-copper) 11% 11.28%,transparent 11.28% 11.7%,#ffb070 11.7% 12.6%,#111f31 12.6% 14%,#081423 14% 100%);
+    animation:pass-line .34s cubic-bezier(.52,.01,.16,1) both;
+  }
+  .dispatch-sheet > :is(.shift-title,.shift-context), .dispatch-brief > header,
+  .dispatch-settings .dh-header, .shift-pause h2, .shift-scene .shift-line { animation:arrive-left .32s var(--settle); }
+  .dispatch-sheet .shift-list > :not([hidden]), .dispatch-brief .dispatch-brief-info, .dispatch-settings .dh-mixer,
+  .dispatch-brief .dispatch-stats, .dispatch-settings .dispatch-profile, .shift-pause .pause-help,
+  .dispatch-sheet .shift-actions, .shift-pause button.btn, .dispatch-brief .shift-actions {
+    transform-origin:50% 100%;
+    animation:lift-face .32s .03s var(--settle) backwards;
+  }
+  .dispatch-sheet .shift-list > :nth-child(even) { animation-delay:.105s; }
+  .dispatch-brief-photo { overflow:hidden; }
+  .dispatch-brief-photo img { animation:ease-into-yard 1.5s var(--settle); }
+  @keyframes beam {
+    from { transform:translateX(-180%) skewX(-27deg); opacity:0; }
+    22%,75% { opacity:.68; }
+    to { transform:translateX(570%) skewX(-27deg); opacity:0; }
+  }
+  #ui-overlay :is(.dispatch-home-ticket,.dispatch-sheet,.dispatch-brief,.dispatch-receipt,.shift-pause,.dispatch-pit) :is(.is-primary,.btn.primary,.pit-install):enabled {
+    position:relative;
+    isolation:isolate;
+    overflow:hidden;
+  }
+  :is(.dispatch-home-ticket,.dispatch-sheet,.dispatch-brief,.dispatch-receipt,.shift-pause,.dispatch-pit) :is(.is-primary,.btn.primary,.pit-install):enabled::after {
+    content:"";
+    pointer-events:none;
+    position:absolute;
+    z-index:-1;
+    top:-1px;
+    bottom:-1px;
+    width:24%;
+    left:0;
+    background:linear-gradient(90deg,transparent,#fff8cecc,transparent);
+    animation:beam .86s .35s ease-in-out both;
+  }
+  .screen-wrap :is(.dispatch-brief,.dispatch-home-ticket,.dispatch-sheet,.dispatch-pit,.dispatch-roster,.shift-pause,.dispatch-receipt,.phone-shell) button {
+    transition:scale .16s ease,color .16s,background-color .16s,border-color .16s,filter .16s;
+  }
+  .screen-wrap :is(.dispatch-brief,.dispatch-home-ticket,.dispatch-sheet,.dispatch-pit,.dispatch-roster,.shift-pause,.dispatch-receipt,.phone-shell) button:enabled:active { scale:.966; }
+  @keyframes open-phone {
+    from { opacity:.2; transform:perspective(1200px) translate(3%,5%) rotateX(7deg) rotateY(-8deg) scale(.93); }
+  }
+  @keyframes reply {
+    from { opacity:0; transform:translateY(6px) scale(.93); }
+  }
+  @keyframes fill-bar { from { clip-path:inset(0 100% 0 0); } to { clip-path:inset(0); } }
+  .phone-shell[data-tab=messages] { transform-origin:70% 100%; animation:open-phone .38s var(--settle); }
+  .phone-tabs [aria-current=page]::after, .dispatch-pit .pit-level, .dispatch-roster .garage-specs > div::after {
+    animation:fill-bar .52s .08s var(--settle) backwards;
+  }
+  .phone-list .shift-item, .phone-contact, .phone-portrait, .phone-order { animation:arrive-left .32s var(--settle); }
+  .phone-bubble, .phone-replies { transform-origin:left bottom; animation:reply .29s var(--settle) backwards; }
+  .phone-bubble.mine { transform-origin:right bottom; animation-delay:.07s; }
+  .phone-bubble.mine + .phone-bubble { animation-delay:.42s; }
+  .phone-replies { animation-delay:.14s; }
+  .phone-replies button svg { transition:rotate .24s var(--snap); }
+  .phone-replies button:enabled:hover svg { rotate:-12deg; }
+
+  @keyframes dial-in {
+    from { opacity:0; transform:perspective(950px) translateX(6%) rotateY(-13deg); }
+  }
+  .dispatch-pit :is(.pit-readout,.style-picker,.vehicle-style-controls), .dispatch-roster .garage-inspection {
+    transform-origin:right center; animation:dial-in .4s var(--settle);
+  }
+  .dispatch-pit .pit-rack button i, .dispatch-roster .garage-tab img { transition:transform .35s var(--snap); }
+  .dispatch-pit .pit-rack button[aria-pressed=true] i { transform:translateY(-6%) scale(1.12); }
+  .dispatch-roster .garage-tab[aria-pressed=true] img { transform:scale(1.07); }
+  .dispatch-pit .pit-car h2 { animation:arrive-left .5s var(--settle); }
+  .dispatch-pit .pit-stat em { display:inline-block; animation:reply .36s .2s var(--snap) backwards; }
+  @keyframes earn-star {
+    from { opacity:0; transform:perspective(200px) rotateY(-132deg) scale(1.65); }
+    70% { opacity:1; transform:perspective(200px) rotateY(10deg) scale(.91); filter:brightness(1.45); }
+    to { transform:perspective(200px) rotateY(0) scale(1); }
+  }
+  .dispatch-receipt .career-result-stars .earned { display:inline-block; animation:earn-star .35s .36s var(--settle) backwards; }
+  .dispatch-receipt .career-result-stars .earned:nth-child(2) { animation-delay:.5s; }
+  .dispatch-receipt .career-result-stars .earned:nth-child(3) { animation-delay:.64s; }
+  .dispatch-receipt .season-receipt-lines li, .dispatch-receipt [data-season-total] {
+    animation:arrive-left .42s .42s var(--settle) backwards;
+  }
+  .dispatch-receipt .season-receipt-lines li:nth-child(2) { animation-delay:.5s; }
+  .dispatch-receipt .season-receipt-lines li:nth-child(3) { animation-delay:.58s; }
+}
+@media (prefers-reduced-motion:reduce) {
+  #ui-overlay .screen-wrap :is(button,.shift-button,.btn) { transition:none; }
+}

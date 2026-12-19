@@ -3,7 +3,7 @@ import type { ProfileStore } from "../storage";
 import { element } from "./elements";
 import { isSeasonPage, SeasonNavigation, type SeasonNavigationPort, type SeasonPage } from "./navigation";
 
-type OpenGame = (action: (port: SeasonNavigationPort) => void | Promise<void>) => Promise<void>;
+export type OpenGame = (action: (port: SeasonNavigationPort) => void | Promise<void>) => Promise<void>;
 
 // The menu, story and profile work without a WebGL context. Transfer this exact
 // navigation instance on first use so the journal, back stack and audio survive.

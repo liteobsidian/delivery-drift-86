@@ -1,4 +1,5 @@
-import { SeasonLobby } from "./ui/lobby";
+import { SeasonLobby, type OpenGame } from "./ui/lobby";
+import { engineLoader } from "./engine-loader";
 import type { Game } from "./game";
 import { PRODUCTION_SEASON } from "./ui/models";
 import { ProfileStore } from "./storage";
@@ -84,7 +85,7 @@ export function startGame(canvas: HTMLCanvasElement): void {
       <button class="btn primary" type="button">Ждать освобождения</button>
     </section>`;
 
-  const fail = (error: unknown) => {
+  const fail = (error: unknown, message = "Не удалось запустить игру") => {
     if (signal.aborted) return;
     console.error("Game startup failed", error);
     game?.dispose();
@@ -95,10 +96,19 @@ export function startGame(canvas: HTMLCanvasElement): void {
     loading.hidden = false;
     progress.hidden = true;
     percent.textContent = "";
-    status.textContent = "Не удалось запустить игру";
+    status.textContent = message;
     action.textContent = "Перезагрузить";
     action.hidden = false;
     action.onclick = () => window.location.reload();
+  };
+
+  const addButton = (label: string, handler: () => void) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "btn small";
+    button.textContent = label;
+    button.onclick = handler;
+    recovery.append(button);
   };
 
   const showRecovery = (state: Exclude<ProfileLoad, { kind: "ready" }>) => {
@@ -115,14 +125,6 @@ export function startGame(canvas: HTMLCanvasElement): void {
     }[state.kind];
     recovery.replaceChildren();
     recovery.hidden = false;
-    const addButton = (label: string, handler: () => void) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "btn small";
-      button.textContent = label;
-      button.onclick = handler;
-      recovery.append(button);
-    };
     if (state.kind === "recoverable") {
       for (const source of state.sources) {
         const label = source.warnings.includes("invalidMoney") ? "Восстановить гараж и архив без остатка"
@@ -176,20 +178,22 @@ export function startGame(canvas: HTMLCanvasElement): void {
         return;
       }
       const store = new ProfileStore(repository, loaded.snapshot);
-      const loadEngine = () => import("./game");
+      const engine = engineLoader(signal);
       if (PRODUCTION_SEASON && import.meta.env.PROD && import.meta.env.MODE !== "verification") {
         let opening = false;
-        lobby = new SeasonLobby(overlay, store, async action => {
+        const openGame: OpenGame = async enter => {
           if (opening || !lobby || signal.aborted) return;
           opening = true;
           root.inert = true;
+          let phase: "download" | "init" | "screen" = "download";
           const showProgress = window.setTimeout(() => {
             status.textContent = "Готовим выезд…";
             loading.hidden = false;
           }, 150);
           try {
-            const { Game } = await loadEngine();
+            const { Game } = await engine.open();
             if (signal.aborted || !lobby) return;
+            phase = "init";
             const entry = lobby;
             game = new Game(canvas, () => {}, store, entry);
             lobby = undefined;
@@ -199,13 +203,53 @@ export function startGame(canvas: HTMLCanvasElement): void {
             loading.hidden = true;
             root.inert = false;
             window.clearTimeout(showProgress);
-            await action(entry.port!);
+            phase = "screen";
+            await enter(entry.port!);
           } catch (error) {
-            fail(error);
+            if (signal.aborted) return;
+            const graphics = error instanceof Error && error.message === "WebGL2 unavailable";
+            if (!lobby || (phase !== "download" && !graphics)) {
+              fail(error, phase === "screen" ? "Не удалось открыть выбранный экран" : "Не удалось подготовить 3D-сцену");
+              return;
+            }
+            // No renderer owns the menu yet. Keep the profile, active screen
+            // and selected mission in memory, including a skipped intro.
+            console.warn("Could not open game", phase, error);
+            loading.hidden = false;
+            progress.hidden = true;
+            status.textContent = graphics
+              ? "Браузер не запустил 3D. Закрой другие вкладки и попробуй ещё раз."
+              : "Не удалось скачать движок. Проверь подключение и попробуй ещё раз.";
+            recovery.replaceChildren();
+            recovery.hidden = false;
+            const reset = () => {
+              opening = false;
+              action.hidden = true;
+              action.onclick = null;
+              progress.hidden = false;
+              recovery.hidden = true;
+              recovery.replaceChildren();
+            };
+            action.hidden = false;
+            action.textContent = "Повторить";
+            action.onclick = () => {
+              reset();
+              status.textContent = "Готовим выезд…";
+              void openGame(enter);
+            };
+            addButton("К смене", () => {
+              reset();
+              root.inert = false;
+              loading.hidden = true;
+              lobby?.navigation.go("season");
+            });
+            addButton("Перезагрузить", () => window.location.reload());
+            action.focus();
           } finally {
             window.clearTimeout(showProgress);
           }
-        });
+        };
+        lobby = new SeasonLobby(overlay, store, openGame);
         ready = true;
         loading.hidden = true;
         root.inert = false;
@@ -214,13 +258,13 @@ export function startGame(canvas: HTMLCanvasElement): void {
         // Let the home art win the first network slot. An immediate action uses
         // the very same module promise even if the image has not loaded yet.
         const art = overlay.querySelector<HTMLImageElement>(".shift-home-art");
-        const warm = () => { if (lobby && !signal.aborted) void loadEngine().catch(() => {}); };
+        const warm = () => { if (lobby) engine.warm(); };
         if (art && !art.complete) void art.decode().then(warm, warm);
         else warm();
         await released;
         return;
       }
-      const { Game } = await loadEngine();
+      const { Game } = await engine.open();
       if (signal.aborted) { store.dispose(); return; }
       game = new Game(canvas, (finished, total) => {
         if (signal.aborted || loading.hidden) return;

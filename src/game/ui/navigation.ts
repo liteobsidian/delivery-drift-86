@@ -23,6 +23,8 @@ import { balance } from "../profile/model";
 import { cityProgress, instrumentIcon } from "./instruments";
 import { CARS, SEASON_STARTER_CAR, WORLD_MAPS } from "../config";
 import wordmarkArt from "../../assets/ui/delivery-drift-wordmark.webp";
+import { homeScene, nextRun } from "./home-scene";
+import { renderInbox, type Contact } from "./phone-inbox";
 
 type Board = "work" | "club";
 type PhoneTab = "messages" | "scenes" | "receipts" | "archive";
@@ -55,6 +57,7 @@ export class SeasonNavigation {
   private sceneBack: () => void = () => {};
   private careerSelection?: CareerSelection;
   private phoneTab: PhoneTab = "messages";
+  private phoneContact?: Contact;
   private listPages = new Map<string, number>();
   private briefOrigin: GameScreen = "season";
   private resultOrigin: GameScreen = "season";
@@ -113,7 +116,11 @@ export class SeasonNavigation {
     this.port.receipt(entry);
   }
 
-  selectPhone(tab: PhoneTab): void { this.phoneTab = tab; this.go("season-phone"); }
+  selectPhone(tab: PhoneTab): void {
+    this.phoneTab = tab;
+    this.phoneContact = undefined;
+    this.go("season-phone");
+  }
 
   private async openBrief(card: SeasonCard, back: GameScreen): Promise<void> {
     await this.perform(async () => {
@@ -180,15 +187,16 @@ export class SeasonNavigation {
       bar.append(vehicle);
     }
     const city = PUBLISHED_CONTENT.find(entry => entry.cityId === home.city.cityId);
-    if (city) bar.prepend(cityProgress(city, career));
+    const pin = section.querySelector(".shift-context")!;
+    pin.prepend(instrumentIcon("pin"));
+    if (city) pin.append(cityProgress(city, career));
     bar.append(funds);
     section.append(bar);
-    section.querySelector(".shift-context")!.prepend(instrumentIcon("pin"));
     const courtyard = home.city.cityId === "krasnodar" ? courtyardArt() : undefined;
     const art = optionalImage(courtyard ?? homeArt(home.city.id), "shift-home-art", homeArt(home.city.id));
     if (art) {
       art.fetchPriority = "high";
-      section.prepend(art);
+      section.prepend(homeScene(art, courtyard));
     }
     const wordmark = optionalImage(wordmarkArt, "dispatch-wordmark");
     const title = section.querySelector(".shift-title")!;
@@ -201,7 +209,7 @@ export class SeasonNavigation {
     const text = wrecked ? "Машина разбита" : home.mission?.title ?? (home.invitation ? `Приглашение · ${home.invitation.name}`
       : home.campaignFinished ? "Последний заезд подтверждён." : "Продолжай смену на доске города.");
     const ticket = element("div", "dispatch-home-ticket");
-    ticket.append(element("p", "shift-context", "Следующий выезд"), element("p", "shift-current", text));
+    ticket.append(nextRun(wrecked, home.mission), element("p", "shift-current", text));
     body.append(ticket);
     if (this.store.snapshot.legacy && home.isFirst) body.append(element("p", "shift-copy", "Твой гараж перенесён. Первая смена начинается в Краснодаре."));
     const next = controls({
@@ -216,7 +224,7 @@ export class SeasonNavigation {
       { label: "Клуб", action: () => this.go("season-club") },
       { label: "Карьера", action: () => this.go("season-career") },
       { label: "Гараж", disabled: !home.opensGarage && !wrecked, title: home.opensGarage || wrecked ? undefined : "Откроется после первого заказа", action: () => this.openOffice("garage") },
-      { label: home.unread ? `Телефон · ${home.unread}` : "Телефон", action: () => this.go("season-phone") },
+      { label: home.unread ? `Телефон · ${home.unread}` : "Телефон", action: () => this.selectPhone("messages") },
       { label: "Настройки", action: () => this.openOffice("settings") },
     );
     navigation.setAttribute("role", "navigation");
@@ -224,6 +232,7 @@ export class SeasonNavigation {
     const icons = ["delivery", "sprint", "career", "garage", "phone", "settings"] as const;
     navigation.querySelectorAll("button").forEach((tab, index) => {
       const kind = icons[index];
+      tab.style.setProperty("--order", String(index));
       if (kind === "phone" && home.unread) {
         tab.setAttribute("aria-label", tab.textContent!);
         tab.replaceChildren("Телефон", element("span", "shift-badge", String(home.unread)));
@@ -232,6 +241,14 @@ export class SeasonNavigation {
       if (tab.disabled) tab.append(instrumentIcon("lock"));
     });
     section.append(navigation);
+    if (home.notice) {
+      const { sender, preview } = home.notice;
+      const alert = button({ label: "", action: () => this.selectPhone("messages") });
+      alert.className = "shift-notice";
+      alert.setAttribute("aria-label", `Сообщение от ${sender}. ${preview}`);
+      alert.append(instrumentIcon("chat"), element("b", "", sender), element("span", "", preview), instrumentIcon("right"));
+      section.append(alert);
+    }
   }
 
   private async renderActiveAttempt(ticket: HTMLElement, next: HTMLButtonElement): Promise<void> {
@@ -453,51 +470,85 @@ export class SeasonNavigation {
   private renderPhone(): void {
     const snapshot = this.store.snapshot;
     const home = projectHome(snapshot);
-    const { section, body, status } = panel(this.root, "Телефон", home.city.name, "shift-phone dispatch-sheet");
-    section.querySelector(".shift-title")!.prepend(instrumentIcon("phone"));
-    const tabs = element("nav", "shift-actions shift-tabs");
+    const { section, body, status } = panel(this.root, "Телефон", home.city.name, "phone-shell");
+    section.dataset.tab = this.phoneTab;
+    const bar = element("header", "phone-bar");
+    const back = button({ label: "К смене", action: () => this.go("season") });
+    back.prepend(instrumentIcon("back"));
+    const heading = section.querySelector(".shift-title")!;
+    heading.prepend(instrumentIcon("phone"));
+    const tabs = element("nav", "phone-tabs");
     tabs.setAttribute("aria-label", "Разделы телефона");
+    const icons = { messages: "chat", scenes: "video", receipts: "receipt", archive: "career" } as const;
     for (const tab of Object.keys(phoneTabs) as PhoneTab[]) {
       const option = button({ label: phoneTabs[tab], action: () => this.selectPhone(tab) });
+      option.prepend(instrumentIcon(icons[tab]));
       if (tab === this.phoneTab) option.setAttribute("aria-current", "page");
       tabs.append(option);
     }
-    body.append(tabs);
-    const list = element("div", "shift-list");
-    const footer = controls({ label: "К смене", action: () => this.go("season") });
-    footer.querySelector("button")!.prepend(instrumentIcon("back"));
+    section.querySelector(".shift-context")!.remove();
+    bar.append(back, heading, tabs);
+    section.prepend(bar);
+    section.addEventListener("keydown", event => {
+      if (event.key === "Escape" && !this.busy) { event.preventDefault(); this.go("season"); }
+    });
+    const list = element("div", "phone-list");
+    const footer = element("footer", "phone-pages");
     body.append(list, footer);
     const updateList = this.pagedList(list, `phone:${this.phoneTab}`, footer);
-    const journal = projectJournal(snapshot);
     if (this.phoneTab === "messages") {
-      if (home.invitation) {
-        const item = element("article", "shift-item");
-        item.append(element("h2", "", `Приглашение · ${home.invitation.name}`));
-        if (home.canArrive) item.append(button({
-          label: "Принять приглашение", primary: true, action: () => {
-            void this.perform(async () => {
-              const invitation = this.store.snapshot.career.pendingInvitationId;
-              if (!invitation) return false;
-              const saved = await this.store.repository.arriveChapter(invitation);
-              if (saved.kind !== "saved") return false;
-              this.store.acceptSnapshot(saved.snapshot);
-              this.city = undefined;
-              this.continueShift();
-              return true;
-            });
-          },
-        }));
-        else item.append(element("p", "shift-copy", home.invitationScene
-          ? "Приглашение можно принять после заключительной сцены текущего города."
-          : "Приглашение сохранено. Пока готовится следующая глава, в уже открытых городах можно брать заказы и тренироваться в клубе."));
-        list.append(item);
-      }
-      for (const note of journal.filter(entry => entry.state === "queued" || entry.state === "inProgress" || entry.decisionOpen)) {
-        list.append(this.sceneRow(note));
-      }
-      if (!list.childElementCount) list.append(element("p", "shift-copy", "Новых сообщений нет."));
-    } else if (this.phoneTab === "scenes") {
-      for (const note of journal) list.append(this.sceneRow(note));
+      renderInbox(list, snapshot, home, {
+        selected: this.phoneContact,
+        select: contact => { this.phoneContact = contact; },
+        meet: (id, archive) => {
+          const back = () => this.go("season-phone");
+          void this.openScene(id, () => {
+            this.phoneContact = undefined;
+            back();
+          }, back, archive);
+        },
+        answer: (id, index, done) => {
+          void this.perform(async () => {
+            if (!await this.commands.reply(id, index)) return false;
+            done(this.store.snapshot);
+            return true;
+          });
+        },
+        start: () => isWrecked(snapshot.garage.ownedById[snapshot.garage.selectedCarId]?.body)
+          ? this.openOffice("garage") : this.continueShift(),
+        travel: () => {
+          void this.perform(async () => {
+            const invitation = this.store.snapshot.career.pendingInvitationId;
+            if (!invitation) return false;
+            const saved = await this.store.repository.arriveChapter(invitation);
+            if (saved.kind !== "saved") return false;
+            this.store.acceptSnapshot(saved.snapshot);
+            this.city = undefined;
+            this.phoneContact = undefined;
+            this.continueShift();
+            return true;
+          });
+        },
+      });
+      return;
+    }
+    const empty = (receipts: boolean) => {
+      const card = element("div", "phone-empty");
+      card.append(
+        instrumentIcon(receipts ? "receipt" : "career"),
+        element("h2", "", receipts ? "Сохранённых квитанций пока нет." : "В архиве пока нет записей."),
+        element("p", "", receipts
+          ? "После заезда здесь можно проверить выплату и штрафы."
+          : "Здесь появятся твои лучшие результаты на трассах."),
+        button(receipts
+          ? { label: "К заказам", action: () => this.go("season-work") }
+          : { label: "К карьере", action: () => this.go("season-career") }),
+      );
+      list.append(card);
+    };
+    const journal = projectJournal(snapshot);
+    if (this.phoneTab === "scenes") {
+      for (const note of journal.reverse()) list.append(this.sceneRow(note));
       if (snapshot.career.creditsCompleted) list.append(controls({ label: "Титры Delivery Drift", action: () => this.go("season-credits") }));
       for (const sector of projectDeliverySectors(snapshot)) {
         const item = element("article", "shift-item");
@@ -512,11 +563,13 @@ export class SeasonNavigation {
         for (const entry of entries) {
           const card = publishedCard(entry.result.missionId);
           const line = element("article", "shift-item");
-          line.append(element("h2", "", card?.title ?? entry.result.missionId), element("p", "shift-amount", rubles(entry.receipt.walletDelta)),
+          line.append(element("p", "shift-context", entry.result.family === "delivery" ? "Доставка" : "Гонка"),
+            element("h2", "", card?.title ?? entry.result.missionId), element("p", "shift-amount", rubles(entry.receipt.walletDelta)),
             button({ label: "Открыть квитанцию", action: () => this.openReceipt(entry) }));
           list.append(line);
         }
-        status.textContent = entries.length ? "" : "Сохранённых квитанций пока нет.";
+        status.textContent = "";
+        if (!entries.length) empty(true);
         updateList();
       }).catch(() => { if (status.isConnected) status.textContent = "Квитанции не загрузились. Открой раздел снова."; });
     } else {
@@ -547,7 +600,7 @@ export class SeasonNavigation {
           element("p", "shift-copy", entry.detail));
         list.append(item);
       }
-      if (!list.childElementCount) list.append(element("p", "shift-copy", "В архиве пока нет записей."));
+      if (!list.childElementCount) empty(false);
     }
     if (this.phoneTab !== "receipts") updateList();
   }

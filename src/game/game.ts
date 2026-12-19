@@ -7,7 +7,6 @@ import { cargoPercent, formatCompactNumber } from "./number-format";
 import { vehicleStylePreview } from "./vehicle-style-preview";
 import { RaceNotices } from "./race-notices";
 import * as THREE from "three";
-import "../progression-locks.css";
 import tokyoPreview from "../assets/map-previews/tokyo.webp";
 import yokohamaPreview from "../assets/map-previews/yokohama.webp";
 import spbPreview from "../assets/map-previews/spb.webp";
@@ -186,7 +185,7 @@ export class Game {
   private readonly showroomObserver = new ResizeObserver(() => this.frameShowroom());
   private showroomStage: HTMLElement | null = null;
   private showroomViewport: THREE.Vector4 | null = null;
-  private showroomDrag: { pointer: number; x: number } | null = null;
+  private showroomDrag: { pointer: number; x: number; time: number; speed: number } | null = null;
   private viewportWidth = 1;
   private viewportHeight = 1;
   private garageIndex = 0;
@@ -424,12 +423,14 @@ export class Game {
     this.profileStore = profileStore;
     this.profile = profileStore.profile;
     this.canvas = canvas;
-    this.renderer = new THREE.WebGLRenderer({
-      canvas,
-      antialias: true,
-      preserveDrawingBuffer: VERIFICATION,
-      powerPreference: "high-performance",
-    });
+    // Some mobile GPUs refuse the multisampled buffer under memory pressure.
+    // Negotiate before constructing Three so a retry doesn't leak its listeners.
+    const options: WebGLContextAttributes = { alpha: true, preserveDrawingBuffer: VERIFICATION };
+    const context = canvas.getContext("webgl2", { ...options, antialias: true, powerPreference: "high-performance" })
+      ?? canvas.getContext("webgl2", { ...options, antialias: false });
+    if (!context || context.isContextLost()) throw new Error("WebGL2 unavailable");
+    this.renderer = new THREE.WebGLRenderer({ canvas, context });
+    this.renderer.setClearAlpha(1);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.48;
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.1, 1600);
@@ -818,18 +819,40 @@ export class Game {
       this.refreshShowroom();
     });
     if (this.screen !== "cars" && this.screen !== "garage") return;
+    if (this.screen === "garage") {
+      for (const control of this.screenEl.querySelectorAll(".pit-head, .pit-car, .pit-rack")) {
+        this.showroomObserver.observe(control);
+      }
+    }
     stage.addEventListener("pointerdown", (event) => {
-      if (stage.dataset.model === "covered" || !event.isPrimary || event.button !== 0 || (event.target as Element).closest("button")) return;
-      this.showroomDrag = { pointer: event.pointerId, x: event.clientX };
+      if (this.showroomDrag || stage.dataset.model === "covered" || !event.isPrimary || event.button !== 0 || (event.target as Element).closest("button")) return;
+      this.showroom.setMomentum(0);
+      this.showroomDrag = { pointer: event.pointerId, x: event.clientX, time: event.timeStamp, speed: 0 };
       stage.setPointerCapture(event.pointerId);
     });
     stage.addEventListener("pointermove", (event) => {
       const drag = this.showroomDrag;
       if (drag?.pointer !== event.pointerId) return;
-      this.showroom.rotate((event.clientX - drag.x) * 0.013);
+      const radians = (event.clientX - drag.x) * .013;
+      const ms = Math.max(1, event.timeStamp - drag.time);
+      const speed = THREE.MathUtils.clamp(radians * 1000 / ms, -6, 6);
+      drag.speed += (speed - drag.speed) * (1 - Math.exp(-ms / 36));
+      this.showroom.rotate(radians);
       drag.x = event.clientX;
+      drag.time = event.timeStamp;
     });
-    stage.addEventListener("lostpointercapture", () => { this.showroomDrag = null; });
+    const endDrag = (event: PointerEvent) => {
+      const drag = this.showroomDrag;
+      if (drag?.pointer !== event.pointerId) return;
+      this.showroomDrag = null;
+      const age = Math.max(0, event.timeStamp - drag.time);
+      if (event.type === "pointerup" && age < 90 && !this.reducedMotion.matches) {
+        this.showroom.setMomentum(drag.speed * Math.exp(-age / 50));
+      }
+    };
+    stage.addEventListener("pointerup", endDrag);
+    stage.addEventListener("pointercancel", endDrag);
+    stage.addEventListener("lostpointercapture", endDrag);
     stage.addEventListener("keydown", (event) => {
       if (stage.dataset.model === "covered" || (event.key !== "ArrowLeft" && event.key !== "ArrowRight")) return;
       event.preventDefault();
@@ -5471,14 +5494,27 @@ export class Game {
     const stage = this.showroomStage;
     if (stage && stage.clientWidth > 0 && stage.clientHeight > 0) {
       const rect = stage.getBoundingClientRect();
+      const width = stage.clientWidth, height = stage.clientHeight;
       this.showroomViewport ??= new THREE.Vector4();
       this.showroomViewport.set(
         Math.round(rect.left + stage.clientLeft),
-        Math.round(this.viewportHeight - rect.top - stage.clientTop - stage.clientHeight),
-        stage.clientWidth,
-        stage.clientHeight,
+        Math.round(this.viewportHeight - rect.top - stage.clientTop - height),
+        width, height,
       );
-      this.showroom.frame(stage.clientWidth / stage.clientHeight, this.screen === "title" && this.viewportWidth > this.viewportHeight, this.screen === "garage" || this.screen === "cars");
+      if (this.screen === "garage") {
+        // The photo fills the stage behind the controls. Measure the unobscured
+        // grid cell in layout coordinates, independent of CSS entrance transforms.
+        const head = this.screenEl.querySelector<HTMLElement>(".pit-head")!;
+        const caption = this.screenEl.querySelector<HTMLElement>(".pit-car")!;
+        const top = THREE.MathUtils.clamp(head.offsetTop + head.offsetHeight - stage.offsetTop, 0, height - 1);
+        const textY = caption.offsetTop + parseFloat(getComputedStyle(caption).paddingTop) - stage.offsetTop;
+        const bottom = THREE.MathUtils.clamp(textY, top + 1, height);
+        this.showroom.frameInspection(width, height, THREE.MathUtils.clamp(caption.offsetWidth, 1, width), top, bottom);
+      } else if (this.screen === "cars") {
+        this.showroom.frameInspection(width, height, width, 0, height);
+      } else {
+        this.showroom.frame(width / height, this.screen === "title" && this.viewportWidth > this.viewportHeight);
+      }
     } else {
       this.showroomViewport = null;
       this.activeShowroom?.frame(this.viewportWidth / this.viewportHeight);
@@ -5487,7 +5523,13 @@ export class Game {
 
   private renderShowroom(dt: number): void {
     const outside = this.screen === "title";
-    this.showroom.update(dt, !this.reducedMotion.matches && !this.showroomDrag, outside);
+    const animate = !this.reducedMotion.matches && !this.showroomDrag;
+    if (this.screen === "garage" || this.screen === "cars") {
+      const part = this.screen === "cars" ? "cars" : this.garagePart;
+      const rims = part === "blueprints" || (part === "appearance" && this.stylePicker?.field === "rims");
+      this.showroom.inspect(rims ? "rims" : part, dt, animate);
+    }
+    this.showroom.update(dt, animate, outside);
     const viewport = this.showroomViewport;
     if (viewport) {
       this.renderer.setClearColor(0x0c111d);

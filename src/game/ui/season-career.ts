@@ -17,15 +17,20 @@ const cityArt = import.meta.glob<string>("../../assets/ui/career-*.webp", {
   eager: true,
 });
 
+function setStars(stars: HTMLElement, count: number) {
+  stars.setAttribute("aria-label", `Звёзды: ${count} из 3`);
+  for (let i = 0; i < stars.children.length; i++) stars.children[i].classList.toggle("earned", i < count);
+}
+
 export function careerStarRow(count: number): HTMLElement {
   const stars = element("span", "career-stars");
   stars.setAttribute("role", "img");
-  stars.setAttribute("aria-label", `Звёзды: ${count} из 3`);
   for (let index = 0; index < 3; index++) {
-    const star = element("span", index < count ? "earned" : "", "★");
+    const star = element("span", "", "★");
     star.setAttribute("aria-hidden", "true");
     stars.append(star);
   }
+  setStars(stars, count);
   return stars;
 }
 
@@ -58,6 +63,7 @@ export function renderSeasonCareer(
   const preview = element("div", "season-course");
   const status = element("p", "shift-status");
   status.setAttribute("role", "status");
+  let cityIndex = -1;
   const number = (n: number) => String(n).padStart(2, "0");
   const tabs = PUBLISHED_CONTENT.map((city, i) => {
     const tab = button({
@@ -77,16 +83,48 @@ export function renderSeasonCareer(
   root.style.display = "flex";
   root.replaceChildren(page);
 
+  function revealArt(art?: HTMLImageElement) {
+    // Keep the last city visible until its replacement (or fallback) decodes.
+    // A quick change of tabs drops any pending or outgoing layer immediately.
+    artwork.querySelector("img:not(.ready)")?.remove();
+    if (!art) {
+      artwork.replaceChildren();
+      return;
+    }
+    const active = () => art.parentElement === artwork && page.parentElement === root;
+    const retire = () => art.previousElementSibling?.remove();
+    art.addEventListener("load", async () => {
+      if (!active()) return;
+      await art.decode?.().catch(() => undefined);
+      if (!active()) return;
+      art.previousElementSibling?.classList.remove("ready");
+      art.className = "ready";
+      if (!art.previousElementSibling) return;
+      if (typeof matchMedia !== "function" || !matchMedia("(prefers-reduced-motion: no-preference)").matches) retire();
+      else {
+        art.addEventListener("animationend", retire, { once: true });
+        art.addEventListener("animationcancel", retire, { once: true });
+      }
+    }, { once: true });
+    art.addEventListener("error", () => {
+      if (art.hidden) retire();
+    });
+    artwork.append(art);
+  }
+
   function updateCity() {
     const index = PUBLISHED_CONTENT.findIndex((entry) => entry.cityId === selection.city);
     const city = PUBLISHED_CONTENT[index];
+    page.style.setProperty("--city-direction", index < cityIndex ? "-1" : "1");
+    cityIndex = index;
     tabs.forEach((tab, i) => tab.setAttribute("aria-pressed", String(i === index)));
     const fallback = city.cityId === "krasnodar" ? courtyardArt() : homeArt(city.id);
-    const art = optionalImage(cityArt[`../../assets/ui/career-${city.cityId}.webp`] ?? fallback, "", fallback);
-    artwork.replaceChildren(...(art ? [art] : []));
+    revealArt(optionalImage(cityArt[`../../assets/ui/career-${city.cityId}.webp`] ?? fallback, "pending", fallback));
     const cards = city.storyCards;
     const access = cards.map((card) => getMissionAccess(career, card.mission.missionId).kind);
     const complete = access.filter((kind) => kind === "completed").length;
+    page.style.setProperty("--stage-count", String(cards.length));
+    progress.style.setProperty("--remaining", `${100 * (1 - complete / cards.length)}%`);
     const cityName = element("div", "season-place");
     cityName.append(
       element("span", "", `Глава ${number(index + 1)}  /  ${number(tabs.length)}`),
@@ -97,12 +135,18 @@ export function renderSeasonCareer(
     preview.replaceChildren(cityName, map, goal);
     stages.replaceChildren();
 
+    let active = -1;
     function select(i: number) {
+      if (active === i) return;
       const current = cards[i];
       selection.mission = current.mission.missionId;
-      for (const [j, line] of Array.from(stages.children).entries()) line.classList.toggle("current", i === j);
+      preview.style.setProperty("--stage-direction", i < active ? "-1" : "1");
+      stages.children[active]?.classList.remove("current");
+      stages.children[i].classList.add("current");
+      active = i;
       map.replaceChildren(routeDiagram(current));
-      goal.textContent = careerGoal(current);
+      const target = careerGoal(current);
+      if (goal.textContent !== target) goal.replaceChildren(element("span", "", target));
     }
 
     cards.forEach((card, i) => {
@@ -111,6 +155,7 @@ export function renderSeasonCareer(
       const locked = access[i] === "locked";
       const item = element("li");
       item.dataset.access = access[i];
+      item.style.setProperty("--stage", String(i));
       const label = locked ? "Закрыто" : repeat ? "Переиграть" : "К этапу";
       const row = button({
         label: "",
@@ -164,9 +209,7 @@ export function renderSeasonCareer(
     best = ratings;
     refreshScore();
     for (const row of stages.querySelectorAll<HTMLElement>(".career-stars")) {
-      const stars = careerStarRow(best.get(row.dataset.mission!) ?? 1);
-      stars.dataset.mission = row.dataset.mission;
-      row.replaceWith(stars);
+      setStars(row, best.get(row.dataset.mission!) ?? 1);
     }
   };
 }

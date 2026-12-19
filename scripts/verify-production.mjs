@@ -171,15 +171,15 @@ async function startWithFailure(browser, origin, extension, failedAttempts) {
       // story should work even if the deferred engine chunk is unavailable.
       await page.getByRole("button", { name: "Начать смену", exact: true }).click();
       await page.getByRole("button", { name: "Пропустить сцену", exact: true }).click();
-      const reload = page.getByRole("button", { name: "Перезагрузить", exact: true });
-      await reload.waitFor();
+      const resume = page.getByRole("button", { name: "Повторить", exact: true });
+      await resume.waitFor();
       const engine = [...failedRequests].find(path => blockedPattern.test(path));
       assert(engine, "Expected to suppress the deferred game chunk");
       assert(![...loadedRequests].some(path => /\.glb$/.test(path)), "Menu requested a 3D model");
       blockedPattern = undefined;
-      await reload.click();
-      await page.getByRole("heading", { name: "Delivery Drift", exact: true }).waitFor();
-      await page.waitForFunction(path => performance.getEntriesByName(location.origin + path).length > 0, engine);
+      await resume.click();
+      await page.getByRole("button", { name: "На старт", exact: true }).waitFor();
+      assert.equal(navigations, failedAttempts + 1, "The selected order should recover without a navigation");
       assert(loadedRequests.has(engine), "Expected to recover the engine chunk");
       console.log("Verified menu and recovery after deferred engine failure");
     } else {

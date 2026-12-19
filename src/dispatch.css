@@ -120,66 +120,6 @@
   background: linear-gradient(110deg, #0d1d2b, var(--dash-night));
 }
 .screen-wrap[data-screen="season"]:has(> .dispatch-home) { padding: 0; display: block; background: var(--dash-night); }
-#ui-overlay .dispatch-home {
-  --shift-paper: #eef1f7;
-  position: relative;
-  display: grid;
-  align-content: end;
-  grid-template-areas: "city" "brand" "ticket" "switch";
-  grid-template-columns: minmax(0, 1fr);
-  gap: clamp(7px, 1.6dvh, 18px);
-  height: 100%;
-  min-height: 100%;
-  padding: max(10px, env(safe-area-inset-top)) max(clamp(16px, 4vw, 64px), env(safe-area-inset-right)) max(clamp(12px, 4dvh, 30px), env(safe-area-inset-bottom)) max(clamp(16px, 4vw, 64px), env(safe-area-inset-left));
-  color: #eef1f7;
-  background: var(--dash-night);
-}
-.dispatch-home::before { background: linear-gradient(90deg, #10181cdf 0%, #111b229e 36%, transparent 76%), linear-gradient(0deg, #11181de8, transparent 49%); }
-.dispatch-home .shift-home-art { object-position: 63% 55%; }
-.dispatch-home > .shift-context { grid-area: city; color: #ff9870; margin: 0; }
-#ui-overlay .dispatch-home > .shift-title {
-  grid-area: brand;
-  position: relative;
-  width: min(100%, 460px);
-  margin: 0;
-  font: italic 950 clamp(28px, 8dvh, 70px)/.9 var(--dispatch-type);
-  color: #eef1f7;
-  text-shadow: 2px 3px #273142;
-}
-#ui-overlay .dispatch-home > .shift-title.has-wordmark {
-  font-size: 0;
-  text-shadow: none;
-}
-.dispatch-wordmark {
-  display: block;
-  width: min(100%, clamp(186px, 46dvh, 420px));
-  height: auto;
-  max-height: 30dvh;
-  object-fit: contain;
-  object-position: left bottom;
-}
-.dispatch-wordmark[hidden] { display: none; }
-.dispatch-home > .shift-body { grid-area: ticket; }
-.dispatch-home > .shift-status { display: none; }
-.dispatch-home-ticket {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-areas: "label actions" "title actions";
-  align-items: center;
-  gap: 2px clamp(14px, 3.2vw, 52px);
-  width: fit-content;
-  max-width: 100%;
-  padding: .55em .55em .55em 1em;
-  color: var(--dispatch-ink);
-  background: linear-gradient(112deg,#15283afc,#0a1422da);
-  border-inline-start: 3px solid var(--dispatch-accent);
-}
-.dispatch-home-ticket > .shift-context { grid-area: label; margin: 0; }
-.dispatch-home-ticket > .shift-current { grid-area: title; font: bold clamp(14px, 2.8dvh, 24px)/1.1 var(--dispatch-type); margin: 0; }
-.dispatch-home-ticket > .shift-actions { grid-area: actions; margin: 0; }
-.dispatch-home .shift-button.is-primary { min-width: 0; }
-.dispatch-home .shift-copy { margin: 4px 0 0; font-size: .8rem; }
-
 .dispatch-sheet .shift-list {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0 clamp(12px, 2.5vw, 32px);

@@ -45,120 +45,10 @@
 @media (prefers-reduced-motion:no-preference) {
   @keyframes enter-menu { from { opacity:0; transform:translateY(12px) } }
   @keyframes reveal-art { from { transform:scale(1.045) } }
-  .dispatch-home > :is(.shift-body,.shift-title,.shift-actions), .dispatch-sheet, .dispatch-settings, .dispatch-brief,
-  .dispatch-receipt, .career-route, .shift-pause, .pit-readout, .garage-inspection {
+  .career-route {
     animation: enter-menu .24s cubic-bezier(.15,.7,.25,1) backwards;
   }
-  .dispatch-home > .shift-actions { animation-delay: .08s; }
-  .shift-home-art, .career-image img { animation: reveal-art 3s ease-out; }
-}
-
-/* Home — single unobstructed view of the car, with the shift controls at the foot. */
-#ui-overlay .dispatch-home {
-  --gutter: clamp(16px,4vw,64px);
-  gap: clamp(8px,2.4dvh,30px);
-  padding-bottom: max(4.5dvh, env(safe-area-inset-bottom));
-}
-.dispatch-home::before {
-  background: linear-gradient(90deg, #07121ff5, #0d19277a 41%, transparent 76%),
-    linear-gradient(0deg,#060e1afa 1%,#08162188 22%,transparent 52%,transparent 78%,#08162580);
-}
-.dispatch-home .dispatch-wordmark {
-  width: min(48vw, 70dvh, 680px);
-  filter: grayscale(1) drop-shadow(0 8px 13px #050b18b5);
-}
-#ui-overlay .dispatch-home > .shift-context {
-  display:flex;
-  align-items:center;
-  gap:.65em;
-  font:700 clamp(11px,1.8dvh,16px)/1.2 system-ui,sans-serif;
-  color:#ffba8b;
-  letter-spacing:.22em;
-}
-.shift-telemetry {
-  position:absolute;
-  right:max(var(--gutter),env(safe-area-inset-right));
-  top:max(4.5dvh,env(safe-area-inset-top));
-  display:flex;
-  align-items:center;
-  gap:clamp(10px,2vw,32px);
-  padding:.85em 1.5em .85em 2em;
-  background:linear-gradient(112deg,#0f1d2bcc,#07101cf2);
-  border-right:3px solid var(--dash-copper);
-  clip-path:polygon(15px 0,100% 0,100% 100%,0 100%);
-  font:700 clamp(12px,2dvh,18px)/1.2 system-ui,sans-serif;
-}
-.shift-telemetry > span { display:flex; align-items:center; gap:.65em; }
-.shift-telemetry .instrument-icon { color:var(--dash-copper); }
-.shift-telemetry .shift-wallet { font-variant-numeric:tabular-nums; }
-.shift-wallet .instrument-icon { color:var(--dash-blue); }
-.city-progress { display:grid; gap:5px; font:700 clamp(10px,1.45dvh,14px)/1.1 ui-monospace,monospace; text-transform:uppercase; letter-spacing:.09em; }
-.city-segments { display:flex; gap:3px; transform:skewX(-19deg); }
-.city-segments i { flex:1; height:4px; background:#8798aa63; }
-.city-segments i.completed { background:var(--dash-blue); }
-.city-segments i.available { background:var(--dash-copper); }
-.dispatch-home-ticket { box-shadow:inset 0 1px var(--dash-line),inset 0 -1px var(--dash-line); }
-.dispatch-home-ticket > .shift-context { align-self:end; letter-spacing:.13em; }
-.dispatch-home-ticket > .shift-current { align-self:start; font:italic 800 clamp(16px,3.55dvh,36px)/1.15 var(--race-display); }
-#ui-overlay .dispatch-home-ticket .shift-button.is-primary {
-  min-height:clamp(46px,8.2dvh,80px);
-  padding-inline:1.2em .8em;
-  font-size:clamp(14px,2.65dvh,26px);
-}
-.dispatch-home-ticket .instrument-icon { stroke-width:2.6; }
-.dispatch-home > .shift-actions {
-  grid-area:switch;
-  display:grid;
-  grid-template-columns:repeat(6, minmax(0,1fr));
-  gap:clamp(4px,.68vw,13px);
-  margin:2dvh 0 0;
-}
-#ui-overlay .dispatch-home > .shift-actions > button.shift-button {
-  position:relative;
-  min-height:clamp(52px,10dvh,99px);
-  gap:.65em;
-  padding:.5em .3em;
-  background:linear-gradient(110deg,#223448de,#132131e0);
-  font:700 clamp(12px,1.36vw,22px)/1 system-ui,sans-serif;
-  border:0;
-  border-top:1px solid #a4d5fc54;
-  clip-path:var(--dash-cut);
-}
-.dispatch-home > .shift-actions .instrument-icon:first-child { width:1.55em; height:1.55em; color:var(--dash-copper); }
-#ui-overlay .dispatch-home > .shift-actions > button.shift-button:disabled { opacity:.78; color:#b0c1d6; background:#111c29dc; }
-.dispatch-home > .shift-actions button:disabled .instrument-icon { color:#9aadc1; }
-.shift-badge,.dispatch-home > .shift-actions button:disabled .instrument-icon:last-child {
-  position:absolute;
-  top:7%;
-  right:5%;
-  font-size:.72em;
-}
-.shift-badge {
-  min-width:1.55em;
-  line-height:1.55;
-  text-align:center;
-  background:var(--dash-blue);
-  color:#091827;
-  border-radius:50%;
-}
-#ui-overlay .dispatch-home > .shift-actions > button.shift-button:is(:focus-visible,:enabled:hover) {
-  background:linear-gradient(110deg,#3b4752,#1c2c3c);
-  box-shadow:inset 0 -3px var(--dash-copper);
-}
-@media(max-height:490px),(max-width:930px) {
-  #ui-overlay .dispatch-home { gap:2dvh; padding-bottom:max(3dvh,env(safe-area-inset-bottom)); }
-  .shift-telemetry { font-size:11px; top:max(2.5dvh,env(safe-area-inset-top)); }
-  .dispatch-home .dispatch-wordmark { width:min(42vw,58dvh); }
-  .dispatch-home-ticket { padding:.28em .3em .28em .65em; }
-  #ui-overlay .dispatch-home > .shift-actions > button.shift-button { flex-direction:column; gap:4px; font-size:clamp(10px,1.75vw,14px); }
-  .dispatch-home > .shift-actions { margin-top:.4dvh; }
-}
-@media(max-height:330px),(max-width:580px) {
-  .shift-telemetry .city-progress { display:none; }
-  #ui-overlay .dispatch-home { gap:4px; }
-  #ui-overlay .dispatch-home > .shift-actions > button.shift-button { min-height:44px; }
-  .dispatch-home-ticket > .shift-context { font-size:9px; }
-  #ui-overlay .dispatch-home-ticket .shift-button.is-primary { min-height:44px; padding-inline:.6em; font-size:12px; }
+  .career-image img { animation: reveal-art 3s ease-out; }
 }
 
 /* The city board and journal share a two-entry, keyboard-paged list. */
@@ -557,6 +447,14 @@
 }
 #ui-overlay .dispatch-pit .pit-rack [aria-pressed=true]::after { display:none; }
 .dispatch-pit .pit-rack [data-part=appearance] i { filter:hue-rotate(86deg); }
+#ui-overlay .dispatch-pit .pit-rack [data-part=blueprints] i {
+  inset:7px 0 auto;
+  width:clamp(20px,8.5dvh,40px);
+  height:auto;
+  border-color:#c4deee;
+  background:radial-gradient(circle,#d9e7f2 0 11%,transparent 12%),
+    repeating-conic-gradient(#93afc4 0 10deg,#1d2730 11deg 40deg);
+}
 #ui-overlay .dispatch-pit :is(.vehicle-style-controls,.style-options) button[aria-pressed=true] {
   background:linear-gradient(120deg,#49362f,#1c2330);
   border-color:var(--dash-copper);

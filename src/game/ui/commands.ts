@@ -2,12 +2,17 @@ import type { SeasonProfile } from "../profile/model";
 import type { ProfileStore } from "../storage";
 import { applyStoryCommand, visitStartSheet } from "../story/commands";
 import type { StoryCommand } from "../story/types";
+import { answerText } from "../story/messages";
 
 export class SeasonCommands {
   constructor(private store: ProfileStore) {}
 
   async writeStory(command: StoryCommand): Promise<boolean> {
     return this.update(profile => applyStoryCommand(profile, command));
+  }
+
+  reply(id: StoryCommand["sceneId"], answer: number): Promise<boolean> {
+    return this.update(profile => answerText(profile, id, answer));
   }
 
   async enterBrief(missionId: string): Promise<boolean> {

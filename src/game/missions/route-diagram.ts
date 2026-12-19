@@ -2,48 +2,111 @@ import { publishedCity } from "./content/registry";
 import type { PointXZ } from "./types";
 import type { SeasonCard } from "./season-entry";
 
-export function routeDiagram(card: SeasonCard, startAt?: string): SVGSVGElement {
+const distance = (a: PointXZ, b: PointXZ) => Math.hypot(a.x - b.x, a.z - b.z);
+
+function segmentAt(line: readonly PointXZ[], point: PointXZ) {
+  return line.findIndex((a, i) => {
+    const b = line[i + 1];
+    return b && distance(a, point) + distance(point, b) - distance(a, b) < 1e-5;
+  });
+}
+
+function routeLines(card: SeasonCard, startAt?: string) {
   const { route, mission } = card;
   const { competition } = route;
-  const byId = new Map(route.gates?.map(gate => [gate.id, gate.center]));
-  const links: { points: readonly PointXZ[]; alternative: boolean }[] = [];
-  if (competition) {
-    links.push({ points: competition.line, alternative: false });
-    if (competition.family === "sprint" && competition.alternativeLine) {
-      links.push({ points: competition.alternativeLine, alternative: true });
+  const roads = publishedCity(route.mapId)?.layout.roads ?? [];
+  const main: PointXZ[] = [route.spawn];
+  const lines = [main];
+  const ends = new Set<PointXZ>();
+  if (competition?.family === "sprint") {
+    // The grid and run-out extend beyond the playable part of the racing line.
+    const finish = competition.gates.find(gate => !gate.successors.length)?.center ?? competition.line.at(-1)!;
+    main.push(...competition.line.slice(1, -1), finish);
+    ends.add(finish);
+    const shortcut = competition.alternativeLine;
+    if (shortcut && shortcut.length > 1) {
+      // Reuse the main line's point objects at both ends of a shortcut.
+      const junction = (p: PointXZ) => main.find(q => q.x === p.x && q.z === p.z);
+      const fork = junction(shortcut[0]);
+      const merge = junction(shortcut.at(-1)!);
+      if (fork && merge) lines.push([fork, ...shortcut.slice(1, -1), merge]);
     }
-  } else {
-    const firstGates = startAt ? [startAt] : route.firstGates ?? [];
-    const reachable = new Set(firstGates);
-    const gates = route.gates ?? [];
-    const pending = [...firstGates];
-    while (pending.length) {
-      const currentId = pending.pop();
-      const current = gates.find(gate => gate.id === currentId);
-      for (const id of current?.successors ?? []) if (!reachable.has(id)) {
-        reachable.add(id);
-        pending.push(id);
+    return { lines, ends, roads };
+  }
+
+  const rules = mission.family === "delivery" ? mission.rules : undefined;
+  const stops = rules ? [...rules.stops, ...(rules.routeStops?.stops ?? [])] : [];
+  const gates = new Map((competition?.gates ?? route.gates)?.map(gate => [gate.id, gate]));
+  const visited = new Set<string>();
+  // Follow the preferred successor first. A fork stays dashed all the way to
+  // its first shared gate, and the common road is only drawn and timed once.
+  function follow(line: PointXZ[], ids: readonly string[], from?: string) {
+    const fork = line.at(-1)!;
+    ids.forEach((id, index) => {
+      const gate = gates.get(id);
+      if (!gate) return;
+      const branch = index ? [fork] : line;
+      if (index) lines.push(branch);
+      // Preserve authored bends on shared streets and tandem lines. Offset
+      // gates (e.g. the parallel lanes in Tokyo) describe their own geometry.
+      const arc = rules?.showZones.find(zone => zone.entryGate === from && zone.exitGate === id);
+      const street = from && gates.get(from)?.allowedEdges.find(edge => gate.allowedEdges.includes(edge));
+      const path = competition?.line ?? (street && roads.find(road => road.id === street)?.points);
+      if (arc) branch.push(...arc.line.slice(1, -1));
+      else if (path) {
+        const a = from ? segmentAt(path, fork) : 0;
+        const b = segmentAt(path, gate.center);
+        if (a >= 0 && b > a) branch.push(...path.slice(a + 1, b + 1));
+        if (b >= 0 && a > b) branch.push(...path.slice(b + 1, a + 1).reverse());
       }
-    }
-    for (const gate of gates) if (reachable.has(gate.id)) {
-      gate.successors.forEach((id, index) => {
-        const endpoint = byId.get(id);
-        if (endpoint) links.push({ points: [gate.center, endpoint], alternative: index > 0 });
-      });
-    }
-    firstGates.forEach((id, index) => {
-      const first = byId.get(id);
-      if (first) links.push({ points: [route.spawn, first], alternative: index > 0 });
+      branch.push(gate.center);
+      if (visited.has(id)) return;
+      visited.add(id);
+      if (competition && !gate.successors.length) ends.add(gate.center);
+      for (const stop of stops) if (stop.requiredGates?.at(-1) === id) {
+        branch.push(stop.bay);
+        ends.add(stop.bay);
+      }
+      follow(branch, gate.successors, id);
     });
   }
-  const stops = mission.family === "delivery" ? [...mission.rules.stops, ...(mission.rules.routeStops?.stops ?? [])] : [];
-  for (const stop of stops) {
-    const gateId = stop.requiredGates?.at(-1);
-    const gate = gateId && byId.get(gateId);
-    if (gate) links.push({ points: [gate, stop.bay], alternative: false });
+  follow(main, startAt ? [startAt] : competition?.firstGates ?? route.firstGates ?? []);
+  for (const stop of stops) if (!stop.requiredGates?.length) {
+    main.push(stop.bay);
+    ends.add(stop.bay);
   }
-  const ends = stops.length ? stops.map(stop => stop.bay) : [competition?.line.at(-1) ?? route.spawn];
-  const points = [route.spawn, ...links.flatMap(link => link.points), ...ends];
+  return { lines, ends, roads };
+}
+
+// Measure in viewBox units. Shared points give the two traces the exact same
+// arrival time at a junction, even if a detour is much longer than the main road.
+function timeLines(lines: PointXZ[][], scale: number) {
+  const arrivals = new Map<PointXZ, number>();
+  const runs = lines.map(line => {
+    let length = 0;
+    const distances = line.map((p, i) => {
+      if (i) length += scale * distance(p, line[i - 1]);
+      return length;
+    });
+    const start = arrivals.get(line[0]) ?? 0;
+    const end = arrivals.get(line.at(-1)!) ?? start + length;
+    line.forEach((point, i) => {
+      if (!arrivals.has(point)) arrivals.set(point, start + (end - start) * distances[i] / (length || 1));
+    });
+    return { start, end, length };
+  });
+  const total = Math.max(1, ...runs.map(run => run.end));
+  const pace = Math.min(1550, 760 + 2.3 * total) / total;
+  // Give the menu wipe time to clear the map before the start signal.
+  const signal = 155;
+  const time = (distance: number) => signal + 105 + distance * pace;
+  return { runs, time, arrivals, signal };
+}
+
+export function routeDiagram(card: SeasonCard, startAt?: string): SVGSVGElement {
+  const { route } = card;
+  const { lines, ends, roads } = routeLines(card, startAt);
+  const points = lines.flat();
   const boundsFor = (coordinates: readonly PointXZ[]) => ({
     left: Math.min(...coordinates.map(point => point.x)), right: Math.max(...coordinates.map(point => point.x)),
     top: Math.min(...coordinates.map(point => point.z)), bottom: Math.max(...coordinates.map(point => point.z)),
@@ -64,19 +127,41 @@ export function routeDiagram(card: SeasonCard, startAt?: string): SVGSVGElement 
   svg.setAttribute("viewBox", "0 0 230 130");
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", "Схема контрольных точек. Круг обозначает старт, квадраты — точки назначения.");
-  const mark = (tag: string, attrs: Record<string, string>) => {
+  const mark = (tag: string, attrs: Record<string, string>, parent: Element = svg) => {
     const node = document.createElementNS(svg.namespaceURI, tag);
     for (const [name, value] of Object.entries(attrs)) node.setAttribute(name, value);
-    svg.append(node);
+    parent.append(node);
+    return node;
   };
-  for (const road of publishedCity(route.mapId)?.layout.roads ?? []) mark("polyline", {
-    points: road.points.map(point => project(point).join(",")).join(" "),
+  const coordinates = (line: readonly PointXZ[]) => line.map(point => project(point).join(",")).join(" ");
+  for (const road of roads) mark("polyline", {
+    points: coordinates(road.points),
     class: "dispatch-roads",
   });
-  for (const link of links) mark("polyline", {
-    points: link.points.map(point => project(point).join(",")).join(" "),
-    class: link.alternative ? "dispatch-alternative" : "dispatch-path",
-  });
+  const strokes = lines.map(coordinates);
+  strokes.forEach((points, i) => mark("polyline", {
+    points, class: i ? "dispatch-alternative" : "dispatch-path",
+  }));
+  if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+    const { runs, time, arrivals, signal } = timeLines(lines, scale);
+    const motion = mark("g", { class: "dispatch-motion", "aria-hidden": "true", "pointer-events": "none" });
+    runs.forEach(({ start, end, length }, i) => {
+      if (!length || end <= start) return;
+      const beam = mark("g", {
+        class: i ? "dispatch-beam alternate" : "dispatch-beam",
+        style: `--distance:${length}px;--departure:${time(start)}ms;--travel:${time(end) - time(start)}ms`,
+      }, motion);
+      for (const part of ["wake", "halo", "tip"]) mark("polyline", { class: part, points: strokes[i] }, beam);
+    });
+    const ping = (p: PointXZ, delay: number) => {
+      const [cx, cy] = project(p);
+      mark("circle", {
+        cx: String(cx), cy: String(cy), r: "13", class: "dispatch-ping", style: `animation-delay:${delay}ms`,
+      }, motion);
+    };
+    ping(route.spawn, signal);
+    ends.forEach(endpoint => ping(endpoint, time(arrivals.get(endpoint)!)));
+  }
   const [x, y] = project(route.spawn);
   mark("circle", { cx: String(x), cy: String(y), r: "4", class: "dispatch-spawn" });
   ends.forEach(endpoint => {
