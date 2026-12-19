@@ -1,4 +1,5 @@
 """Check the model and texture contracts used by vehicle customization."""
+from collections import Counter
 import json
 import struct
 from pathlib import Path
@@ -21,6 +22,31 @@ def check_body(model, material):
     primitives = [primitive for mesh in model["meshes"] for primitive in mesh["primitives"]
                   if primitive.get("material") == material_index]
     assert primitives and all("TEXCOORD_0" in primitive["attributes"] for primitive in primitives), material
+
+
+def check_ae86_shell(rig):
+    """Weld UV/normal splits by position before testing the actual GLB triangles."""
+    data = (ASSETS / "vehicles2/ae86-rig.glb").read_bytes()
+    start = 28 + struct.unpack_from("<I", data, 12)[0]
+
+    def read(index):
+        acc = rig["accessors"][index]
+        view = rig["bufferViews"][acc["bufferView"]]
+        fmt = struct.Struct({5123: "<H", 5125: "<I", 5126: "<3f"}[acc["componentType"]])
+        base = start + view.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        stride = view.get("byteStride", fmt.size)
+        return [fmt.unpack_from(data, base+i*stride) for i in range(acc["count"])]
+
+    nodes = {node["name"]: node for node in rig["nodes"]}
+    for name in ("chassis", "front_bumper", "rear_bumper"):
+        primitive, = rig["meshes"][nodes[name]["mesh"]]["primitives"]
+        positions = read(primitive["attributes"]["POSITION"])
+        points = [positions[i] for i, in read(primitive["indices"])]
+        edges = Counter()
+        for i in range(0, len(points), 3):
+            a, b, c = points[i:i+3]
+            edges.update(((a,b), (b,c), (c,a)))
+        assert edges and all(a != b and count == edges[b,a] == 1 for (a,b),count in edges.items()), name
 
 
 def check_wheels(model, replaceable_rims=()):
@@ -78,6 +104,7 @@ ae86 = gltf("ae86.glb")
 check_body(ae86, "material_fd41c581-4839-4537-9de4-ec14a7e6dde8")
 ae86_rig = gltf("ae86-rig.glb")
 check_body(ae86_rig, "material_fd41c581-4839-4537-9de4-ec14a7e6dde8")
+check_ae86_shell(ae86_rig)
 check_wheels(ae86_rig, ("factory", "mesh", "forged", "icebreaker"))
 ae86_size = (1024, 1024)
 check_textures("ae86", [(item, ae86_size, True) for item in ("amber-port", "pier-neon", "midnight-pearl")], ae86_size)

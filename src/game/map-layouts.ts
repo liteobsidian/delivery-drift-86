@@ -14,6 +14,8 @@ export interface RoadPath {
   /** Flat approach and exit fractions of selected grades. Leave the junction level. */
   landings?: Readonly<Record<number, readonly [number, number]>>;
   startApron?: number;
+  // Shared cuts at the ends of elevated streets, computed once by compileCity.
+  joints?: { start?: { next: CityPoint; width: number }; end?: { next: CityPoint; width: number } };
   openSpans?: readonly number[];
   edgeStripeColor?: number;
 }

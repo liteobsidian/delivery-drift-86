@@ -1,3 +1,4 @@
+import { interpolateBumpers, type BumperPose } from "./vehicle/bumpers";
 import { PerspectiveCamera, Vector3 } from "three";
 
 export interface ReplayPose {
@@ -10,6 +11,8 @@ export interface ReplayPose {
   suspension: number;
   bodyOffset: number;
   shadowY: number;
+  bumpers?: BumperPose;
+  impactCount?: number;
   wheelSpin: number;
   wheelSteer: number;
 }
@@ -64,6 +67,8 @@ function interpolatePose(a: ReplayPose, b: ReplayPose, f: number): ReplayPose {
     x: mix(a.x, b.x, f), y: mix(a.y, b.y, f), z: mix(a.z, b.z, f),
     heading: mixAngle(a.heading, b.heading, f), pitch: mixAngle(a.pitch, b.pitch, f),
     roll: mixAngle(a.roll, b.roll, f), suspension: mix(a.suspension, b.suspension, f),
+    impactCount: f < 1 ? a.impactCount : b.impactCount,
+    ...(a.bumpers && { bumpers: interpolateBumpers(a.bumpers, b.bumpers, f) }),
     bodyOffset: mix(a.bodyOffset, b.bodyOffset, f), shadowY: mix(a.shadowY, b.shadowY, f),
     wheelSpin: mix(a.wheelSpin, b.wheelSpin, f), wheelSteer: mix(a.wheelSteer, b.wheelSteer, f),
   };

@@ -86,6 +86,7 @@ export class Guardrails {
           span(sections[i - 1][side], sections[i][side], movable || !!road.openSpans?.includes(spans[i - 1]));
         }
       for (const i of [0, sections.length - 1]) {
+        if (i === 0 ? road.joints?.start : road.joints?.end) continue;
         const open = movable || !!road.openSpans?.includes(spans[i === 0 ? 0 : i - 1]);
         span(sections[i][0], sections[i][2], open);
       }

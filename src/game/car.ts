@@ -1,7 +1,9 @@
-import { contactDent, dentPanels } from "./vehicle/dents";
+import { contactDent, dentPanels, resetPanels, storedDamage } from "./vehicle/dents";
+import { bumperRig, mountBumpers } from "./vehicle/bumpers";
 import type { BodyState } from "./profile/model";
-import { vehicleOptics } from "./vehicle/optics";
+import { proceduralOptics, vehicleOptics } from "./vehicle/optics";
 import * as THREE from "three";
+import { TessellateModifier } from "three/examples/jsm/modifiers/TessellateModifier.js";
 import type { CarSpec } from "./types";
 import { COAST, type DriveCommand } from "./vehicle/drive-command";
 import type { GateProbes } from "./missions/gates";
@@ -40,6 +42,8 @@ const CAR_DIMENSIONS: Record<string, { L: number; W: number }> = {
   low: { L: 4.4, W: 1.88 },
   sedan: { L: 4.7, W: 1.86 },
 };
+const detailedShells = new Map<string, THREE.BufferGeometry>();
+interface BodyImpact { heading: number; x: number; z: number; amount: number }
 
 export interface CarParts {
   glassMats: THREE.MeshStandardMaterial[];
@@ -80,16 +84,19 @@ export class Car {
   private heroModel: LoadedModel | null = null;
   private readonly heroBoundsCenter = new THREE.Vector3();
   private wheelSpin = 0;
+  onLensBreak?: (at: THREE.Vector3, rear: boolean) => void;
   onImpact?: (x:number,y:number,z:number,strength:number) => void;
   private impactX = 0;
   private impactZ = 0;
+  // Keep the contact rays so a late GLB can project them onto its own, often offset, bounds.
+  private readonly impacts: BodyImpact[] = [];
+  private shownImpacts = 0;
   private dive = 0;
   private rebound = 0;
   boosting = false;
   braking = false;
   private reflectiveBody?: THREE.Group;
   private lenses?: ReturnType<typeof vehicleOptics>;
-  private readonly tail = new Set<THREE.MeshStandardMaterial>();
   private smokeTimer = 0;
   private animT = 0;
   onSmoke: ((x: number, z: number, strong: boolean) => void) | null = null;
@@ -107,6 +114,7 @@ export class Car {
 
   setSpec(spec: CarSpec, model = this.heroModel): void {
     const previousHero = this.heroModel;
+    if (this.spec.glb !== spec.glb) this.impacts.length = 0;
     this.spec = spec;
     this.heroModel = model;
     if (model !== previousHero) {
@@ -137,6 +145,7 @@ export class Car {
     this.group.remove(this.body);
     // hero (GLB) clones share geometry with the cached template — never dispose it
     disposeCarVisual(this.body, !!previousHero);
+    this.reflectiveBody = this.lenses = undefined;
     this.wheels = [];
     this.wheelPivots = [];
     this.body = this.heroModel
@@ -148,39 +157,42 @@ export class Car {
         });
     applyUpgradeLooks(this.body, this.upgrades);
     this.group.add(this.body);
+    if (this.heroModel && this.spec.glb === "vaz2107turbo") this.addRearPlate();
+    for (const impact of this.impacts) this.deformBody(impact);
+    this.shownImpacts = this.impacts.length;
     this.applyDamageLook();
     if (this.wheelLost) this.hideRearWheel();
+  }
+
+  private addRearPlate(): void {
+    const cv = document.createElement("canvas");
+    cv.width=256;cv.height=64;
+    const g=cv.getContext("2d")!;
+    g.fillStyle="#161923";
+    g.fillRect(0,0,256,64);
+    g.fillStyle="#e9e9dc";
+    g.fillRect(4,4,248,56);
+    g.fillStyle="#14161d";
+    g.font="bold 46px sans-serif";
+    g.fillText("А 086 ДД",10,48,176);
+    g.fillRect(192,4,3,56);
+    g.font="bold 30px sans-serif";
+    g.fillText("23",206,35);
+    g.font="bold 15px sans-serif";
+    g.fillText("RUS",207,52);
+    const plate = new THREE.CanvasTexture(cv);
+    plate.colorSpace=THREE.SRGBColorSpace;
+    const mesh=new THREE.Mesh(new THREE.PlaneGeometry(.53,.132,6,2),new THREE.MeshStandardMaterial({map:plate}));
+    mesh.position.set(0,.587,2.045);
+    mesh.userData.ownCarGeometry = true;
+    mesh.material.addEventListener("dispose",()=>plate.dispose());
+    this.body.add(mesh);
   }
 
   reflect(probe: THREE.Texture): void {
     if (this.reflectiveBody !== this.body) {
       this.reflectiveBody = this.body;
-      if (this.spec.glb==="vaz2107turbo" && this.heroModel) {
-        const cv = document.createElement("canvas");
-        cv.width=256;cv.height=64;
-        const g=cv.getContext("2d")!;
-        g.fillStyle="#161923";
-        g.fillRect(0,0,256,64);
-        g.fillStyle="#e9e9dc";
-        g.fillRect(4,4,248,56);
-        g.fillStyle="#14161d";
-        g.font="bold 46px sans-serif";
-        g.fillText("А 086 ДД",10,48,176);
-        g.fillRect(192,4,3,56);
-        g.font="bold 30px sans-serif";
-        g.fillText("23",206,35);
-        g.font="bold 15px sans-serif";
-        g.fillText("RUS",207,52);
-        const plate = new THREE.CanvasTexture(cv);
-        plate.colorSpace=THREE.SRGBColorSpace;
-        const mesh=new THREE.Mesh(new THREE.PlaneGeometry(.53,.132),new THREE.MeshStandardMaterial({map:plate}));
-        mesh.position.set(0,.587,2.045);
-        mesh.userData.ownCarGeometry = true;
-        mesh.material.addEventListener("dispose",()=>plate.dispose());
-        this.body.add(mesh);
-      }
       this.lenses = this.body.getObjectByName("lens-glow") as typeof this.lenses;
-      this.tail.clear();
       this.body.traverse(node => {
         if (!(node instanceof THREE.Mesh)) return;
         for (const m of Array.isArray(node.material) ? node.material : [node.material]) {
@@ -191,16 +203,11 @@ export class Car {
             m.roughness = .19;
             m.metalness = .32;
           }
-          if (/brake_light|taillight/i.test(m.name)) this.tail.add(m);
           m.needsUpdate = true;
         }
       });
     }
     if (this.lenses) this.lenses.material.uniforms.braking.value = Number(this.braking);
-    for (const lamp of this.tail) {
-      lamp.emissive.setHex(0xff1005);
-      lamp.emissiveIntensity = this.braking ? 3.2 : .44;
-    }
   }
 
   /** current visual upgrade levels (livery/spoiler/underglow/wheels) */
@@ -213,6 +220,8 @@ export class Car {
   }
 
   repair(): number {
+    this.impacts.length = 0;
+    this.impactX = this.impactZ = 0;
     this.hp = 100;
     this.wheelLost = false;
     this.spoilerLost = false;
@@ -224,8 +233,13 @@ export class Car {
   }
 
   restoreBody(state: BodyState): void {
+    const wear = storedDamage(state);
     if (this.hp === state.hp && this.wrecked === state.wrecked && this.wheelLost === state.wheelLost
-      && this.spoilerLost === state.spoilerLost && this.bumperLost === state.bumperLost) return;
+      && this.spoilerLost === state.spoilerLost && this.bumperLost === state.bumperLost
+      && (!wear || this.impacts.length)) return;
+    this.impacts.length = 0;
+    if (wear) this.impacts.push({ heading: 0, x: 0, z: 0, amount: wear });
+    this.impactX = this.impactZ = 0;
     this.hp = state.hp;
     this.wrecked = state.wrecked;
     this.wheelLost = state.wheelLost;
@@ -245,6 +259,7 @@ export class Car {
     this.boosting = this.braking = false;
     this.yawRate = 0;
     this.wallEpisode = false;
+    this.impactX = this.impactZ = 0;
     this.wheelSupports.fill(elevation);
     this.inFlight = false;
     this.flipT = -1;
@@ -253,16 +268,39 @@ export class Car {
     this.body.position.y = 0;
     this.body.rotation.x = 0;
     this.body.rotation.z = 0;
+    bumperRig(this.body)?.settle();
     this.syncMesh(0);
   }
 
-  /** Damage the car body; updates visual damage stages. */
+  private deformBody(impact: BodyImpact, animate = false, replay = false) {
+    if (!this.heroModel) {
+      // The fallback extrusion spans whole doors with two triangles. Add crease
+      // detail only on impact, keeping the pristine startup mesh inexpensive.
+      const shell = this.body.getObjectByName("chassis") as THREE.Mesh;
+      if (shell.geometry instanceof THREE.ExtrudeGeometry) {
+        const key = this.spec.body ?? "hatch";
+        const detailed = detailedShells.get(key) ?? new TessellateModifier(0.32, 9).modify(shell.geometry);
+        detailedShells.set(key, detailed);
+        shell.geometry.dispose();
+        shell.geometry = detailed.clone();
+      }
+    }
+    const { halfWidth, halfLength, offsetX, offsetZ } = this.trafficFootprint;
+    // Procedural collision bounds include the protruding wheels.
+    const width = this.heroModel ? halfWidth : halfWidth - 0.21;
+    const dent = contactDent(impact.heading, impact.x, impact.z, width, halfLength, impact.amount, offsetX, offsetZ);
+    dentPanels(this.body, dent, animate, animate ? this.onLensBreak : undefined, replay);
+    return dent;
+  }
+
+  /** x/z point from the car towards the obstacle in world space. */
   damageCar(amount: number, x=this.impactX, z=this.impactZ): void {
     if (this.hp <= 0 || amount <= 0) return;
     if (amount > 1.7) {
-      const {halfWidth,halfLength} = this.trafficFootprint;
-      const dent = contactDent(this.heading,x,z,halfWidth,halfLength,amount);
-      dentPanels(this.body,dent);
+      const impact = { heading: this.heading, x, z, amount };
+      this.impacts.push(impact);
+      this.shownImpacts = this.impacts.length;
+      const dent = this.deformBody(impact, true);
       const s=Math.sin(this.heading), c=Math.cos(this.heading);
       this.onImpact?.(this.pos.x-c*dent.x-s*dent.z,this.airY+.5,this.pos.z+s*dent.x-c*dent.z,amount);
     }
@@ -280,10 +318,7 @@ export class Car {
     if (!p) return;
     const stage = 1 - this.hp / 100;
     // Persistent wear is separate from individual impacts in the current race.
-    if (p.bumpers[0]) {
-      p.bumpers[0].scale.z = 1 - 0.5 * stage;
-      if (this.bumperLost) p.bumpers[0].visible = false;
-    }
+    if (this.bumperLost && p.bumpers[0]) p.bumpers[0].visible = false;
     if (this.spoilerLost) p.spoiler.visible = false;
     for (const material of p.glassMats) {
       if (stage <= 0.35) continue;
@@ -340,7 +375,10 @@ export class Car {
 
   readReplayPose(): ReplayPose {
     const { x, y, z } = this.group.position;
+    const rig = bumperRig(this.body);
     return {
+      ...(rig && { bumpers: rig.capture() }),
+      impactCount: this.impacts.length,
       x, y, z, heading: this.group.rotation.y - Math.PI,
       pitch: this.body.rotation.x, roll: this.body.rotation.z, suspension: this.body.position.y,
       bodyOffset: this.body.position.x, shadowY: this.shadowY,
@@ -349,12 +387,21 @@ export class Car {
   }
 
   applyReplayPose(pose: ReplayPose): void {
+    // Rewind the visuals only at an impact boundary. Replaying a strike must
+    // neither charge the player again nor apply another impulse to the clips.
+    const count = Math.min(pose.impactCount ?? this.impacts.length, this.impacts.length);
+    if (count < this.shownImpacts) {
+      resetPanels(this.body);
+      this.shownImpacts = 0;
+    }
+    while (this.shownImpacts < count) this.deformBody(this.impacts[this.shownImpacts++], false, true);
     this.group.position.set(pose.x, pose.y, pose.z);
     this.group.rotation.y = pose.heading + Math.PI;
     this.body.rotation.x = pose.pitch;
     this.body.rotation.z = pose.roll;
     this.body.position.y = pose.suspension;
     this.body.position.x = pose.bodyOffset;
+    if (pose.bumpers) bumperRig(this.body)?.display(pose.bumpers);
     this.updateShadow(pose.y - pose.shadowY);
     for (const wheel of this.wheels) wheel.rotation.x = pose.wheelSpin;
     for (const pivot of this.wheelPivots) pivot.rotation.y = pose.wheelSteer;
@@ -417,6 +464,7 @@ export class Car {
     };
     if (this.flipT >= 0) {
       // mid-roll: no control, slide to a stop
+      this.impactX = this.impactZ = 0;
       this.flipT += dt;
       const p = Math.min(1, this.flipT / 0.9);
       this.body.rotation.z = this.flipDir * p * Math.PI * 2;
@@ -629,7 +677,7 @@ export class Car {
     const load = res.airborne ? 0 : input.throttle*.016 - input.brake*.042;
     this.dive += (load-this.dive)*(1-Math.exp(-dt*9));
     const slip = this.vel.x*fwd2.z - this.vel.z*fwd2.x;
-    this.syncMesh(dt, slip, steerInput, onRoad || res.airborne, pitch + this.dive);
+    this.syncMesh(dt, slip, steerInput, onRoad || res.airborne, pitch + this.dive, res.landing);
     return res;
   }
 
@@ -656,6 +704,7 @@ export class Car {
     steerInput = 0,
     onRoad = true,
     pitch = 0,
+    landing = 0,
   ): void {
     this.animT += dt;
     this.group.position.copy(this.pos);
@@ -692,6 +741,8 @@ export class Car {
       this.body.rotation.z += Math.sin(this.animT * 23) * 0.018;
       this.body.position.x = Math.sin(this.animT * 31) * 0.03;
     }
+    const grade = this.inFlight || this.isFlipping ? undefined : pitch - this.dive;
+    bumperRig(this.body)?.step(this.body, dt, this.speed, grade, landing, this.onImpact);
   }
 
   damage(amount: number): void {
@@ -810,6 +861,7 @@ export function buildCarMesh(
     geo.translate(-cx, 0, 0);
   }
   const bodyMesh = new THREE.Mesh(geo, bodyMat);
+  bodyMesh.name = "chassis";
   bodyMesh.castShadow = true;
   root.add(bodyMesh);
 
@@ -822,7 +874,7 @@ export function buildCarMesh(
   };
   const [cabinY, cabinLength, cabinZ] = CABIN[body] ?? CABIN.hatch;
   const cabin = new THREE.Mesh(
-    new THREE.BoxGeometry(W - 0.45, 0.42, cabinLength),
+    new THREE.BoxGeometry(W - 0.45, 0.42, cabinLength, 6, 2, 6),
     glassMat
   );
   cabin.position.set(0, cabinY, cabinZ);
@@ -839,55 +891,29 @@ export function buildCarMesh(
 
   // bumpers / skirt
   const skirt = new THREE.Mesh(
-    new THREE.BoxGeometry(W + 0.06, 0.22, L * 0.96),
+    new THREE.BoxGeometry(W + 0.06, 0.22, L * 0.96, 8, 2, 16),
     darkMat
   );
   skirt.position.y = 0.32;
   root.add(skirt);
 
-  // headlights
-  const hlMat = new THREE.MeshStandardMaterial({
-    color: 0xfff8dd,
-    emissive: 0xffedb0,
-    emissiveIntensity: 2.6,
-  });
-  if (body === "hatch") {
-    // AE86 pop-up headlights
-    for (const sx of [-1, 1]) {
-      const pop = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.15, 0.3), hlMat);
-      pop.position.set(sx * 0.56, 0.62, -L / 2 + 0.28);
-      root.add(pop);
-    }
-  } else {
-    const hl = new THREE.Mesh(new THREE.BoxGeometry(W - 0.5, 0.14, 0.1), hlMat);
-    hl.position.set(0, body === "low" ? 0.42 : 0.48, -L / 2 - 0.02);
-    root.add(hl);
-  }
-  // taillights — thin strip
-  const tlMat = new THREE.MeshStandardMaterial({
-    color: 0xff2222,
-    emissive: 0xff1a1a,
-    emissiveIntensity: 1.8,
-  });
-  const tl = new THREE.Mesh(new THREE.BoxGeometry(W - 0.7, 0.09, 0.07), tlMat);
-  tl.position.set(0, 0.54, L / 2 + 0.02);
-  root.add(tl);
+  root.add(proceduralOptics(root, L, W, body));
   // panda-style black bumpers (AE86 signature look); smoother on other bodies
   if (body === "hatch") {
-    const bf = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.2, 0.34), darkMat);
+    const bf = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.2, 0.34, 8, 2, 2), darkMat);
     bf.position.set(0, 0.36, -L / 2 + 0.06);
     root.add(bf);
     bumpers.push(bf);
-    const br = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.2, 0.3), darkMat);
+    const br = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.2, 0.3, 8, 2, 2), darkMat);
     br.position.set(0, 0.36, L / 2 - 0.04);
     root.add(br);
     bumpers.push(br);
   } else {
-    const bf = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.18, 0.3), darkMat);
+    const bf = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.18, 0.3, 8, 2, 2), darkMat);
     bf.position.set(0, 0.35, -L / 2 + 0.1);
     root.add(bf);
     bumpers.push(bf);
-    const br = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.18, 0.3), darkMat);
+    const br = new THREE.Mesh(new THREE.BoxGeometry(W + 0.04, 0.18, 0.3, 8, 2, 2), darkMat);
     br.position.set(0, 0.35, L / 2 - 0.1);
     root.add(br);
     bumpers.push(br);
@@ -980,6 +1006,7 @@ export function buildCarMesh(
   ];
   for (const [x, z, front] of positions) {
     const pivot = new THREE.Group();
+    pivot.name = "wheel-pivot";
     pivot.position.set(x, 0.34, z);
     const tire = new THREE.Mesh(wheelGeo, wheelMat);
     const rim = new THREE.Mesh(
@@ -1038,6 +1065,8 @@ export function buildHeroMesh(
           materialClones.set(m, c);
         }
         const sm = c as THREE.MeshStandardMaterial;
+        // A single GLB material can span both lights. The per-corner rig owns all emission.
+        if (sm.isMeshStandardMaterial && /lamp|light|lens|optic/i.test(sm.name)) sm.emissiveIntensity = 0;
         if (!spec.preserveFactoryMaterials && /body|paint/i.test(c.name) && sm.color) {
           sm.color.set(spec.color);
           if ("metalness" in sm) sm.metalness = 0.2;
@@ -1135,6 +1164,7 @@ export function buildHeroMesh(
   if (!prepareVehicleAppearance(root, spec)) {
     prepareHeroLivery(root, inner, spec.glb, bodyMesh, paintSurfaces, spec.liveryColor);
   }
+  mountBumpers(root, inner);
   root.add(vehicleOptics(spec.glb));
   onParts?.({
     glassMats,

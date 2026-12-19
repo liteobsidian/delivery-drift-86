@@ -120,6 +120,7 @@ async function startPlaying(page) {
 }
 
 async function startWithFailure(browser, origin, extension, failedAttempts) {
+  const failEngine = extension === "css" && values.release === "season";
   failedRequests.clear();
   loadedRequests.clear();
   blockedPattern = new RegExp(`^/assets/main-[a-zA-Z0-9_-]+\\.${extension}$`);
@@ -147,7 +148,9 @@ async function startWithFailure(browser, origin, extension, failedAttempts) {
       assert.equal(navigations, attempt);
       assert.equal(failedRequests.size, 1, `Expected to block the actual main ${extension.toUpperCase()} asset`);
       assert.equal(await page.locator("#game-canvas").count(), 0);
-      if (attempt === failedAttempts) blockedPattern = undefined;
+      if (attempt === failedAttempts) {
+        blockedPattern = failEngine ? /^\/assets\/game-[a-zA-Z0-9_-]+\.js$/ : undefined;
+      }
       const reloaded = page.waitForEvent("request", isDocumentRequest);
       // Queue a second activation while the first click is still dispatching.
       if (attempt === 1 && failedAttempts > 1) {
@@ -158,11 +161,31 @@ async function startWithFailure(browser, origin, extension, failedAttempts) {
     }
     await page.locator("#startup-loading").waitFor({ state: "hidden" });
     assert.equal(navigations, failedAttempts + 1);
-    for (const path of failedRequests) assert(loadedRequests.has(path), `Retry never loaded ${path}`);
+    for (const path of failedRequests) {
+      if (!blockedPattern?.test(path)) assert(loadedRequests.has(path), `Retry never loaded ${path}`);
+    }
     assert.equal(await page.evaluate(() => "__gameDebug" in window), false, "Expected production without diagnostic hooks");
     console.log("Verified recovery from failed", extension.toUpperCase(), "in", values.release);
-    await startPlaying(page);
-    console.log("Accelerated through the HUD after retry");
+    if (failEngine) {
+      // Exercise the new split instead of driving K01 twice. The menu and
+      // story should work even if the deferred engine chunk is unavailable.
+      await page.getByRole("button", { name: "Начать смену", exact: true }).click();
+      await page.getByRole("button", { name: "Пропустить сцену", exact: true }).click();
+      const reload = page.getByRole("button", { name: "Перезагрузить", exact: true });
+      await reload.waitFor();
+      const engine = [...failedRequests].find(path => blockedPattern.test(path));
+      assert(engine, "Expected to suppress the deferred game chunk");
+      assert(![...loadedRequests].some(path => /\.glb$/.test(path)), "Menu requested a 3D model");
+      blockedPattern = undefined;
+      await reload.click();
+      await page.getByRole("heading", { name: "Delivery Drift", exact: true }).waitFor();
+      await page.waitForFunction(path => performance.getEntriesByName(location.origin + path).length > 0, engine);
+      assert(loadedRequests.has(engine), "Expected to recover the engine chunk");
+      console.log("Verified menu and recovery after deferred engine failure");
+    } else {
+      await startPlaying(page);
+      console.log("Accelerated through the HUD after retry");
+    }
     assert.deepEqual(errors, []);
   } finally {
     await context.close();

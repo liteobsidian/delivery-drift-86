@@ -1,0 +1,54 @@
+{
+  "id": "sochi",
+  "bounds": {"minX":-180,"maxX":182,"minZ":-174,"maxZ":207},
+  "roads": {
+    "origin": {"id":"sochi-season-service-apron","width":18,"points":[[-162,0],[-117,0]]},
+    "serviceLoop": {"id":"sochi-season-service-loop","width":13,"points":[[-162,0],[-171,-12],[-171,-33],[-160,-42],[-131,-42],[-119,-30],[-117,0]]},
+    "upper": {"id":"sochi-season-overlook-road","width":15,"landings":{"0":[0.52,0],"2":[0,0.42],"4":[0.61,0],"6":[0,0.38]},"openSpans":[4,5],"points":[[-117,0],[-95,-14,1.94],[-76,-41,7.5],[-54,-56,10.4],[-25,-54,10.4],[-3,-38,8.6],[12,-14,3.14],[30,0]]},
+    "lower": {"id":"sochi-season-seafront-road","width":17,"landings":{"0":[0.32,0],"1":[0,0.36]},"points":[[-117,0],[-94,28,0.9],[-69,42],[-29,40],[4,29],[30,0]]},
+    "underpass": {"id":"sochi-season-overlook-underpass","width":12,"layerId":1,"points":[[4,29],[-5,14],[-8,-15],[-13,-35],[-14.5,-58],[-22,-86],[-36,-94]]},
+    "depot": {"id":"sochi-season-receiving-lane","width":17,"points":[[30,0],[59,0],[86,0]]},
+    "show": {"id":"sochi-season-dry-apron","width":18,"points":[[59,0],[81,3],[93,10],[99,22],[97,36],[88,47]]},
+    "bypass": {"id":"sochi-season-straight-unload","width":12,"points":[[59,0],[64,12],[67,25],[76,38],[88,47]]},
+    "photoBay": {"id":"sochi-season-photo-bay","width":18,"points":[[88,47],[87,67],[87,79]]},
+    "terrace": {"id":"sochi-season-kitchen-terrace","width":15,"landings":{"1":[0.3,0],"2":[0,0.42],"3":[0.58,0]},"points":[[30,0],[44,-9],[53,-25,2.82],[58,-43,6],[69,-55,7.2],[90,-57,7.2],[97,-57,7.2]]},
+    "tech": {"id":"sochi-season-upper-technical","width":15,"openSpans":[3,4],"points":[[58,-43,6],[48,-56,6],[31,-66,8.2],[8,-71,10.4],[-15,-72,10.4],[-35,-72,10.4]]},
+    "techShortcut": {"id":"sochi-season-single-lane-access","width":10,"openSpans":[0,1,2],"points":[[-25,-54,10.4],[-25,-63,10.4],[-22,-69,10.4],[-15,-72,10.4]]},
+    "techAccess": {"id":"sochi-season-technical-hairpin","width":12,"openSpans":[0,1,2,3],"points":[[-25,-54,10.4],[-11,-57,10.4],[-2,-63,10.4],[-2,-70,10.4],[-15,-72,10.4]]},
+    "sprint": {"id":"sochi-season-club-descent","width":24,"points":[[96,-153],[116,-153],[136,-153],[151,-146,1],[155,-130,3.1],[150,-114,5.5],[137,-101,6.8],[124,-91,6.4],[121,-76,4.8],[130,-60,2.6],[147,-48,0.6],[155,-28],[154,0],[154,30],[154,53]]},
+    "shelf": {"id":"sochi-season-shelf-sector","width":23,"points":[[-156,95],[-133,95],[-114,98,1.8],[-101,107,3.7],[-96,123,5.3],[-100,137,6.3],[-112,147,6.6],[-127,149,6.5],[-144,151,6.4],[-156,158,6.15],[-162,171,5.7],[-156,184,5.2],[-142,187,4.9],[-122,186,4],[-98,183,2.6]],"landings":{"13":[0,0.18]}},
+    "final": {"id":"sochi-season-plateau-sector","width":23,"startApron":6,"points":[[-72,152,8],[-46,152,8],[-26,148,7.3],[-14,137,6.4],[-11,120,4.6],[-16,104,3.4],[-29,94,2.8],[-47,88,2.8],[-59,76,1.1],[-59,61],[-49,48],[-35,44],[-20,45],[-7,50],[6,55],[24,57]]},
+    "cutThrough": {"id":"sochi-cut-through","width":12,"points":["underpass:-1",[-61,-106],[-95,-106],[-119,-96],[-132,-72],"serviceLoop:4"]},
+    "coastRoad": {"id":"sochi-coast-road","width":12,"points":["photoBay:-1",[82,94],[70,100],[53,96],[40,82],"final:-1"]},
+    "pierRoad": {"id":"sochi-pier-road","width":12,"points":["sprint:-1",[152,76],[141,93],[119,100],[91,100],"coastRoad:2"]},
+    "terraceRamp": {"id":"sochi-terrace-ramp","width":12,"points":["terrace:-1",[99,-68,7.2],[94,-85,5.8],[85,-105,3.8],[73,-123,1.4],[74,-140],[84,-151],"sprint:0"]},
+    "summitPass": {"id":"sochi-summit-pass","width":12,"points":["tech:-1",[-49,-72,10.4],[-55,-66,10.4],"upper:3"]},
+    "coastalBridge": {"id":"sochi-coastal-bridge","width":14,"openSpans":[2,3,4,5],"points":["shelf:0",[-168,94,1.9],[-173,86,3.19],[-173,72,5.8],[-173,57,6.6],[-172,36,5],[-169,19,2.1],"serviceLoop:0"],"landings":{"0":[0.2,0],"6":[0,0.56]}},
+    "summitRoad": {"id":"sochi-summit-road","width":14,"points":["shelf:-1",[-88,181,4.4],[-83,172,6],[-82,162,8],[-79,155,8],"final:0"],"landings":{"0":[0.22,0],"2":[0,0.16]}},
+    "quayLink": {"id":"sochi-quay-link","width":12,"points":["final:-1",[25,39],[30,20],"terrace:0"]}
+  },
+  "trafficRoutes": [{"id":"sochi-season-service","path":["origin","-serviceLoop"]}],
+  "signalJunctions": [],
+  "railwayCrossing": {"x":-145.5,"z":59,"width":0,"minX":-180,"maxX":-111,"openSeconds":8,"closedSeconds":15,"isolated":true},
+  "barriers": [
+    {"x":-111,"z":59,"width":10.4,"depth":0.6,"rotation":1.5707963267948966},
+    {"x":111,"z":23,"width":16,"depth":1.2,"rotation":1.5707963267948966}
+  ],
+  "parcels": [
+    {"x":-144,"z":-16,"width":26,"depth":12,"rotation":0,"zone":"downtown"},
+    {"x":-128,"z":40,"width":17,"depth":16,"rotation":0,"zone":"downtown"},
+    {"x":113,"z":62,"width":17,"depth":14,"rotation":0,"zone":"downtown"},
+    {"x":44,"z":45,"width":19,"depth":13,"rotation":0,"zone":"downtown"}
+  ],
+  "waterAreas": [
+    {"id":"sochi-black-sea","points":[{"x":-180,"z":66},{"x":-105,"z":66},{"x":-97,"z":86},{"x":-176,"z":83},{"x":-180,"z":81}]}
+  ],
+  "portSites": [],
+  "landmarks": [
+    {"id":"sochi-marine-terminal","kind":"spire","x":-57,"z":12,"width":27,"depth":11,"rotation":0},
+    {"id":"sochi-promenade-palms","kind":"palm-row","x":-86,"z":59,"width":29,"depth":1.6,"rotation":0},
+    {"id":"sochi-show-observer","kind":"spectator-stand","x":116.5,"z":23,"width":12,"depth":6,"rotation":1.5707963267948966},
+    {"id":"sochi-studio-depot","kind":"depot","x":111,"z":47,"width":13,"depth":11,"rotation":0},
+    {"id":"sochi-sprint-grandstand","kind":"spectator-stand","x":172,"z":7,"width":17,"depth":6,"rotation":1.5707963267948966}
+  ]
+}

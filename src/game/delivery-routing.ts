@@ -1,4 +1,4 @@
-import { isOnLayoutRoad, sampleRoadPoint, type CityLayout, type CityPoint } from "./map-layouts";
+import { isOnLayoutRoad, sampleRoadPoint, type CityLayout, type CityPoint, type RoadPath } from "./map-layouts";
 
 interface RoadSegment {
   a: CityPoint;
@@ -7,7 +7,8 @@ interface RoadSegment {
   dz: number;
   length: number;
   width: number;
-  road: number;
+  road: RoadPath;
+  index: number;
   cuts: Map<number, number>;
 }
 interface Destination { dest: CityPoint; distance: number }
@@ -17,6 +18,21 @@ const ORIGIN = { x: 0, z: 0 };
 const CELL_SIZE = 32;
 const LOOK_AHEAD = 14;
 const cache = new WeakMap<CityLayout, DeliveryNetwork>();
+
+// Evaluate the same flat landings as the deck generator. A crossing in the
+// minimap is only a junction when both carriageways meet at driving height.
+function altitude({ road, index }: RoadSegment, t: number) {
+  if (!road.elevations) return 0;
+  const [start, end] = road.landings?.[index] ?? [0, 0];
+  const fraction = Math.min(1, Math.max(0, (t - start) / (1 - start - end)));
+  return road.elevations[index] * (1 - fraction) + road.elevations[index + 1] * fraction;
+}
+
+function atGrade(a: RoadSegment, t: number, b: RoadSegment, u: number) {
+  if (Math.abs(altitude(a, t) - altitude(b, u)) > 0.35) return false;
+  return (a.road.layerId ?? 0) === (b.road.layerId ?? 0)
+    || ((t === 0 || t === 1) && (u === 0 || u === 1));
+}
 
 function projection(segment: RoadSegment, point: CityPoint): { t: number; offset: number } {
   const { a, dx, dz, length } = segment;
@@ -68,7 +84,7 @@ class DeliveryNetwork {
     const addCut = (segment: RoadSegment, t: number) => {
       const x = segment.a.x + segment.dx * t;
       const z = segment.a.z + segment.dz * t;
-      const key = `${Math.round(x * 1e5)},${Math.round(z * 1e5)}`;
+      const key = `${Math.round(x * 1e5)},${Math.round(z * 1e5)},${Math.round(altitude(segment, t) * 1e5)},${segment.road.layerId ?? 0}`;
       let id = nodeIds.get(key);
       if (id === undefined) {
         id = this.edges.length;
@@ -93,7 +109,7 @@ class DeliveryNetwork {
         const t = (x * b.dz - z * b.dx) / den;
         const u = (x * a.dz - z * a.dx) / den;
         if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
-          connect(addCut(a, t), addCut(b, u), 0);
+          if (atGrade(a, t, b, u)) connect(addCut(a, t), addCut(b, u), 0);
           return;
         }
       }
@@ -103,7 +119,7 @@ class DeliveryNetwork {
       const clearance = Math.min(a.width, b.width) / 2;
       const connectEnd = (from: RoadSegment, to: RoadSegment, end: 0 | 1) => {
         const { t, offset } = projection(to, end ? from.b : from.a);
-        if (offset <= clearance) connect(addCut(from, end), addCut(to, t), offset);
+        if (offset <= clearance && atGrade(from, end, to, t)) connect(addCut(from, end), addCut(to, t), offset);
       };
       connectEnd(a, b, 0);
       connectEnd(a, b, 1);
@@ -112,7 +128,7 @@ class DeliveryNetwork {
     };
 
     // Compare only nearby segments. The graph is built once, outside the driving loop.
-    for (const [road, path] of layout.roads.entries()) {
+    for (const path of layout.roads) {
       for (let i = 1; i < path.points.length; i++) {
         const a = path.points[i - 1];
         const b = path.points[i];
@@ -121,7 +137,7 @@ class DeliveryNetwork {
         const length = Math.hypot(dx, dz);
         if (!length) continue;
         const width = path.width;
-        const segment: RoadSegment = { a, b, dx, dz, length, width, road, cuts: new Map() };
+        const segment: RoadSegment = { a, b, dx, dz, length, width, road: path, index: i - 1, cuts: new Map() };
         this.segments.push(segment);
         addCut(segment, 0);
         addCut(segment, 1);
@@ -146,7 +162,8 @@ class DeliveryNetwork {
     this.nodes.push(ORIGIN);
     for (const segment of this.segments) {
       const { t, offset } = projection(segment, ORIGIN);
-      if (offset <= segment.width / 2) connect(start, addCut(segment, t), offset);
+      // The legacy distance origin must never be a shortcut between decks.
+      if (offset <= segment.width / 2 && altitude(segment, t) < .35) this.edges[start].push([addCut(segment, t), offset]);
       const cuts = [...segment.cuts].sort(([a], [b]) => a - b);
       for (let i = 1; i < cuts.length; i++) {
         const [from, a] = cuts[i - 1];
@@ -156,6 +173,27 @@ class DeliveryNetwork {
     }
 
     this.distances = this.routeFrom([[start, 0]]).distances;
+  }
+
+  // Build/test only. Inspect physical road endpoints, not mission gate order.
+  audit(): { id: string; issue: string }[] {
+    const issues: { id: string; issue: string }[] = [];
+    const first = this.segments[0];
+    if (!first) return [{ id: "roads", issue: "empty-network" }];
+    const { distances } = this.routeFrom([[first.cuts.get(0)!, 0]]);
+    const disconnected = new Set<RoadPath>();
+    for (const segment of this.segments) {
+      const { road, index, cuts } = segment;
+      if (!Number.isFinite(distances[cuts.get(0)!])) disconnected.add(road);
+      for (const end of [0, 1]) {
+        if (index + end !== (end ? road.points.length - 1 : 0)) continue;
+        const node = cuts.get(end)!;
+        const neighbors = new Set(this.edges[node].map(([to]) => to));
+        if (neighbors.size < 2) issues.push({ id: road.id, issue: end ? "dead-end" : "dead-start" });
+      }
+    }
+    for (const road of disconnected) issues.push({ id: road.id, issue: "isolated-street" });
+    return issues;
   }
 
   private routeFrom(seeds: Edge[]) {
@@ -323,6 +361,10 @@ function deliveryNetwork(layout: CityLayout): DeliveryNetwork {
     cache.set(layout, network);
   }
   return network;
+}
+
+export function auditRoadNetwork(layout: CityLayout) {
+  return deliveryNetwork(layout).audit();
 }
 
 export function deliveryDistance(layout: CityLayout, dest: CityPoint): number {

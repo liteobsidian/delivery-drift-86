@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import random
 import re
+import runpy
 from tempfile import NamedTemporaryFile
 
 import numpy as np
@@ -194,7 +195,7 @@ class WrapProjection:
 
 
 def project_model(model):
-    faces, xyz, normals, uv, _ = load_source(MODELS / ("ae86.glb" if model == "ae86" else f"{model}-rig.glb"), rig=model != "ae86")
+    faces, xyz, normals, uv, _ = load_source(MODELS / f"{model}-rig.glb", rig=True)
     mask_name = "skyline" if model == "r34" else model
     with Image.open(ART / f"{mask_name}-paint-mask.webp") as saved_mask:
         mask = np.asarray(saved_mask.convert("L"), dtype=np.float32) / 255
@@ -215,6 +216,18 @@ def project_model(model):
 
 
 def bake_model(model, designs, output, panels_for=panel):
+    # The hand-built Trueno has separate left, right and roof strips.
+    # Route authored panels through its own UV projector too, so running
+    # the Street Pack never overwrites the car with the legacy atlas.
+    if model == "ae86":
+        bake = runpy.run_path(str(Path(__file__).with_name("bake-ae86-wraps.py")))["bake"]
+        for design in designs:
+            def panel_image(surface, right, compact):
+                return panels_for(model, design, surface, right)
+            target = output / f"ae86-{design}.webp"
+            bake("six-seven", panel_image).save(target, lossless=True, method=5)
+            print(f"{target.name}: {target.stat().st_size:,} bytes")
+        return
     projection = project_model(model)
     valid = projection.valid
     h, w = valid.shape

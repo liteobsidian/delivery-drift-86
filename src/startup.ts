@@ -1,6 +1,6 @@
 import { stagingBase } from "./staging";
 
-// The tiny entry lets the first visit cache even the main JS/CSS bundles.
+// Give the worker a short head start so the very first menu is cached.
 async function prepareAssetCache(): Promise<void> {
   if (!import.meta.env.PROD || !("serviceWorker" in navigator)) return;
   const workers = navigator.serviceWorker;
@@ -18,7 +18,7 @@ async function prepareAssetCache(): Promise<void> {
       workers.removeEventListener("controllerchange", done);
       resolve();
     };
-    const timeout = setTimeout(done, 1500);
+    const timeout = setTimeout(done, import.meta.env.VITE_GAME_RELEASE === "season" ? 350 : 1500);
     workers.addEventListener("controllerchange", done);
     void registration.catch(done);
     if (workers.controller?.scriptURL === workerURL.href) done();

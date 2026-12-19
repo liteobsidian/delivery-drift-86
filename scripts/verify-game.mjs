@@ -7,7 +7,7 @@
  *
  * Notes:
  * - The canvas is looked up by id — CANVAS_ID below must match the <canvas id="..."> that
- *   src/pages/Home.tsx renders. Rename it in one place and you must rename it in the other.
+ *   src/main.ts renders. Rename it in one place and you must rename it in the other.
  * - Both WebGL and 2D canvases are supported: WebGL is read through readPixels (needs
  *   preserveDrawingBuffer), a 2D canvas through getImageData.
  * - Headless falls back to SwiftShader (software GL): it proves rendering/logic correctness only,
@@ -43,7 +43,7 @@ for (const name of modelFiles) {
 const SHOTS = join(ROOT, "verification-shots");
 mkdirSync(SHOTS, { recursive: true });
 
-// Must match <canvas id="..."> in src/pages/Home.tsx. Change both together.
+// Must match <canvas id="..."> in src/main.ts. Change both together.
 const CANVAS_ID = "game-canvas";
 
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".webp": "image/webp", ".json": "application/json", ".wasm": "application/wasm" };
@@ -242,9 +242,7 @@ if (await eventPage.locator('[data-a="inspect:supra"]').getAttribute("aria-press
   fail("Test drive lost the showroom selection or changed the save");
 }
 await eventPage.close();
-// The page boots through a React shell (src/main.tsx -> src/App.tsx -> src/pages/Home.tsx),
-// so the canvas only exists after the first effect runs: wait for the readiness flag the game
-// raises on its first rendered frame, then fall back to a fixed delay if it never appears.
+// Wait for the first rendered frame after the game mounts.
 await page
   .waitForFunction(() => window.__GAME_READY__ === true, null, { timeout: 8000 })
   .catch(() => console.warn("WARN: window.__GAME_READY__ never turned true — falling back to a fixed wait (raise the flag in src/game/boot.ts)"));
@@ -676,7 +674,7 @@ switch (shot.kind) {
   case "no-canvas":
     fail(
       `no element with id="${CANVAS_ID}" on the page, so the render check could not run.\n` +
-      `  This script looks up document.getElementById("${CANVAS_ID}"); the template renders that id from src/pages/Home.tsx.\n` +
+      `  This script looks up document.getElementById("${CANVAS_ID}"); the template renders that id from src/main.ts.\n` +
       (shot.others.length
         ? `  Canvases that do exist: ${shot.others.join(", ")} — you renamed the id.\n`
         : `  There is no <canvas> on the page at all — did startGame() run, or did the page throw before mounting?\n`) +
@@ -684,7 +682,7 @@ switch (shot.kind) {
     );
     break;
   case "not-canvas":
-    fail(`the element with id="${CANVAS_ID}" is a <${shot.tag}>, not a <canvas> — give the canvas that id (src/pages/Home.tsx), or point CANVAS_ID at the right element.`);
+    fail(`the element with id="${CANVAS_ID}" is a <${shot.tag}>, not a <canvas> — give the canvas that id (src/main.ts), or point CANVAS_ID at the right element.`);
     break;
   case "no-context":
     fail(`#${CANVAS_ID} exposes neither a WebGL nor a 2D context — this is not a drawable canvas, so "black" cannot be judged. Check how the renderer acquires its context in src/game/boot.ts.`);

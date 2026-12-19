@@ -1,99 +1,11 @@
-import type { CityLayout, CityPoint, RoadPath } from "../../../map-layouts";
+import type { CityPoint, RoadPath } from "../../../map-layouts";
 import type { GateDef } from "../../gates";
+import { compileCity } from "../../../city-plan";
+import plan from "./city.json";
 
-const point = (x: number, z: number): CityPoint => ({ x, z });
-const path = (id: string, width: number, coords: readonly (readonly [number, number])[]): RoadPath => ({
-  id, width, points: coords.map(([x, z]) => point(x, z)),
-});
-
-const origin = path("k-bakery-origin", 14, [[-143, -136], [-86, -136]]);
-const yard: RoadPath = {
-  ...path("k-yard-turn", 11, [
-    [-86, -136], [-71, -134], [-66, -121], [-66, -114], [-66, -112], [-66, -110], [-66, -102],
-    [-66, -97], [-66, -95], [-66, -93], [-66, -80], [-71, -64], [-96, -61], [-124, -61],
-    [-137, -54], [-138, -15], [-135, -5], [-123, 1], [-94, 1], [-83, 8], [-79, 24],
-  ]),
-  elevations: [0, 0, 0, 0, 0.13, 0, 0, 0, 0.16, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-};
-const avenue = path("k-avenue-signal", 16, [
-  [-86, -136], [-29, -136], [-16, -131], [-11, -117], [-11, -12], [-14, 8], [-27, 21], [-49, 24], [-79, 24],
-]);
-const approach = path("k-bakery-junction", 15, [
-  [-79, 24], [-85, 37], [-102, 44], [-137, 44], [-149, 51], [-151, 92], [-146, 104], [-133, 111],
-]);
-const bayRoad = path("k-bakery-bay", 17, [[-133, 111], [-96, 111], [-68, 111], [-54, 105]]);
-const shop = path("k-timur-yard", 18, [[-11, -40], [12, -40], [21, -32], [21, -14]]);
-const partsBypass = path("k-shop-bypass", 12, [[2, -40], [10, -48], [23, -48], [30, -40], [30, -30], [21, -22]]);
-const connector = path("k-market-street", 12, [[-79, 24], [-73, 38], [-56, 49], [-19, 51], [-2, 60], [12, 72]]);
-const venueTurnaround = path("k-stage-turnaround", 13, [
-  [12, 72], [19, 79], [18, 87], [7, 89], [-5, 82], [-12, 70], [-25, 52],
-]);
-const sprint = path("k-sprint", 20, [
-  [39, -147], [39, -118], [39, -72], [43, -54], [55, -46], [69, -46], [82, -54], [87, -72],
-  [87, -122], [92, -140], [104, -148], [119, -148], [131, -140], [137, -121],
-  [137, -74], [134, -52], [123, -37], [105, -25], [76, -10], [60, 7], [58, 31],
-]);
-const finalCorridor: RoadPath = {
-  ...path("k-workshop-corridor", 19, [
-    [154, -55], [154, -29], [154, -7], [154, 15], [154, 42], [154, 61],
-    [151, 81], [147, 104], [147, 130], [149, 147],
-    [145, 157], [132, 162], [109, 162], [81, 162], [57, 162], [40, 158],
-    [25, 149], [21, 134], [21, 112], [22, 91], [29, 75],
-    [41, 63], [53, 56], [57, 46], [51, 35], [39, 29], [29, 20],
-    [26, 5], [27, -13], [32, -31], [34, -44],
-  ]),
-  elevations: [0, 0.9, 0.28, 0.06, 0.32, 1.65, 2.4, 2.1, 1.2, 0.72,
-    0.48, 0.40, 0.65, 1.0, 1.25, 0, 0, 0, 0, 0, 0,
-    0, 0, 0, 0.60, 0.24, 0.09, 0, 0, 0, 0],
-};
-const tandem = path("k-tandem", 20, [
-  [12, 72], [42, 72], [54, 72], [65, 74], [74, 79], [81, 87], [86, 97],
-  [90, 106], [96, 114], [104, 120], [114, 124], [125, 125], [139, 125],
-]);
-const bypass = path("k-service-ring", 14, [
-  [-133, 111], [-126, 128], [-113, 141], [-88, 147], [-64, 144], [-54, 130], [-54, 105],
-  [-57, 91], [-78, 82], [-112, 82], [-128, 88], [-133, 111],
-]);
-
-export const KRASNODAR_LAYOUT: CityLayout = {
-  id: "krasnodar",
-  bounds: { minX: -174, maxX: 174, minZ: -174, maxZ: 174 },
-  roads: [origin, yard, avenue, approach, bayRoad, shop, partsBypass, connector, venueTurnaround, sprint, tandem, bypass, finalCorridor],
-  trafficRoutes: [{
-    id: "k-civilian-market",
-    points: [
-      ...yard.points.slice().reverse(), ...avenue.points.slice(1),
-    ],
-  }, { id: "k-civilian-service", points: bypass.points }],
-  signalJunctions: [point(-11, -40)],
-  parcels: [
-    { ...point(-122, -112), width: 28, depth: 16, rotation: 0, zone: "downtown" },
-    { ...point(-104, -34), width: 37, depth: 22, rotation: 0, zone: "downtown" },
-    { ...point(-105, 19), width: 19, depth: 15, rotation: 0, zone: "downtown" },
-    { ...point(-50, -46), width: 19, depth: 24, rotation: 0, zone: "downtown" },
-    { ...point(-47, -83), width: 42, depth: 35, rotation: 0, zone: "downtown" },
-    { ...point(-35, 83), width: 19, depth: 25, rotation: 0.1, zone: "downtown" },
-    { ...point(-55, 59), width: 29, depth: 10, rotation: 0, zone: "downtown" },
-    { ...point(-102, 62), width: 31, depth: 13, rotation: 0, zone: "downtown" },
-    { ...point(-101, 125), width: 15, depth: 11, rotation: 0, zone: "downtown" },
-    { ...point(-110, 97), width: 21, depth: 10, rotation: 0, zone: "downtown" },
-    { ...point(18, -57), width: 18, depth: 10, rotation: 0, zone: "downtown" },
-    { ...point(0, -88), width: 16, depth: 24, rotation: 0, zone: "downtown" },
-    { ...point(64, -104), width: 16, depth: 22, rotation: 0, zone: "downtown" },
-    { ...point(112, -98), width: 14, depth: 32, rotation: 0, zone: "downtown" },
-    { ...point(120, 35), width: 28, depth: 22, rotation: 0, zone: "downtown" },
-    { ...point(164, 125), width: 6, depth: 19, rotation: 0, zone: "downtown" },
-  ],
-  waterAreas: [],
-  portSites: [],
-  landmarks: [
-    { id: "k-timur-workshop", kind: "depot", ...point(4, -26), width: 12, depth: 9, rotation: 0 },
-    { id: "k-client-bakery", kind: "depot", ...point(-77, 97), width: 12, depth: 9, rotation: 0 },
-    { id: "k-park-stadium", kind: "stadium", ...point(47, 105), width: 38, depth: 22, rotation: 0 },
-    { id: "k-tandem-spectators", kind: "spectator-stand", ...point(108, 143), width: 15, depth: 5, rotation: Math.PI },
-    { id: "k-sprint-spectators", kind: "spectator-stand", ...point(113, -4), width: 15, depth: 5, rotation: Math.PI },
-  ],
-};
+const city = compileCity(plan);
+export const KRASNODAR_LAYOUT = city.layout;
+const { origin, yard, avenue, approach, bayRoad, shop, partsBypass, connector, venueTurnaround, sprint, tandem, bypass, finalCorridor } = city.roads;
 
 export function krasnodarGate(
   id: string, road: RoadPath, segment: number, fraction: number, successors: readonly string[],

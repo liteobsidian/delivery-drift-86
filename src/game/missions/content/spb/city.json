@@ -1,0 +1,56 @@
+{
+  "id": "spb",
+  "bounds": {"minX":-232,"maxX":233,"minZ":-192,"maxZ":230},
+  "roads": {
+    "depot": {"id":"spb-season-carpenter-depot","width":16,"points":[[-112,-134],[-112,-104],[-112,-82]]},
+    "southRamp": {"id":"spb-season-west-bridge-south","width":16,"points":[[-112,-82],[-112,-56],[-112,-34,3],[-112,-14,6],[-112,-4,6.4]]},
+    "bridge": {"id":"spb-season-west-bridge-leaf","width":16,"points":[[-112,-4,6.4],[-112,16,6.4]]},
+    "northRamp": {"id":"spb-season-west-bridge-north","width":16,"openSpans":[1,2],"points":[[-112,16,6.4],[-112,26,6.4],[-112,44,3.4],[-109,61],[-96,69]]},
+    "bypass": {"id":"spb-season-fixed-embankment-crossing","width":18,"openSpans":[5],"points":[[-112,-82],[-90,-76],[-64,-66],[-47,-49],[-43,-30,2.2],[-43,-5,5.2],[-43,18,5.2],[-43,36,3.1],[-52,48,1.1],[-69,54],[-85,60],[-96,69]]},
+    "quay": {"id":"spb-season-carpenter-approach","width":16,"points":[[-96,69],[-86,73],[-67,73]]},
+    "show": {"id":"spb-season-carpentry-show","width":18,"points":[[-67,73],[-52,74],[-42,80],[-37,91],[-39,105],[-48,116]]},
+    "showBypass": {"id":"spb-season-carpentry-rear","width":12,"points":[[-67,73],[-65,87],[-64,101],[-60,110],[-48,116]]},
+    "carpenter": {"id":"spb-season-carpenter-bay","width":17,"points":[[-48,116],[-43,134],[-42,147]]},
+    "palaceStart": {"id":"spb-season-printer-origin","width":16,"points":[[-202,71],[-173,71],[-157,71]]},
+    "palaceStreet": {"id":"spb-season-palace-corner","width":12,"points":[[-157,71],[-141,79],[-129,89],[-120,103],[-105,107],[-91,108]]},
+    "printQuay": {"id":"spb-season-print-embankment","width":16,"points":[[-157,71],[-155,48],[-142,41],[-132,51],[-128,71],[-100,79],[-91,108]]},
+    "printStops": {"id":"spb-season-two-print-signatures","width":17,"points":[[-91,108],[-91,128],[-93,150],[-83,163],[-62,166]]},
+    "printOrganizer": {"id":"spb-season-print-organizer-entry","width":16,"points":[[-62,166],[-42,169],[-26,166]]},
+    "stageStart": {"id":"spb-season-stage-dispatch","width":17,"points":[[18,-153],[46,-153],[62,-153]]},
+    "stageQuay": {"id":"spb-season-stage-quay","width":17,"points":[[62,-153],[89,-153],[111,-143],[118,-125],[119,-106],[120,-78]]},
+    "stageYard": {"id":"spb-season-stage-numbered-bays","width":15,"points":[[62,-153],[66,-131],[65,-111],[56,-94],[38,-88],[18,-88],[3,-96],[-4,-113],[1,-127],[14,-133]]},
+    "sprint": {"id":"spb-season-wet-embankment-sprint","width":22,"points":[[-211,-166],[-211,-144],[-210,-114],[-207,-88],[-196,-68],[-180,-61],[-163,-65],[-150,-78],[-147,-99],[-150,-124],[-146,-145],[-132,-160],[-109,-166],[-83,-166],[-59,-164]]},
+    "tandem": {"id":"spb-season-gold-lines","width":23,"edgeStripeColor":16762983,"startApron":6,"points":[[3,55,2],[25,55,2],[45,59,2.05],[59,69,2.1],[66,83,1.7],[63,98,1.3],[52,109,0.9],[36,114,0.5],[19,117,0.3],[6,124,0.1],[0,137],[5,151],[20,156],[41,154],[65,150]],"landings":{"9":[0,0.2]}},
+    "final": {"id":"spb-season-bridge-ramp-finals","width":24,"startApron":6,"points":[[110,211,7.5],[136,211,7.5],[155,206,6.8],[168,193,5.7],[173,174,4.2],[167,156,3.1],[153,145,2.7],[134,139,2.7],[121,127,2.7],[118,111,2.7],[128,97,2.5],[143,92,2],[160,94,1.4],[176,100,0.9],[192,106,0.45],[214,109]],"landings":{"14":[0,0.45]}},
+    "printerBypass": {"id":"spb-printer-bypass","width":12,"points":["palaceStreet:3",[-114,94],"printQuay:5"]},
+    "depotLink": {"id":"spb-depot-link","width":12,"points":["depot:0",[-112,-148],"sprint:12"]},
+    "palaceQuay": {"id":"spb-palace-quay","width":12,"points":["palaceStart:0",[-207,59],[-200,41],[-178,36],"printQuay:2"]},
+    "printerTurn": {"id":"spb-printer-turn","width":12,"points":["carpenter:-1","printOrganizer:1"]},
+    "organizerExit": {"id":"spb-organizer-exit","width":12,"points":["printOrganizer:-1",[-14,164],"tandem:10"]},
+    "northArc": {"id":"spb-north-arc","width":12,"points":["sprint:0",[-202,-179],[-187,-183],[-146,-183],[-128,-177],"sprint:12"]},
+    "sceneStreet": {"id":"spb-scene-street","width":12,"points":["sprint:-1",[-22,-164],"stageStart:0"]},
+    "stageExit": {"id":"spb-stage-exit","width":12,"points":["stageYard:-1","stageStart:0"]},
+    "innerRing": {"id":"spb-inner-ring","width":12,"points":["stageQuay:-1",[113,-65],[98,-60],[76,-60],[56,-69],"stageYard:3"]},
+    "spireLink": {"id":"spb-spire-link","width":12,"points":["tandem:0",[-5,62,2],[-12,74,1.5],[-21,76],[-44,73],"showBypass:0"],"landings":{"1":[0.6,0]}},
+    "finalRise": {"id":"spb-final-rise","width":14,"points":["tandem:-1",[75,155,0.8],[79,170,2.6],[80,189,5.4],[89,205,7],"final:0"],"landings":{"0":[0.75,0],"4":[0,0.54]}},
+    "nevaView": {"id":"spb-neva-view","width":12,"points":["final:-1",[214,89],[211,76],[196,61],[172,52],[113,52],[99,60],[92,79],[92,110],"tandem:-1"]}
+  },
+  "trafficRoutes": [{"id":"spb-civilian-print-loop","path":["palaceStreet:3","printerBypass","-printQuay:5"]}],
+  "signalJunctions": [],
+  "movableBridge": {"roadId":"spb-season-west-bridge-leaf","centerX":-112,"minZ":-4,"maxZ":16,"deckHeight":6.4,"width":16,"approachIds":["spb-season-west-bridge-south","spb-season-west-bridge-north"],"initialClosed":true,"closedSeconds":22,"openSeconds":16},
+  "barriers": [
+    {"x":-26,"z":91,"width":14,"depth":0.7,"rotation":1.5707963267948966},
+    {"x":182,"z":176,"width":18,"depth":0.9,"rotation":1.5707963267948966}
+  ],
+  "parcels": [],
+  "waterAreas": [
+    {"id":"season-neva","points":[{"x":-245,"z":-5},{"x":246,"z":-9},{"x":246,"z":20},{"x":-245,"z":17}]}
+  ],
+  "portSites": [],
+  "landmarks": [
+    {"id":"spb-season-palace","kind":"palace","x":-174,"z":108,"width":42,"depth":17,"rotation":0},
+    {"id":"spb-season-gold-spire","kind":"spire","x":-23,"z":55,"width":17,"depth":19,"rotation":0},
+    {"id":"spb-season-show-stand","kind":"spectator-stand","x":-23,"z":91,"width":13,"depth":4,"rotation":1.5707963267948966},
+    {"id":"spb-season-stage-depot","kind":"depot","x":132,"z":-93,"width":12,"depth":12,"rotation":0}
+  ]
+}

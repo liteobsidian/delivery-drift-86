@@ -24,6 +24,13 @@ export class Effects {
   }),80);
   private shards = Array.from({length:80},()=>({p:new THREE.Vector3(),v:new THREE.Vector3(),life:0}));
   private sparkIndex = 0;
+  private readonly chips = Array.from({ length: 48 }, () => ({
+    p: new THREE.Vector3(), v: new THREE.Vector3(), life: 0, spin: 0, floor: 0, size: 0, rear: false,
+  }));
+  private chipIndex = 0;
+  private glass = new THREE.InstancedMesh(new THREE.TetrahedronGeometry(1),
+    new THREE.MeshStandardMaterial({ roughness: .12, metalness: .22 }), this.chips.length);
+  private chipColor = new THREE.Color();
   private streak = new THREE.Object3D();
   private flare = lightTexture();
   private smoke: Particle[] = [];
@@ -35,7 +42,10 @@ export class Effects {
   constructor() {
     this.sparks.frustumCulled=false;
     this.sparks.count=0;
-    this.group.add(this.trails.group,this.sparks);
+    this.glass.count = 0;
+    this.glass.frustumCulled = false;
+    this.glass.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.group.add(this.trails.group, this.sparks, this.glass);
     this.smokeTex = makeSmokeTexture();
     const geo = new THREE.PlaneGeometry(1, 1);
     for (let i = 0; i < SMOKE; i++) {
@@ -75,8 +85,53 @@ export class Effects {
       p.life=0;
       p.mesh.visible=false;
     }
+    for (const chip of this.chips) chip.life = 0;
+    this.glass.count = 0;
     for(const p of this.shards) p.life=0;
     this.sparks.count=0;
+  }
+
+  breakLens(at: THREE.Vector3, rear: boolean, floor: number, velocity: THREE.Vector3) {
+    for (let i = 0; i < 13; i++) {
+      const chip = this.chips[this.chipIndex++ % this.chips.length];
+      chip.p.copy(at);
+      chip.v.set((Math.random() - .5) * 8, .75 + Math.random() * 3, (Math.random() - .5) * 8);
+      chip.v.addScaledVector(velocity, .35);
+      chip.life = .8 + Math.random() * .65;
+      chip.spin = Math.random() * 30 + 9;
+      chip.size = .018 + Math.random() * .035;
+      chip.rear = rear && i % 4 !== 0;
+      chip.floor = floor + .012;
+    }
+  }
+
+  private updateGlass(dt: number) {
+    let count = 0;
+    for (const chip of this.chips) {
+      if (chip.life <= 0) continue;
+      chip.life -= dt;
+      chip.v.y -= 9.81 * dt;
+      chip.p.addScaledVector(chip.v, dt);
+      if (chip.p.y < chip.floor) {
+        chip.p.y = chip.floor;
+        chip.v.y *= -.32;
+        chip.v.multiplyScalar(.63);
+        chip.spin *= .6;
+      }
+      const angle = chip.life * chip.spin;
+      const size = chip.size * THREE.MathUtils.clamp(chip.life * 5, 0, 1);
+      this.streak.position.copy(chip.p);
+      this.streak.rotation.set(angle, angle * .7, angle * 1.2);
+      this.streak.scale.set(size, size * .2, size * 1.7);
+      this.streak.updateMatrix();
+      this.glass.setMatrixAt(count, this.streak.matrix);
+      this.glass.setColorAt(count++, this.chipColor.setHex(chip.rear ? 0xdf201d : 0xbfe9ff));
+    }
+    this.glass.count = count;
+    if (count) {
+      this.glass.instanceMatrix.needsUpdate = true;
+      this.glass.instanceColor!.needsUpdate = true;
+    }
   }
 
   impact(x:number,y:number,z:number,strength:number) {
@@ -134,6 +189,7 @@ export class Effects {
   }
 
   update(dt: number, camQuat: THREE.Quaternion): void {
+    this.updateGlass(dt);
     let index=0;
     for(const spark of this.shards) {
       if(spark.life<=0) continue;
@@ -188,6 +244,7 @@ export class Effects {
   dispose(): void {
     this.flare.dispose();
     this.sparks.dispose();
+    this.glass.dispose();
     this.smokeTex.dispose();
     this.group.traverse((o) => {
       const mesh = o as THREE.Mesh;

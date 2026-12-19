@@ -1,24 +1,28 @@
-"""Rebuild AE86 wheel assemblies and retain the original body atlas in Blender 4.x."""
-import json
+"""Build the three-door AE86 and its interchangeable wheel assemblies.
+
+blender -b -t 3 --factory-startup --python-exit-code 1 --python scripts/vehicles/prepare-ae86.py
+python3 scripts/vehicles/bake-ae86-wraps.py
+"""
 import math
-import struct
 import sys
 from pathlib import Path
 
+import bmesh
 import bpy
-from mathutils import Vector
 
+sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+from ae86_body import AXLES, TIRE_RADIUS, build_body
+from ae86_details import fit
 from wheel_geometry import lathe, material, mesh
 
 ASSETS = Path(__file__).resolve().parents[2] / "src/assets/vehicles2"
-SOURCE = ASSETS / "ae86.glb"
 OUTPUT = ASSETS / "ae86-rig.glb"
-SOURCE_NODE = "node_fd41c581-4839-4537-9de4-ec14a7e6dde8"
 
-LENGTH = 4.2
-AXLES = {"F": (-1.309, .746), "R": (1.061, .750)}
-TIRE_RADIUS = .338
+# The established wheel profiles below are in the old rig's local dimensions.
+# Fit all four sets, including the stationary caliper, before exporting. Keeping
+# hub transforms rigid also keeps runtime accessory measurements in metres.
+PROFILE_RADIUS = .338
 HALF_WIDTH = .133
 
 
@@ -31,7 +35,26 @@ def node(name, parent=None, location=(0, 0, 0)):
 
 
 def ring(name, parent, side, profile, finish):
-    lathe(name, parent, [(side * x, radius) for x, radius in profile], finish)
+    # Spend the full 36 sections on tires. Small hubs and locknuts do not
+    # need the same tessellation repeated across sixteen rim alternatives.
+    radius = max(r for x,r in profile)
+    segments = 16 if radius < .1 else 24 if radius < .2 else 32
+    points = [(side*x, r*math.cos(i*math.tau/segments), r*math.sin(i*math.tau/segments))
+              for x,r in profile for i in range(segments)]
+    faces = []
+    for j in range(len(profile)):
+        a,b = j*segments, (j+1)*segments % len(points)
+        for i in range(segments):
+            n = (i+1) % segments
+            faces.append((a+i,a+n,b+n,b+i))
+    obj = mesh(name, parent, points, faces, finish, True)
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.use_auto_smooth = True
+    obj.data.auto_smooth_angle = .85
 
 
 def blades(name, parent, side, count, finish, *, split=False):
@@ -58,7 +81,7 @@ def blades(name, parent, side, count, finish, *, split=False):
         faces.extend(tuple(start + j for j in (face if side > 0 else face[::-1])) for face in ends + walls)
     part = mesh(name, parent, vertices, faces, finish)
     bevel = part.modifiers.new("Rounded spoke edges", "BEVEL")
-    bevel.width, bevel.segments = .004, 2
+    bevel.width, bevel.segments = .004, 1
 
 
 def fan_slots(name, parent, side, finish):
@@ -77,7 +100,7 @@ def fan_slots(name, parent, side, finish):
         faces.extend(tuple(start + j for j in (face if side > 0 else face[::-1])) for face in quads)
     part = mesh(name, parent, vertices, faces, finish)
     bevel = part.modifiers.new("Rounded fan edges", "BEVEL")
-    bevel.width, bevel.segments = .003, 2
+    bevel.width, bevel.segments = .003, 1
 
 
 def icebreaker_spokes(name, parent, side, finish):
@@ -96,7 +119,7 @@ def icebreaker_spokes(name, parent, side, finish):
         faces.extend(tuple(start + j for j in face) for face in ends + walls)
     part = mesh(name, parent, vertices, faces, finish, True)
     bevel = part.modifiers.new("Machined spoke shoulders", "BEVEL")
-    bevel.width, bevel.segments = .004, 2
+    bevel.width, bevel.segments = .004, 1
 
 
 def wheel(name, forward, track, side, finishes):
@@ -105,7 +128,7 @@ def wheel(name, forward, track, side, finishes):
     hub = node("hub_center_" + name, carrier)
     lathe("tire_" + name, hub, [
         (-HALF_WIDTH, .234), (-HALF_WIDTH - .002, .276), (-.123, .302),
-        (-.100, .326), (-.078, TIRE_RADIUS), (.078, TIRE_RADIUS),
+        (-.100, .326), (-.078, PROFILE_RADIUS), (.078, PROFILE_RADIUS),
         (.100, .326), (.123, .302), (HALF_WIDTH + .002, .276),
         (HALF_WIDTH, .234), (.113, .221), (-.113, .221),
     ], tire)
@@ -124,8 +147,8 @@ def wheel(name, forward, track, side, finishes):
     for variant, finish in (("factory", graphite), ("mesh", bronze), ("forged", cream), ("icebreaker", ice)):
         rim = node(f"rim_{variant}_{name}", hub)
         ring(f"{variant}_barrel_{name}", rim, side, [
-            (-.110, .206), (-.107, .223), (.111, .224), (.126, .235),
-            (.131, .230), (.131, .217), (.111, .212), (-.095, .206),
+            (-.110, .206), (-.107, .223), (.126, .235),
+            (.131, .230), (.131, .217), (.111, .212),
         ], finish)
         hub_finish = silver if variant == "factory" else finish
         ring(f"{variant}_hub_{name}", rim, side,
@@ -145,135 +168,19 @@ def wheel(name, forward, track, side, finishes):
             blades(f"{variant}_blades_{name}", rim, side, 12 if variant == "mesh" else 5,
                    finish, split=variant == "mesh")
 
-
-def rear_wheelhouse(name, forward, side, finish):
-    """Keep the original rear arches opaque after removing the baked tires."""
-    segments, radius = 36, .374
-    sections = ((.51, 109), (.70, 105), (.87, 97))
-    vertices = []
-    for column, (depth, sweep) in enumerate(sections):
-        for i in range(segments + 1):
-            fraction = 2 * i / segments - 1
-            angle = math.radians(sweep * fraction)
-            # Move the low outer corners behind the rocker and bumper.
-            inset = .07 * abs(fraction) ** 6 if column == 2 else 0
-            vertices.append((side * (depth - inset), -forward + radius * math.sin(angle),
-                             TIRE_RADIUS + radius * math.cos(angle)))
-    stride = segments + 1
-    faces = [tuple(range(stride))]
-    for column in range(len(sections) - 1):
-        start = column * stride
-        faces.extend((i, i + stride, i + stride + 1, i + 1) for i in range(start, start + segments))
-    mesh("wheelhouse_" + name, None, vertices, faces, finish, True)
-
-
-def chassis(source):
-    data = source.data
-    source_uv = data.uv_layers.active.data
-    points = [source.matrix_world @ vertex.co for vertex in data.vertices]
-    points = [Vector((-point.y, point.x, point.z)) for point in points]
-    minimum = Vector(tuple(min(point[axis] for point in points) for axis in range(3)))
-    maximum = Vector(tuple(max(point[axis] for point in points) for axis in range(3)))
-    origin = (minimum + maximum) / 2
-    origin.z = minimum.z
-    points = [(point - origin) * (LENGTH / (maximum.y - minimum.y)) for point in points]
-
-    # Front wheels already exist as two disconnected parts when positions on
-    # their UV chart seams are treated as the same vertex. Rear wheels share
-    # vertices with the underbody and need a radial cut within the black trim.
-    keys = [tuple(round(float(axis), 5) for axis in point) for point in points]
-    neighbors = {key: set() for key in keys}
-    for face in data.polygons:
-        corners = {keys[index] for index in face.vertices}
-        for key in corners:
-            neighbors[key].update(corners)
-    pending = set(neighbors)
-    front_parts = []
-    while pending:
-        stack = [pending.pop()]
-        part = set(stack)
-        while stack:
-            adjacent = neighbors[stack.pop()] & pending
-            part.update(adjacent)
-            pending.difference_update(adjacent)
-            stack.extend(adjacent)
-        if 200 < len(part) < 400 and all(y > .95 and z < .72 and abs(x) > .58 for x, y, z in part):
-            front_parts.append(part)
-    assert len(front_parts) == 2, "Unexpected AE86 front wheel islands"
-    front_wheels = front_parts[0] | front_parts[1]
-
-    def wheel_face(face):
-        if all(keys[index] in front_wheels for index in face.vertices):
-            return True
-        vertices = [points[index] for index in face.vertices]
-        rear, _ = AXLES["R"]
-        return all(abs(point.x) > .548 and math.hypot(point.y + rear, point.z - .343) < .366
-                   for point in vertices)
-
-    faces = [face for face in data.polygons if face.area > 1e-13 and not wheel_face(face)]
-    removed = len(data.polygons) - len(faces)
-    assert 2900 < removed < 3100, f"Unexpected AE86 wheel cut: {removed}"
-    used = sorted({index for face in faces for index in face.vertices})
-    remap = {index: new_index for new_index, index in enumerate(used)}
-    body = mesh("chassis", None, [points[index] for index in used],
-                [tuple(remap[index] for index in face.vertices) for face in faces], data.materials[0], True)
-    new_uv = body.data.uv_layers.new(name=data.uv_layers.active.name)
-    for before, after in zip(faces, body.data.polygons):
-        for old_loop, new_loop in zip(before.loop_indices, after.loop_indices):
-            new_uv.data[new_loop].uv = source_uv[old_loop].uv
-    bpy.data.objects.remove(source, do_unlink=True)
-    print(f"AE86: retained {len(faces)} chassis triangles, removed {removed} baked/wheel triangles")
-
-
-def primitive(data, node_name):
-    json_size, = struct.unpack_from("<I", data, 12)
-    model = json.loads(data[20:20 + json_size])
-    matched = next(obj for obj in model["nodes"] if obj["name"] == node_name)
-    (part,) = model["meshes"][matched["mesh"]]["primitives"]
-    return model, part["attributes"], 28 + json_size
-
-
-def layout(model, offset, index, stride):
-    item = model["accessors"][index]
-    view = model["bufferViews"][item["bufferView"]]
-    assert item["componentType"] == 5126 and view.get("byteStride", stride) == stride
-    return offset + view.get("byteOffset", 0) + item.get("byteOffset", 0), item["count"]
-
-
-def preserve_source_normals():
-    """Restore authored normals on every surviving UV vertex."""
-    src = SOURCE.read_bytes()
-    baked = bytearray(OUTPUT.read_bytes())
-    original, attrs, original_offset = primitive(src, SOURCE_NODE)
-    rig, rig_attrs, rig_offset = primitive(baked, "chassis")
-    read_uv = struct.Struct("<2f")
-    io_normal = struct.Struct("<3f")
-
-    def uv_key(data, offset):
-        return tuple(round(value, 6) for value in read_uv.unpack_from(data, offset))
-
-    uv_start, count = layout(original, original_offset, attrs["TEXCOORD_0"], 8)
-    normal_start, normal_count = layout(original, original_offset, attrs["NORMAL"], 12)
-    assert count == normal_count
-    normals = {}
-    for i in range(count):
-        x, y, z = io_normal.unpack_from(src, normal_start + i * 12)
-        normals[uv_key(src, uv_start + i * 8)] = (z, y, -x)
-    assert len(normals) == count, "AE86 UVs no longer identify unique source vertices"
-
-    uv_start, count = layout(rig, rig_offset, rig_attrs["TEXCOORD_0"], 8)
-    normal_start, normal_count = layout(rig, rig_offset, rig_attrs["NORMAL"], 12)
-    assert count == normal_count
-    for i in range(count):
-        normal = normals[uv_key(baked, uv_start + i * 8)]
-        io_normal.pack_into(baked, normal_start + i * 12, *normal)
-    OUTPUT.write_bytes(baked)
+    for subpart in carrier.children_recursive:
+        if subpart.type == "MESH":
+            for vertex in subpart.data.vertices:
+                vertex.co.x *= .105 / HALF_WIDTH
+                vertex.co.y *= TIRE_RADIUS / PROFILE_RADIUS
+                vertex.co.z *= TIRE_RADIUS / PROFILE_RADIUS
 
 
 def prepare():
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    bpy.ops.import_scene.gltf(filepath=str(SOURCE))
-    chassis(next(obj for obj in bpy.context.scene.objects if obj.type == "MESH"))
+    body = build_body()
+    fit(body)
+    body.emit()
     finishes = (
         material("tire_rubber", (.018, .020, .025), .02, .87),
         material("factory_graphite", (.090, .097, .109), .55, .39),
@@ -285,16 +192,12 @@ def prepare():
         material("icebreaker_steel", (.16, .37, .44), .63, .30),
         material("icebreaker_copper", (.72, .29, .12), .56, .34),
     )
-    liner = material("wheelhouse_liner", (.013, .015, .018), 0, .94)
     for axle, (forward, track) in AXLES.items():
         for corner, side in (("L", -1), ("R", 1)):
             name = axle + corner
             wheel(name, forward, track, side, finishes)
-            if axle == "R":
-                rear_wheelhouse(name, forward, side, liner)
     bpy.ops.export_scene.gltf(filepath=str(OUTPUT), export_format="GLB", export_apply=True,
                               export_yup=True, export_animations=False)
-    preserve_source_normals()
 
 
 if __name__ == "__main__":

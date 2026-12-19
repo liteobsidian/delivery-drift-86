@@ -8,7 +8,7 @@ import { closeSeasonAttempt } from "../missions/season-storage";
 import type { ActiveSeasonAttempt, ProfileRepository } from "../profile/repository";
 import type { ProfileStore } from "../storage";
 import { projectDeliverySectors, projectJournal } from "../story/journal";
-import { homeArt, location as sceneLocation } from "../story/media";
+import { courtyardArt, homeArt, location as sceneLocation } from "../story/media";
 import { StoryPlayer } from "../story/player";
 import type { SceneId } from "../story/types";
 import type { GameScreen } from "../types";
@@ -22,12 +22,15 @@ import { recordDetails } from "../retention";
 import { balance } from "../profile/model";
 import { cityProgress, instrumentIcon } from "./instruments";
 import { CARS, SEASON_STARTER_CAR, WORLD_MAPS } from "../config";
-import courtyardArt from "../../assets/ui/courtyard-dispatch.webp";
 import wordmarkArt from "../../assets/ui/delivery-drift-wordmark.webp";
 
 type Board = "work" | "club";
 type PhoneTab = "messages" | "scenes" | "receipts" | "archive";
-export type SeasonPage = "season" | "season-work" | "season-club" | "season-career" | "season-phone" | "season-scene" | "season-epilogue" | "season-credits";
+const seasonPages = ["season", "season-work", "season-club", "season-career", "season-phone", "season-scene", "season-epilogue", "season-credits"] as const;
+export type SeasonPage = typeof seasonPages[number];
+export function isSeasonPage(screen: GameScreen): screen is SeasonPage {
+  return (seasonPages as readonly GameScreen[]).includes(screen);
+}
 type SavedResult = NonNullable<Awaited<ReturnType<ProfileRepository["latestResult"]>>>;
 
 export interface SeasonNavigationPort {
@@ -63,8 +66,11 @@ export class SeasonNavigation {
   constructor(private root: HTMLElement, private store: ProfileStore, private port: SeasonNavigationPort) {
     this.commands = new SeasonCommands(store);
     this.story = new StoryPlayer(root, () => store.snapshot, command => this.commands.writeStory(command),
-      complete => (complete ? this.sceneDone : this.sceneBack)(), () => port.screen() === "season-scene", id => port.storyCue(id));
+      complete => (complete ? this.sceneDone : this.sceneBack)(), () => this.port.screen() === "season-scene", id => this.port.storyCue(id));
   }
+
+  // The renderer takes control without recreating the active page or story.
+  connect(port: SeasonNavigationPort): void { this.port = port; }
 
   get backFromBrief() { return this.briefOrigin; }
   get backFromOffice() { return this.officeOrigin; }
@@ -178,9 +184,12 @@ export class SeasonNavigation {
     bar.append(funds);
     section.append(bar);
     section.querySelector(".shift-context")!.prepend(instrumentIcon("pin"));
-    const courtyard = home.city.cityId === "krasnodar" ? courtyardArt : undefined;
+    const courtyard = home.city.cityId === "krasnodar" ? courtyardArt() : undefined;
     const art = optionalImage(courtyard ?? homeArt(home.city.id), "shift-home-art", homeArt(home.city.id));
-    if (art) section.prepend(art);
+    if (art) {
+      art.fetchPriority = "high";
+      section.prepend(art);
+    }
     const wordmark = optionalImage(wordmarkArt, "dispatch-wordmark");
     const title = section.querySelector(".shift-title")!;
     if (wordmark) {

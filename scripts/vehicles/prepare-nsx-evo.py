@@ -1,4 +1,4 @@
-"""Separate the NSX and Evo wheel assemblies and clear their wheel openings."""
+"""Prepare the NSX and Evo bodywork, wheel openings and articulated wheels."""
 import math
 import sys
 from pathlib import Path
@@ -10,6 +10,7 @@ from mathutils import Matrix
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from wheel_geometry import material, mesh, wheel
+from nsx_evo_details import finish_body
 
 MODELS = HERE.parents[1] / "src/assets/vehicles2"
 # Measured on orthographic renders of the original in its game frame.
@@ -83,8 +84,8 @@ def wheelhouse(corner, axle, side, radius, outside, liner_material):
                              radius + radial * math.cos(angle)))
     faces = [(base + i, base + i + 1, base + stride + i + 1, base + stride + i)
              for base in (0, stride) for i in range(steps)]
-    vertices.extend(((vertices[steps][0], -axle + .29, .10),
-                     (vertices[0][0], -axle - .29, .10)))
+    vertices.extend(((vertices[steps][0], -axle + .29, .184),
+                     (vertices[0][0], -axle - .29, .184)))
     faces.append(tuple(range(stride)) + (len(vertices) - 2, len(vertices) - 1))
     faces = [face[::-1] if side < 0 else face for face in faces]
     mesh("wheel_well_" + corner, None, vertices, faces, liner_material, smooth=True)
@@ -254,6 +255,7 @@ def prepare(name):
             wheelhouse(end + corner, axle, side, radius, outside, liner)
     if name == "nsx":
         fit_nsx_popups()
+    finish_body(name)
     bpy.ops.export_scene.gltf(filepath=str(MODELS / f"{name}-rig.glb"), export_format="GLB",
                               export_apply=True, export_yup=True, export_animations=False)
     print(f"{name}: removed {len(deleted)} baked wheel polygons")

@@ -131,3 +131,9 @@ export function canUnlockCar(car: CarSpec, profile: Profile): boolean {
 export function medalRank(medal: MedalTier | null): number {
   return medal === "gold" ? 3 : medal === "silver" ? 2 : medal === "bronze" ? 1 : 0;
 }
+
+export function radioMedal(score: number): MedalTier | null {
+  if (score >= 1250) return "gold";
+  if (score >= 1040) return "silver";
+  return score >= 600 ? "bronze" : null;
+}

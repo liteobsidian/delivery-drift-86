@@ -1,4 +1,4 @@
-"""Rebuild the Skyline wheel assemblies and refine the painted body in Blender 4.x."""
+"""Fit Skyline glass, trim and wheel assemblies and refine the painted body in Blender 4.x."""
 import json
 import math
 import struct
@@ -11,6 +11,7 @@ from mathutils import Matrix, Vector
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from wheel_geometry import material, mesh, wheel
+from s15_r34_trim import fit_exterior
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "src/assets/vehicles2"
@@ -337,6 +338,7 @@ def prepare():
     recess_walls(chassis.data)
     normals = source_normals()
     fair_panels(chassis.data, rgb, normals)
+    fit_exterior(chassis, skyline=True)
     tire = material("tire_rubber", (.021, .023, .030), .04, .83)
     aluminum = material("rim_alloy", (.32, .36, .44), .63, .28)
     bronze = material("rim_bronze", (.55, .28, .088), .67, .28)

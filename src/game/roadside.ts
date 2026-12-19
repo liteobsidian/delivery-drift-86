@@ -1,7 +1,7 @@
 import * as THREE from "three";
-import type { World } from "./world";
+import { mulberry32, type World } from "./world";
 import type { CityPoint } from "./map-layouts";
-import { pointInPolygon } from "./city-building-layout";
+import { CITY_STYLE } from "./city-style";
 
 const portraits = [
   new URL("../assets/roadside/flag-motion.webp", import.meta.url),
@@ -13,48 +13,40 @@ const portraits = [
 interface Site extends CityPoint {
   yaw: number;
   span: number;
+  opposite?: CityPoint;
 }
 function sites(world: World) {
   const points: Site[] = [];
-  const { bounds, roads, waterAreas } = world.layout;
+  const { roads } = world.layout;
   for (const road of roads)
     for (let i = 1; i < road.points.length; i++) {
+      if (road.elevations?.[i - 1] || road.elevations?.[i]) continue;
       const a = road.points[i - 1],
         b = road.points[i];
       const dx = b.x - a.x,
         dz = b.z - a.z,
         length = Math.hypot(dx, dz);
-      for (let d = Math.min(6, length / 2); d < length; d += 17)
+      for (let d = Math.min(6, length / 2); d < length; d += 17) {
+        let other: Site | undefined;
         for (const side of [-1, 1]) {
           const offset = side * (road.width / 2 + 2.4);
           const x = a.x + (dx * d - dz * offset) / length,
             z = a.z + (dz * d + dx * offset) / length;
-          if (
-            x < bounds.minX + 2 ||
-            x > bounds.maxX - 2 ||
-            z < bounds.minZ + 2 ||
-            z > bounds.maxZ - 2
-          )
-            continue;
-          if (world.isOnRoad(x, z) || world.nearestRoadDist(x, z) < 1.4 || world.rampAt(x, z)) continue;
-          if (
-            world.buildings.some(
-              (b) =>
-                x > b.minX - 1.5 &&
-                x < b.maxX + 1.5 &&
-                z > b.minZ - 1.5 &&
-                z < b.maxZ + 1.5,
-            )
-          )
-            continue;
-          if (waterAreas.some((w) => pointInPolygon(x, z, w.points))) continue;
-          points.push({
+          if (!world.scenery.clear("sign", x, z)) continue;
+          const point: Site = {
             x,
             z,
             yaw: Math.atan2(-dz * side, dx * side),
             span: road.width + 4.8,
-          });
+          };
+          if (other) {
+            point.opposite = { x: other.x, z: other.z };
+            other.opposite = { x, z };
+          }
+          points.push(point);
+          other = point;
         }
+      }
     }
   return points;
 }
@@ -91,11 +83,12 @@ export class Roadside {
     [];
   private time = 0;
 
-  private sign(p: Site, overhead: boolean, japanese: boolean) {
+  private sign(p: Site, opposite: CityPoint | undefined, japanese: boolean) {
     const group = new THREE.Group();
     group.position.set(p.x, 0, p.z);
     group.rotation.y = p.yaw;
     const feet: CityPoint[] = [p];
+    const overhead = !!opposite;
     const width = overhead ? p.span : 1.5;
     const height = overhead ? 5.7 : 1.15;
     const support = (z: number) => {
@@ -105,12 +98,9 @@ export class Roadside {
       group.add(pole);
     };
     support(0);
-    if (overhead) {
+    if (opposite) {
       support(-width);
-      feet.push({
-        x: p.x - width * Math.sin(p.yaw),
-        z: p.z - width * Math.cos(p.yaw),
-      });
+      feet.push(opposite);
     }
     const label = japanese
       ? overhead
@@ -139,8 +129,9 @@ export class Roadside {
     const points = this.cache.get(world) ?? sites(world);
     this.cache.set(world, points);
     const shuffled = [...points];
+    const random = mulberry32(CITY_STYLE[world.mapId].seed + 37);
     for (let i = shuffled.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
+      const j = Math.floor(random() * (i + 1));
       [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
     }
     const distance = (a: CityPoint, b: CityPoint) =>
@@ -157,9 +148,9 @@ export class Roadside {
         );
       })
       .sort((a, b) => distance(a, start) - distance(b, start));
-    const occupied: Site[] = [];
+    const occupied: CityPoint[] = [];
     const japanese = world.mapId === "tokyo" || world.mapId === "yokohama";
-    const variant = Math.floor(Math.random() * 2);
+    const variant = Math.floor(random() * 2);
     for (const p of [...ahead, ...shuffled]) {
       if (occupied.some((q) => distance(p, q) < 27)) continue;
       const id = (japanese ? 0 : 2) + ((variant + occupied.length) % 2);
@@ -185,19 +176,18 @@ export class Roadside {
       occupied.push(p);
       if (occupied.length >= 14) break;
     }
-    for (const p of shuffled) {
-      if (occupied.some((q) => distance(p, q) < 9)) continue;
-      const opposite = {
-        x: p.x - p.span * Math.sin(p.yaw),
-        z: p.z - p.span * Math.cos(p.yaw),
-      };
-      const overhead =
-        this.props.length % 5 === 0 &&
-        points.some((q) => distance(q, opposite) < 0.1) &&
-        occupied.every((q) => distance(q, opposite) > 7);
-      this.sign(p, overhead, japanese);
-      occupied.push(p);
-      if (this.props.length >= 32) break;
+    // Paired sites are scarce along developed streets. Reserve both feet
+    // before distributing the single-post boards down the remaining verge.
+    for (const overhead of [true, false]) {
+      for (const p of shuffled) {
+        const opposite = overhead ? p.opposite : undefined;
+        if (overhead && (!opposite || occupied.some(q => distance(q, opposite) < 9))) continue;
+        if (occupied.some(q => distance(p, q) < 9)) continue;
+        this.sign(p, opposite, japanese);
+        occupied.push(p);
+        if (opposite) occupied.push(opposite);
+        if (this.props.length >= (overhead ? 7 : 32)) break;
+      }
     }
   }
 
@@ -222,15 +212,11 @@ export class Roadside {
         prop.object.rotation.z = (prop.fall * prop.fall * Math.PI) / 2;
         if (prop.fall === 1) prop.object.visible = false;
       } else if (
-        canHit &&
+        canHit && dt > 0 && lengthSq > 0 &&
         prop.feet.some((p) => {
-          const t = lengthSq
-            ? THREE.MathUtils.clamp(
-                ((p.x - previous.x) * dx + (p.z - previous.z) * dz) / lengthSq,
-                0,
-                1,
-              )
-            : 0;
+          const t = THREE.MathUtils.clamp(
+            ((p.x - previous.x) * dx + (p.z - previous.z) * dz) / lengthSq, 0, 1,
+          );
           return (
             Math.hypot(previous.x + t * dx - p.x, previous.z + t * dz - p.z) <
             1.2

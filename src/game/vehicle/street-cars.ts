@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries, toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { vehicleOptics, type Civilian } from "./optics";
+import { vehicleOptics, writeStreetBeams, type Civilian } from "./optics";
 
 // Longitudinal mounting planes differ even on the two saloons.
 const trim: Record<
@@ -67,28 +67,38 @@ function detail(key: Civilian) {
   );
 }
 
-function roadLight() {
+function roadLight(optics: THREE.Mesh) {
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     vertexShader: `
+      attribute vec3 leftBeam, rightBeam;
+      varying vec3 leftOrigin, rightOrigin;
       varying vec2 ground;
       void main(){
+        leftOrigin = leftBeam;
+        rightOrigin = rightBeam;
         ground = position.xy;
         gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
       }`,
     fragmentShader: `
+      varying vec3 leftOrigin, rightOrigin;
       varying vec2 ground;
+      float cone(vec3 lamp, float z){
+        float distanceFromLamp = z - lamp.y;
+        float along = clamp(distanceFromLamp*.17,0.,1.);
+        float fade = 1.-smoothstep(.0,.56+along*1.35,abs(ground.x-lamp.x));
+        return lamp.z * fade * smoothstep(-.05,.7,distanceFromLamp) * (1.-along);
+      }
       void main(){
         float z=ground.y+3.;
         float shade = 1.-smoothstep(.72,1.15,length(pow(abs(vec2(ground.x/1.26,z/2.5)),vec2(2.))));
-        float along=clamp((z-2.)*.17,0.,1.);
-        float edge=abs(abs(ground.x)-.62);
-        float beam=(1.-smoothstep(.0,.56+along*1.35,edge))*smoothstep(1.95,2.7,z)*(1.-along);
+        float beam=max(cone(leftOrigin,z),cone(rightOrigin,z));
         gl_FragColor = vec4(vec3(.74,.87,1.)*beam, max(shade*.68,beam*.36));
       }`,
   });
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(6, 11), mat);
+  writeStreetBeams(mesh.geometry, optics);
   mesh.name = "traffic-shadow";
   mesh.rotation.x = -Math.PI / 2;
   mesh.position.set(0, 0.039, -3);
@@ -98,7 +108,8 @@ function roadLight() {
 export function streetCar(root: THREE.Group, key: Civilian | "police") {
   const model = new THREE.Group();
   model.name = "street-car";
-  model.add(root, vehicleOptics(key), roadLight());
+  const optics = vehicleOptics(key);
+  model.add(root, optics, roadLight(optics));
   if (key !== "police") {
     root.traverse((node) => {
       if (!(node instanceof THREE.Mesh) || !node.geometry.attributes.color) return;

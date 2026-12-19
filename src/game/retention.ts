@@ -1,8 +1,7 @@
 import { CARS, WORLD_MAPS } from "./config";
 import { sampleDeliveryDestination } from "./delivery-routing";
 import { cityLayoutFor } from "./map-layouts";
-import { driftMedal, medalRank, timeAttackCourse, timeAttackMedal, type TimeAttackCourse } from "./modes";
-import { radioMedal } from "./radio-silence";
+import { radioMedal, driftMedal, medalRank, timeAttackCourse, timeAttackMedal, type TimeAttackCourse } from "./modes";
 import { careerFinals } from "./career-routes";
 import { sanitizeLapSplits } from "./lap-splits";
 import { MAP_IDS, type ActivityMode, type MapId, type Profile } from "./types";

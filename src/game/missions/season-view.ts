@@ -6,8 +6,7 @@ import { PILOTS } from "./content/manifest";
 import { STARTER_CAR_ID } from "../garage/catalog";
 import { publishedCity } from "./content/registry";
 import { button, element, optionalImage } from "../ui/elements";
-import { homeArt } from "../story/media";
-import courtyardArt from "../../assets/ui/courtyard-dispatch.webp";
+import { courtyardArt, homeArt } from "../story/media";
 import { publishedCard } from "../ui/models";
 import { appendCompetitionReport } from "../race/competition-report";
 import type { ConfirmedReceipt } from "../profile/settlement";
@@ -69,7 +68,7 @@ export function renderSeasonBrief(root: HTMLElement, card: SeasonCard, busy: boo
     notes.after(assistance);
     const city = publishedCity(card.route.mapId);
     root.querySelector("[data-brief-city]")!.textContent = city?.name ?? "";
-    const art = optionalImage(card.route.mapId === "krasnodar" ? courtyardArt : city && homeArt(city.id), "dispatch-route-art");
+    const art = optionalImage(card.route.mapId === "krasnodar" ? courtyardArt() : city && homeArt(city.id), "dispatch-route-art");
     if (art) {
       const photo = root.querySelector(".dispatch-brief-photo")!;
       photo.append(art);

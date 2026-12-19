@@ -1,12 +1,16 @@
-"""Rebuild the four wheel assemblies of the RX-7 FD source GLB in Blender 4.x."""
+"""Rebuild the RX-7 FD bodywork, glazing and wheel assemblies in Blender 4.x."""
 import json
 import math
 import struct
+import sys
 from collections import Counter
 from pathlib import Path
 
 import bpy
 from mathutils import Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rx7_body import bodywork, fair_body, lid_normal
 
 ASSETS = Path(__file__).resolve().parents[2] / "src/assets/vehicles2"
 SOURCE = ASSETS / "rx7.glb"
@@ -225,6 +229,7 @@ def chassis(source):
     removed = set(removed)
     faces = [face for face in data.polygons if face.index not in removed and face.area > 1e-13]
     fair_front_arches(points, faces)
+    fair_body(points)
     used = sorted({index for face in faces for index in face.vertices})
     remap = {index: new_index for new_index, index in enumerate(used)}
     result = mesh("chassis", None, [points[index] for index in used],
@@ -235,6 +240,7 @@ def chassis(source):
             new_uv.data[new_loop].uv = source_uv[old_loop].uv
     bpy.data.objects.remove(source, do_unlink=True)
     print(f"Removed {len(removed)} baked wheel polygons and retained {len(faces)} chassis polygons")
+    return result
 
 
 def read_primitive(data, node_name):
@@ -279,8 +285,10 @@ def preserve_source_normals():
     uv_start, count = accessor_layout(rig, rig_offset, rig_attrs["TEXCOORD_0"], 8)
     normal_start, normal_count = accessor_layout(rig, rig_offset, rig_attrs["NORMAL"], 12)
     assert count == normal_count
+    positions, _ = accessor_layout(rig, rig_offset, rig_attrs["POSITION"], 12)
     for index in range(count):
         normal = normals[uv_key(baked, uv_start + index * 8)]
+        normal = lid_normal(pack_normal.unpack_from(baked, positions + 12 * index), normal)
         pack_normal.pack_into(baked, normal_start + index * 12, *normal)
     OUTPUT.write_bytes(baked)
 
@@ -289,7 +297,7 @@ def prepare():
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=str(SOURCE))
     source = next(obj for obj in bpy.context.scene.objects if obj.type == "MESH")
-    chassis(source)
+    bodywork(chassis(source), mesh, material)
     materials = (
         material("tire_rubber", (.014, .016, .020), .02, .86),
         material("rim_alloy", (.47, .50, .55), .61, .34),

@@ -1,5 +1,4 @@
 import { cityLayoutFor, type CityPoint } from "./map-layouts";
-import type { MedalTier } from "./modes";
 import { buildRouteData, routePose, type RouteData } from "./traffic";
 import type { MapId } from "./types";
 
@@ -115,8 +114,4 @@ export function radioScore(packets: number, timeLeft: number, carHealth: number)
   return 600 + packets * 120 + Math.round(Math.max(0, timeLeft) * 3) + Math.round(carHealth * 2);
 }
 
-export function radioMedal(score: number): MedalTier | null {
-  if (score >= 1250) return "gold";
-  if (score >= 1040) return "silver";
-  return score >= 600 ? "bronze" : null;
-}
+export { radioMedal } from "./modes";

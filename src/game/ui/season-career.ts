@@ -5,9 +5,8 @@ import { getMissionAccess } from "../missions/campaign";
 import type { CityId } from "../missions/content/manifest";
 import { PUBLISHED_CONTENT } from "../missions/content/registry";
 import type { MissionFamily } from "../missions/types";
-import { homeArt } from "../story/media";
+import { courtyardArt, homeArt } from "../story/media";
 import type { SeasonProfile } from "../profile/model";
-import courtyardArt from "../../assets/ui/courtyard-dispatch.webp";
 import { button, element, optionalImage } from "./elements";
 
 const families: Record<MissionFamily, string> = { delivery: "Доставка", sprint: "Спринт", tandem: "Тандем" };
@@ -82,7 +81,7 @@ export function renderSeasonCareer(
     const index = PUBLISHED_CONTENT.findIndex((entry) => entry.cityId === selection.city);
     const city = PUBLISHED_CONTENT[index];
     tabs.forEach((tab, i) => tab.setAttribute("aria-pressed", String(i === index)));
-    const fallback = city.cityId === "krasnodar" ? courtyardArt : homeArt(city.id);
+    const fallback = city.cityId === "krasnodar" ? courtyardArt() : homeArt(city.id);
     const art = optionalImage(cityArt[`../../assets/ui/career-${city.cityId}.webp`] ?? fallback, "", fallback);
     artwork.replaceChildren(...(art ? [art] : []));
     const cards = city.storyCards;

@@ -1,4 +1,5 @@
-import { Game } from "./game";
+import { SeasonLobby } from "./ui/lobby";
+import type { Game } from "./game";
 import { PRODUCTION_SEASON } from "./ui/models";
 import { ProfileStore } from "./storage";
 import { ProfileRepository, type ProfileEnvelope, type ProfileLoad } from "./profile/repository";
@@ -21,6 +22,7 @@ export function startGame(canvas: HTMLCanvasElement): void {
   const progress = document.querySelector<HTMLProgressElement>("#startup-progress")!;
   const action = document.querySelector<HTMLButtonElement>("#startup-action")!;
   let game: Game | undefined;
+  let lobby: SeasonLobby | undefined;
   let repository: ProfileRepository | undefined;
   const recovery = document.createElement("section");
   recovery.className = "startup-recovery";
@@ -45,6 +47,7 @@ export function startGame(canvas: HTMLCanvasElement): void {
     if (isPortrait()) {
       if (ready && !suspended) {
         game?.suspendForRotation();
+        lobby?.suspend();
         suspended = true;
       }
       if (!turn.matches(":modal")) {
@@ -85,6 +88,8 @@ export function startGame(canvas: HTMLCanvasElement): void {
     if (signal.aborted) return;
     console.error("Game startup failed", error);
     game?.dispose();
+    lobby?.dispose();
+    lobby = undefined;
     game = undefined;
     root.inert = true;
     loading.hidden = false;
@@ -163,8 +168,7 @@ export function startGame(canvas: HTMLCanvasElement): void {
 
     try {
       repository ??= new ProfileRepository();
-      let loaded = recoverySource ? await repository.initializeFromLegacy(recoverySource) : await repository.load();
-      if (loaded.kind === "new") loaded = await repository.createProfile();
+      const loaded = recoverySource ? await repository.initializeFromLegacy(recoverySource) : await repository.createProfile();
       if (signal.aborted) return;
       if (loaded.kind !== "ready") {
         showRecovery(loaded);
@@ -172,6 +176,52 @@ export function startGame(canvas: HTMLCanvasElement): void {
         return;
       }
       const store = new ProfileStore(repository, loaded.snapshot);
+      const loadEngine = () => import("./game");
+      if (PRODUCTION_SEASON && import.meta.env.PROD && import.meta.env.MODE !== "verification") {
+        let opening = false;
+        lobby = new SeasonLobby(overlay, store, async action => {
+          if (opening || !lobby || signal.aborted) return;
+          opening = true;
+          root.inert = true;
+          const showProgress = window.setTimeout(() => {
+            status.textContent = "Готовим выезд…";
+            loading.hidden = false;
+          }, 150);
+          try {
+            const { Game } = await loadEngine();
+            if (signal.aborted || !lobby) return;
+            const entry = lobby;
+            game = new Game(canvas, () => {}, store, entry);
+            lobby = undefined;
+            if (loaded.migrated) game.notifyLegacyImport();
+            if (isPortrait()) game.suspendForRotation();
+            else game.start();
+            loading.hidden = true;
+            root.inert = false;
+            window.clearTimeout(showProgress);
+            await action(entry.port!);
+          } catch (error) {
+            fail(error);
+          } finally {
+            window.clearTimeout(showProgress);
+          }
+        });
+        ready = true;
+        loading.hidden = true;
+        root.inert = false;
+        if (!isPortrait()) focusInitialButton();
+        syncOrientation();
+        // Let the home art win the first network slot. An immediate action uses
+        // the very same module promise even if the image has not loaded yet.
+        const art = overlay.querySelector<HTMLImageElement>(".shift-home-art");
+        const warm = () => { if (lobby && !signal.aborted) void loadEngine().catch(() => {}); };
+        if (art && !art.complete) void art.decode().then(warm, warm);
+        else warm();
+        await released;
+        return;
+      }
+      const { Game } = await loadEngine();
+      if (signal.aborted) { store.dispose(); return; }
       game = new Game(canvas, (finished, total) => {
         if (signal.aborted || loading.hidden) return;
         if (finished === 0) status.textContent = "Загружаем модели…";
@@ -242,6 +292,8 @@ export function startGame(canvas: HTMLCanvasElement): void {
     turn.close();
     window.clearTimeout(slowTimer);
     game?.dispose();
+    lobby?.dispose();
+    lobby = undefined;
     repository?.close();
     recovery.remove();
     waiting.remove();
@@ -253,7 +305,7 @@ export function startGame(canvas: HTMLCanvasElement): void {
 
   loading.hidden = false;
   root.inert = true;
-  // Let React finish its development mount/cleanup cycle before taking the tab lock.
+  // An immediate stop must not leave a pending tab lock.
   queueMicrotask(() => {
     if (signal.aborted) return;
     if (locks) acquire(false);

@@ -86,6 +86,7 @@ export function buildElevatedRoads(
         );
     }
     for (const end of [0, sections.length - 1]) {
+      if (end === 0 ? road.joints?.start : road.joints?.end) continue;
       const y = elevations[end];
       if (y <= 0) continue;
       const bottom = openSpans?.includes(spans[end === 0 ? 0 : end - 1]) ? Math.max(-0.02, y - 0.7) : -0.02;

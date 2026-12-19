@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { cityLayoutFor, isOnLayoutRoad } from "./map-layouts";
 import { MAP_IDS } from "./types";
 import { Traffic, trafficLanePosition, smoothedRouteTangent, type RouteData } from "./traffic";
@@ -22,6 +22,55 @@ function makeTraffic(): Traffic {
 }
 
 describe("NPC traffic regressions", () => {
+  it("uses prepared templates without discarding placeholders and releases replaced models once", () => {
+    const world = { layout: cityLayoutFor("tokyo"), lights: [] } as unknown as World;
+    const taxi = new THREE.Mesh(new THREE.BoxGeometry());
+    const van = new THREE.Mesh(new THREE.BoxGeometry());
+    const models = [new THREE.Group().add(taxi), new THREE.Group().add(van)];
+    const disposed = vi.spyOn(THREE.BufferGeometry.prototype, "dispose");
+    try {
+      const traffic = new Traffic(world, undefined, models);
+      expect(disposed).not.toHaveBeenCalled();
+      for (const [i, slot] of traffic.group.children.entries()) {
+        const clone = slot.children[0];
+        expect(clone).toBeInstanceOf(THREE.Group);
+        expect(clone).not.toBe(models[i % 2]);
+        expect((clone.children[0] as THREE.Mesh).geometry).toBe(i % 2 ? van.geometry : taxi.geometry);
+      }
+      traffic.setCarModels([models[1]]);
+      expect(disposed.mock.contexts).toEqual([taxi.geometry]);
+      traffic.dispose();
+      expect(disposed.mock.contexts).toEqual([taxi.geometry, van.geometry]);
+    } finally {
+      disposed.mockRestore();
+    }
+  });
+
+  it("matches late installation for spawns, replay IDs and bumper contacts", () => {
+    const world = { layout: cityLayoutFor("tokyo"), lights: [] } as unknown as World;
+    const start = new THREE.Vector3(72, 0, -48);
+    const van = () => new THREE.Group().add(new THREE.Mesh(new THREE.BoxGeometry(1.6, 1, 6)));
+    const prepared = new Traffic(world, start, [van()]);
+    const late = new Traffic(world, start, []);
+    late.setCarModels([van()]);
+    expect(prepared.readReplayFrame()).toEqual(late.readReplayFrame());
+    prepared.resetForPlayer(start);
+    late.resetForPlayer(start);
+    expect(prepared.debugPositions()).toEqual(late.debugPositions());
+    for (const traffic of [prepared, late]) {
+      traffic.resetForPlayer(start, 861001);
+      const car = traffic.debugPositions()[0];
+      const player = new THREE.Vector3(car.x - car.dx * 4.7, 0, car.z - car.dz * 4.7);
+      const velocity = new THREE.Vector3(car.dx * 28, 0, car.dz * 28);
+      const shape = { halfWidth: 0.95, halfLength: 2.1, offsetX: 0, offsetZ: 0, heading: Math.atan2(car.dx, car.dz), baseY: 0 };
+      expect(traffic.update(0, player, velocity, 28, undefined, shape)).toBeGreaterThan(3);
+    }
+    expect(prepared.debugPositions()).toEqual(late.debugPositions());
+    expect(prepared.readReplayFrame()).toEqual(late.readReplayFrame());
+    prepared.dispose();
+    late.dispose();
+  });
+
   it("replays live traffic positions and restores the current fleet on exit", () => {
     const traffic = makeTraffic();
     const snapshot = traffic.readReplayFrame();
@@ -277,6 +326,28 @@ describe("NPC traffic regressions", () => {
     const overflight = above.clone();
     expect(traffic.update(0, above, velocity, 22, undefined, { ...shape, baseY: 2 })).toBe(0);
     expect(above).toEqual(overflight);
+    traffic.dispose();
+  });
+
+  it("sweeps a car displaced by a crash against roadside objects without sweeping the whole fleet", () => {
+    const move = vi.fn((_pos: THREE.Vector3, vel: THREE.Vector3) => {
+      vel.set(0, 0, 0);
+      return 8;
+    });
+    const world = { layout: cityLayoutFor("tokyo"), lights: [], moveAgainstBuildings: move } as unknown as World;
+    const traffic = new Traffic(world);
+    const away = new THREE.Vector3(500, 0, 500);
+    traffic.update(1 / 60, away, new THREE.Vector3(), 0);
+    expect(move).not.toHaveBeenCalled();
+    const npc = traffic.debugPositions()[0];
+    const player = new THREE.Vector3(npc.x - npc.dx * 3.8, 0, npc.z - npc.dz * 3.8);
+    const velocity = new THREE.Vector3(npc.dx * 28, 0, npc.dz * 28);
+    traffic.update(0, player, velocity, 28, undefined, { halfWidth: 1, halfLength: 2.2, offsetX: 0,
+      offsetZ: 0, heading: Math.atan2(npc.dx, npc.dz), baseY: 0 });
+    const atContact = traffic.debugPositions()[0];
+    traffic.update(1 / 60, away, new THREE.Vector3(), 0);
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(traffic.debugPositions()[0]).toMatchObject({ x: atContact.x, z: atContact.z });
     traffic.dispose();
   });
 

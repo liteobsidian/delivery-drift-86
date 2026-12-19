@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { VehicleBeams } from "./vehicle/road-lights";
 
 // R: aggregate and tar seams, G: pooled water, B: variation in the surface normal.
 // All octaves wrap so the fine texture is independent of the city atlas resolution.
@@ -68,6 +69,7 @@ export class Pavement {
   private readonly driverHeight = { value: 0 };
   private readonly driver = new THREE.Vector4();
   private readonly lighting = new THREE.Vector3();
+  private readonly vehicleLamps = new VehicleBeams();
 
   private wetAreas?: THREE.CanvasTexture;
 
@@ -90,7 +92,7 @@ export class Pavement {
   }
 
   install(material: THREE.MeshStandardMaterial) {
-    material.customProgramCacheKey = () => "city-pavement-2";
+    material.customProgramCacheKey = () => "city-pavement-3";
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
         wetAreas: { value: this.wetAreas },
@@ -100,6 +102,7 @@ export class Pavement {
         driver: { value: this.driver },
         driverHeight: this.driverHeight,
         lamps: { value: this.lighting },
+        vehicleLamps: this.vehicleLamps,
       });
       shader.vertexShader =
         "varying vec3 street;\n" +
@@ -114,6 +117,7 @@ export class Pavement {
         uniform mat4 mirrorVP;
         uniform vec4 driver;
         uniform vec3 lamps;
+        uniform vec4 vehicleLamps[4];
         uniform float driverHeight;
       ` +
         shader.fragmentShader
@@ -169,11 +173,7 @@ export class Pavement {
         vec2 delta = street.xz - driver.xy;
         float along = dot(delta,driver.zw);
         float across = abs(dot(delta,vec2(driver.w,-driver.z)));
-        float beam = smoothstep(1.6,4.,along)*(1.-smoothstep(6.,25.,along)) *
-          (1.-smoothstep(.05,1.+.23*max(0.,along),abs(across-.68)));
-        float rear = exp(-.52 * abs(along+2.35) - 2.5 * abs(across-.62)) * (1.-smoothstep(-2.,-1.,along));
-        outgoingLight += textureLight * (vec3(.11,.145,.16) * beam * lamps.x +
-          rear * (vec3(.38,.008,.003) * (.17 + lamps.y) + vec3(.005,.45,.95) * lamps.z));
+        ${VehicleBeams.glsl}
         // The soft footprint and cast shadow stay aligned on banked bridge spans.
         float lift = clamp(1.-abs(street.y-driverHeight)*.84,0.,1.);
         vec2 rim = max(vec2(across,abs(along))-vec2(.81,1.92),0.);
@@ -259,6 +259,7 @@ export class Pavement {
     this.driverHeight.value = car.position.y;
     this.driver.set(car.position.x, car.position.z, -Math.sin(yaw), -Math.cos(yaw));
     this.lighting.set(this.night ? 1 : 0.12, brake ? 1 : 0, boost);
+    this.vehicleLamps.update(car);
     // Keep the projection paired with its image when reusing the last mobile reflection.
     if (this.coarse && this.refresh++ % 2 && this.lastPosition.distanceToSquared(camera.position) < 9) return;
     mirror.layers.set(REFLECTED);

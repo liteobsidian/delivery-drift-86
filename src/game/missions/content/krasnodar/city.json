@@ -1,0 +1,56 @@
+{
+  "id": "krasnodar",
+  "bounds": {"minX":-174,"maxX":174,"minZ":-174,"maxZ":174},
+  "roads": {
+    "origin": {"id":"k-bakery-origin","width":14,"points":[[-143,-136],[-86,-136]]},
+    "yard": {"id":"k-yard-turn","width":11,"points":[[-86,-136],[-71,-134],[-66,-121],[-66,-114],[-66,-112,0.13],[-66,-110],[-66,-102],[-66,-97],[-66,-95,0.16],[-66,-93],[-66,-80],[-71,-64],[-96,-61],[-124,-61],[-137,-54],[-138,-15],[-135,-5],[-123,1],[-94,1],[-83,8],[-79,24]]},
+    "avenue": {"id":"k-avenue-signal","width":16,"points":[[-86,-136],[-29,-136],[-16,-131],[-11,-117],[-11,-12],[-14,8],[-27,21],[-49,24],[-79,24]]},
+    "approach": {"id":"k-bakery-junction","width":15,"points":[[-79,24],[-85,37],[-102,44],[-137,44],[-149,51],[-151,92],[-146,104],[-133,111]]},
+    "bayRoad": {"id":"k-bakery-bay","width":17,"points":[[-133,111],[-96,111],[-68,111],[-54,105]]},
+    "shop": {"id":"k-timur-yard","width":18,"points":[[-11,-40],[12,-40],[21,-32],[21,-14]]},
+    "partsBypass": {"id":"k-shop-bypass","width":12,"points":[[2,-40],[10,-48],[23,-48],[30,-40],[30,-30],[21,-22]]},
+    "connector": {"id":"k-market-street","width":12,"points":[[-79,24],[-73,38],[-56,49],[-19,51],[-2,60],[12,72]]},
+    "venueTurnaround": {"id":"k-stage-turnaround","width":13,"points":[[12,72],[19,79],[18,87],[7,89],[-5,82],[-12,70],[-25,52]]},
+    "sprint": {"id":"k-sprint","width":20,"points":[[39,-147],[39,-118],[39,-72],[43,-54],[55,-46],[69,-46],[82,-54],[87,-72],[87,-122],[92,-140],[104,-148],[119,-148],[131,-140],[137,-121],[137,-74],[134,-52],[123,-37],[105,-25],[76,-10],[60,7],[58,31]]},
+    "tandem": {"id":"k-tandem","width":20,"points":[[12,72],[42,72],[54,72],[65,74],[74,79],[81,87],[86,97],[90,106],[96,114],[104,120],[114,124],[125,125],[139,125]]},
+    "bypass": {"id":"k-service-ring","width":14,"points":[[-133,111],[-126,128],[-113,141],[-88,147],[-64,144],[-54,130],[-54,105],[-57,91],[-78,82],[-112,82],[-128,88],[-133,111]]},
+    "finalCorridor": {"id":"k-workshop-corridor","width":19,"points":[[154,-55],[154,-29,0.9],[154,-7,0.28],[154,15,0.06],[154,42,0.32],[154,61,1.65],[151,81,2.4],[147,104,0.65],[147,130],[149,147,0.38],[145,157,0.48],[132,162,0.4],[109,162,0.65],[81,162,1],[57,162,1.25],[40,158],[25,149],[21,134],[21,112],[22,91],[29,75],[41,63],[53,56],[57,46],[51,35],[39,29,0.24],[29,20,0.09],[26,5],[27,-13],[32,-31],[34,-44]],"landings":{"7":[0,0.68],"8":[0.4,0],"24":[0.8,0]}},
+    "westGate": {"id":"krasnodar-west-gate","width":12,"points":["origin:0",[-157,-132],[-164,-118],[-164,-77],[-157,-64],"yard:14"]},
+    "northLoop": {"id":"krasnodar-north-loop","width":12,"points":["avenue:0",[-80,-151],[-67,-158],[19,-158],[32,-155],"sprint:0"]},
+    "workshopTurn": {"id":"krasnodar-workshop-turn","width":12,"points":["sprint:0",[44,-158],[59,-164],[123,-164],[146,-156],[154,-135],"finalCorridor:0"]},
+    "sprintExit": {"id":"krasnodar-sprint-exit","width":12,"points":["sprint:-1","finalCorridor:23"]},
+    "stadiumExit": {"id":"krasnodar-stadium-exit","width":12,"points":["tandem:-1","finalCorridor:8"]},
+    "westAvenue": {"id":"krasnodar-west-avenue","width":12,"points":["yard:14",[-152,-47],[-159,-34],[-159,23],"approach:4"]}
+  },
+  "trafficRoutes": [{"id":"k-civilian-market","path":["-yard","avenue"]},{"id":"k-civilian-service","path":["bypass"]}],
+  "signalJunctions": [
+    {"x":-11,"z":-40}
+  ],
+  "parcels": [
+    {"x":-122,"z":-112,"width":28,"depth":16,"rotation":0,"zone":"downtown"},
+    {"x":-104,"z":-34,"width":37,"depth":22,"rotation":0,"zone":"downtown"},
+    {"x":-105,"z":19,"width":19,"depth":15,"rotation":0,"zone":"downtown"},
+    {"x":-50,"z":-46,"width":19,"depth":24,"rotation":0,"zone":"downtown"},
+    {"x":-47,"z":-83,"width":42,"depth":35,"rotation":0,"zone":"downtown"},
+    {"x":-35,"z":83,"width":19,"depth":25,"rotation":0.1,"zone":"downtown"},
+    {"x":-55,"z":59,"width":29,"depth":10,"rotation":0,"zone":"downtown"},
+    {"x":-102,"z":62,"width":31,"depth":13,"rotation":0,"zone":"downtown"},
+    {"x":-101,"z":125,"width":15,"depth":11,"rotation":0,"zone":"downtown"},
+    {"x":-110,"z":97,"width":21,"depth":10,"rotation":0,"zone":"downtown"},
+    {"x":18,"z":-57,"width":18,"depth":10,"rotation":0,"zone":"downtown"},
+    {"x":0,"z":-88,"width":16,"depth":24,"rotation":0,"zone":"downtown"},
+    {"x":64,"z":-104,"width":16,"depth":22,"rotation":0,"zone":"downtown"},
+    {"x":112,"z":-98,"width":14,"depth":32,"rotation":0,"zone":"downtown"},
+    {"x":120,"z":35,"width":28,"depth":22,"rotation":0,"zone":"downtown"},
+    {"x":164,"z":125,"width":6,"depth":19,"rotation":0,"zone":"downtown"}
+  ],
+  "waterAreas": [],
+  "portSites": [],
+  "landmarks": [
+    {"id":"k-timur-workshop","kind":"depot","x":4,"z":-26,"width":12,"depth":9,"rotation":0},
+    {"id":"k-client-bakery","kind":"depot","x":-77,"z":97,"width":12,"depth":9,"rotation":0},
+    {"id":"k-park-stadium","kind":"stadium","x":47,"z":105,"width":38,"depth":22,"rotation":0},
+    {"id":"k-tandem-spectators","kind":"spectator-stand","x":108,"z":143,"width":15,"depth":5,"rotation":3.141592653589793},
+    {"id":"k-sprint-spectators","kind":"spectator-stand","x":113,"z":-4,"width":15,"depth":5,"rotation":3.141592653589793}
+  ]
+}

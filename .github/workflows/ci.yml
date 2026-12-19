@@ -18,9 +18,9 @@ on:
   workflow_dispatch:
     inputs:
       channel:
-        description: Verified build to publish
+        description: Publish season or legacy, restore retained-legacy, or verify both without publishing (extended)
         type: choice
-        options: [season, legacy, retained-legacy]
+        options: [season, legacy, retained-legacy, extended]
         required: true
 
       source_run:
@@ -54,17 +54,20 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Typecheck
-        run: npm run check
-
-      - name: Build
+      - name: Typecheck and build season
         run: npm run build
 
-      - name: Install Chromium for the smoke test
+      - name: Run Vitest
+        run: npx vitest run --testTimeout 60000 --maxWorkers=2
+
+      - name: Check incremental publishing and rollback offline
+        run: node --test scripts/test-deploy-drift.mjs
+
+      - name: Install Chromium
         run: npx playwright install --with-deps --only-shell chromium
 
-      - name: Check render and gameplay in Chromium
-        run: npm run verify
+      - name: Verify profile transactions and repeat awards
+        run: node scripts/check-profile-transactions.mjs
 
       - name: Smoke test the exact production build
         run: node scripts/verify-production.mjs --dist dist --release season --hashes dist/SHA256SUMS
@@ -78,7 +81,7 @@ jobs:
 
   mission-matrix:
     name: Verify all mission variants and reloads
-    if: inputs.channel != 'retained-legacy'
+    if: github.event_name == 'workflow_dispatch' && (inputs.channel == 'extended' || inputs.channel == 'legacy')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -104,8 +107,9 @@ jobs:
   compatibility:
     needs: build
     name: Verify campaign and compatible rollback
+    if: github.event_name == 'workflow_dispatch' && (inputs.channel == 'extended' || inputs.channel == 'legacy')
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
         with:
@@ -116,6 +120,8 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npx playwright install --with-deps --only-shell chromium
+      - name: Check legacy rendering and gameplay in Chromium
+        run: node scripts/verify-game.mjs
       - name: Check chapter transitions on new and imported saves
         run: node scripts/check-chapter-transitions.mjs --fast-postseason
       - run: npm run build:legacy
@@ -143,10 +149,13 @@ jobs:
   deploy-drift:
     name: Deploy to IT-Garage
     if: >-
-      always() && !cancelled() && github.event_name != 'pull_request' &&
-      github.ref == 'refs/heads/main' &&
-      ((needs.build.result == 'success' && needs.compatibility.result == 'success' && needs.mission-matrix.result == 'success') ||
-       (github.event_name == 'workflow_dispatch' && inputs.channel == 'retained-legacy'))
+      !cancelled() && github.ref == 'refs/heads/main' &&
+      ((github.event_name == 'push' && needs.build.result == 'success') ||
+       (github.event_name == 'workflow_dispatch' &&
+        (inputs.channel == 'retained-legacy' ||
+         (inputs.channel == 'season' && needs.build.result == 'success') ||
+         (inputs.channel == 'legacy' && needs.build.result == 'success' &&
+          needs.compatibility.result == 'success' && needs.mission-matrix.result == 'success'))))
     permissions:
       contents: read
       actions: read

@@ -1,24 +1,22 @@
-"""Bake the three AE86 reward wraps into the factory model's UV0.
+"""Bake every AE86 design onto the dedicated three-door UV0.
 
-Run with Python 3, NumPy, Pillow (WebP enabled), and DejaVu Sans installed:
-    python3 scripts/vehicles/bake-ae86-wraps.py
-
-The model stays untouched. The paint mask is linear grayscale and the decals
-use sRGB RGB and straight alpha. Both follow the glTF UV0 top-left convention.
-Write display previews for Blender with the optional --preview-atlases path.
+Run python3 scripts/vehicles/bake-ae86-wraps.py after prepare-ae86.py.
+The general Street Pack baker also uses this projection for Six Seven.
+UV0 is top-down in glTF. Graphics are sRGB with straight alpha, the mask
+is linear. The optional --preview-atlases directory is for Blender review.
 """
 
 import argparse
 from pathlib import Path
+import runpy
 
 import numpy as np
 from PIL import Image
 
-from vehicle_uv import canvas_draw, edge_padding, load_source, rasterize_uv
-
+from vehicle_uv import canvas_draw
 
 PROJECT = Path(__file__).resolve().parents[2]
-MODEL = PROJECT / "src/assets/vehicles2/ae86.glb"
+SIZE = 1024
 OUTPUT = PROJECT / "src/assets/vehicle-liveries"
 SIDE_SIZE = (1440, 480)
 TOP_SIZE = (1440, 690)
@@ -27,22 +25,6 @@ STYLES = {
     "pier-neon": ("#45d3c7", "#11394e", "#107b90", "#e4ffb1", "PIER NEON", "24"),
     "midnight-pearl": ("#b48cff", "#1c1944", "#593691", "#ffdef6", "MIDNIGHT", "07"),
 }
-
-
-def factory_paint(factory, position, normal, valid):
-    rgb = np.asarray(factory, dtype=np.float32) / 255
-    low, high = rgb.min(axis=2), rgb.max(axis=2)
-    near_white = np.clip((low - .72) / .12, 0, 1) * np.clip((.19 - (high - low)) / .07, 0, 1)
-    _, y, z = position.transpose(2, 0, 1)
-    _, up, along = normal.transpose(2, 0, 1)
-    # Exclude lower panda cladding, near-vertical lamp fascias and cabin glass.
-    # Creamy stock paint is much brighter than the black hood, wheels, and trim.
-    body_height = np.clip((y + .045) / .021, 0, 1)
-    fascia = np.clip((.481 - abs(z)) / .040, 0, 1)
-    fascia = np.maximum(fascia, np.clip((up - .35) / .25, 0, 1) * (y > .015))
-    cabin = (y > .042) & (y < .138) & (z > -.22) & (z < .28)
-    window = cabin & (up < .43) & (abs(along) > .27) & (low < .85)
-    return near_white * body_height * fascia * ~window * valid
 
 
 def side_art(style, right):
@@ -128,56 +110,77 @@ def top_art(style):
     return np.asarray(image)
 
 
-def bake_wrap(style, position, normal, mask):
-    x, y, z = position.transpose(2, 0, 1)
-    nx, ny, _ = normal.transpose(2, 0, 1)
-    length = np.clip(z + .5, 0, 1)
-    height = np.clip(.5 - y / .349671, 0, 1)
-    cross = np.clip(.5 - x / .484289, 0, 1)
-    w, h = SIDE_SIZE
-    side_left = side_art(style, False)[(height * (h - 1)).astype(int), (length * (w - 1)).astype(int)]
-    side_right = side_art(style, True)[(height * (h - 1)).astype(int), ((1 - length) * (w - 1)).astype(int)]
-    side = np.where((nx > 0)[..., None], side_right, side_left)
-    w, h = TOP_SIZE
-    top = top_art(style)[(cross * (h - 1)).astype(int), (length * (w - 1)).astype(int)]
-    side_alpha = side[..., 3] * np.clip((abs(nx) - .42) / .29, 0, 1)
-    top_alpha = top[..., 3] * np.clip((ny - .43) / .26, 0, 1)
-    result = np.where((top_alpha > side_alpha)[..., None], top, side)
-    result[..., 3] = np.round(np.maximum(top_alpha, side_alpha) * mask).astype(np.uint8)
-    return result
+
+def sample(art, u, v):
+    pixels = np.asarray(art)
+    h,w = pixels.shape[:2]
+    return pixels[np.clip(v*(h-1),0,h-1).astype(int), np.clip(u*(w-1),0,w-1).astype(int)]
+
+
+def bake(style, street):
+    # Inverse of side_uv and plan_uv in ae86_body.py. Project continuous
+    # strips past the edges of the panels, leaving gutters for mipmaps.
+    rgba = np.zeros((SIZE,SIZE,4), dtype=np.uint8)
+    u = (np.arange(SIZE)+.5)/SIZE
+    compact = style == "six-seven"
+    for right,origin in ((False,.203),(True,.423)):
+        start = round((origin-.195)*SIZE)
+        stop = round((origin+.012)*SIZE)
+        z = (u-.5)*(-4.4 if right else 4.4)
+        h = .36 + (origin - (np.arange(start,stop)[:,None]+.5)/SIZE)/.344
+        length = .5+z/4.2
+        # The white painted area above the rear wheel is only 19 cm high.
+        # Move the title up over the wheel crown without bending the number.
+        lift = np.clip((z-.4)/.26,0,1)*.063
+        center = .68+.026*z+lift
+        if compact:
+            art = street("side",right,True)
+            vertical = .672+(center-h)/.755
+        else:
+            art = side_art(style,right)
+            vertical = .46+(center-h)/1.20
+        stripe = sample(art,1-length if right else length,vertical)
+        # Keep the narrow stripe below the rub rail and the pillars plain.
+        stripe[...,3] *= (h>.53+.017*z) & (h<.801+.029*z)
+        rgba[start:stop] = stripe
+
+    start,stop = round(.467*SIZE),round(.883*SIZE)
+    x = (.675-(np.arange(start,stop)[:,None]+.5)/SIZE)/.234
+    z = (u-.5)*4.4
+    if compact:
+        top = sample(street("top",False,True),.5+x/1.53,
+                     np.interp(z,[-2.1,-.82,-.075,.842,1.8,2.1],[.02,.302,.39,.65,.737,.979]))
+    else:
+        top = sample(top_art(style),
+                     np.interp(z,[-2.1,-.09,.86,1.80,2.05],[0,.397,.718,.795,.975]),
+                     .5-x/1.61)
+    rgba[start:stop] = top
+    return Image.fromarray(rgba)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--out", type=Path, default=OUTPUT)
-    parser.add_argument("--preview-atlases", type=Path, help="write flattened textures for Blender inspection")
+    parser.add_argument("--out",type=Path,default=OUTPUT)
+    parser.add_argument("--preview-atlases",type=Path)
     args = parser.parse_args()
-    faces, positions, normals, uv, factory = load_source(MODEL)
-    position, normal, valid = rasterize_uv(faces, positions, normals, uv, *factory.size)
-    mask = factory_paint(factory, position, normal, valid)
-    indices = edge_padding(valid)
-    padded = (indices >= 0) & ~valid
-    mask_u8 = np.round(mask * 255).astype(np.uint8)
-    mask_u8[padded] = mask_u8.ravel()[indices[padded]]
-    args.out.mkdir(parents=True, exist_ok=True)
-    saved_mask = args.out / "ae86-paint-mask.webp"
-    Image.fromarray(mask_u8, "L").save(saved_mask, lossless=True, method=5)
-    if args.preview_atlases:
-        args.preview_atlases.mkdir(parents=True, exist_ok=True)
-    for style, (color, *_) in STYLES.items():
-        wrap = bake_wrap(style, position, normal, mask)
-        assert np.all(wrap[..., 3][valid & (mask == 0)] == 0)
-        wrap[padded] = wrap.reshape(-1, 4)[indices[padded]]
-        filename = args.out / f"ae86-{style}.webp"
-        Image.fromarray(wrap, "RGBA").save(filename, lossless=True, method=5)
+    args.out.mkdir(parents=True,exist_ok=True)
+    mask = Image.new("L",(SIZE,SIZE),255)
+    mask.paste(0,(0,920,SIZE,SIZE))
+    mask.save(args.out/"ae86-paint-mask.webp",lossless=True,method=5)
+    street = runpy.run_path(str(Path(__file__).with_name("bake-street-wraps.py")))["six_seven"]
+    for style in (*STYLES, "six-seven"):
+        art = bake(style,street)
+        filename = args.out/f"ae86-{style}.webp"
+        art.save(filename,lossless=True,method=5)
         print(f"{filename.name}: {filename.stat().st_size:,} bytes")
         if args.preview_atlases:
-            # Flatten a display preview. The runtime keeps the mask/live tint and decal separate.
-            body = Image.new("RGB", factory.size, color)
-            preview = Image.composite(body, factory, Image.fromarray(mask_u8, "L")).convert("RGBA")
-            preview.alpha_composite(Image.fromarray(wrap, "RGBA"))
-            preview.save(args.preview_atlases / f"{style}.png")
-    print(f"{saved_mask.name}: {np.count_nonzero(mask):,} painted and {padded.sum():,} padded UV texels")
+            args.preview_atlases.mkdir(parents=True,exist_ok=True)
+            color = STYLES[style][0] if style in STYLES else "#a58af8"
+            preview = Image.new("RGBA",mask.size,color)
+            preview.paste("#252930",(0,920,512,SIZE))
+            preview.paste("#14161b",(512,920,SIZE,SIZE))
+            preview.alpha_composite(art)
+            preview.convert("RGB").save(args.preview_atlases/f"{style}.png")
 
 
 if __name__ == "__main__":

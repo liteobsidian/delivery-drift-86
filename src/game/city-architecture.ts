@@ -185,7 +185,7 @@ function roof(g: CanvasRenderingContext2D, id: WorldMapId, variant: number): voi
 export function createCityFacade(id: WorldMapId): THREE.MeshStandardMaterial {
   const atlas = document.createElement("canvas");
   atlas.width = atlas.height = ATLAS;
-  const g = atlas.getContext("2d")!;
+  const g = atlas.getContext("2d", { willReadFrequently: true })!;
   for (let variant = 0; variant < 2; variant++) {
     g.save();
     g.translate(variant * TILE, 0);
@@ -197,15 +197,24 @@ export function createCityFacade(id: WorldMapId): THREE.MeshStandardMaterial {
   const light = document.createElement("canvas");
   light.width = light.height = ATLAS;
   const mask = light.getContext("2d")!;
-  const pixels = g.getImageData(0,0,ATLAS,ATLAS);
-  const lamps = mask.createImageData(ATLAS,ATLAS);
-  for (let i=0; i<pixels.data.length; i+=4) {
-    const [r,g,b] = [pixels.data[i],pixels.data[i+1],pixels.data[i+2]];
-    if (i<ATLAS*TILE*4 && ((r===232 && g===182 && b===126) || (id==="tokyo" && (r===234 || r===110)))) {
-      lamps.data.set([r,g,b,255],i);
+  // Keep the readback on the CPU and use the typed arrays directly. Accessing
+  // ImageData.data through the DOM for every channel stalls mobile browsers.
+  const pixels = g.getImageData(0, 0, ATLAS, ATLAS);
+  const lamps = mask.createImageData(ATLAS, ATLAS);
+  const rgb = pixels.data, glow = lamps.data;
+  const wallEnd = ATLAS * TILE * 4;
+  for (let i = 0; i < rgb.length; i += 4) {
+    const r = rgb[i], green = rgb[i + 1], b = rgb[i + 2];
+    if (i < wallEnd && ((r === 232 && green === 182 && b === 126) || (id === "tokyo" && (r === 234 || r === 110)))) {
+      glow[i] = r;
+      glow[i + 1] = green;
+      glow[i + 2] = b;
+      glow[i + 3] = 255;
     }
-    const grain = ((i*6131 >>> 6)%23) - 11;
-    for(let j=0;j<3;j++) pixels.data[i+j]+=grain;
+    const grain = ((i * 6131 >>> 6) % 23) - 11;
+    rgb[i] = r + grain;
+    rgb[i + 1] = green + grain;
+    rgb[i + 2] = b + grain;
   }
   g.putImageData(pixels,0,0);
   mask.putImageData(lamps,0,0);

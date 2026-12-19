@@ -1,8 +1,9 @@
 import * as THREE from "three";
 import { ROAD_W, LIGHT_CYCLE, LIGHT_YELLOW } from "./config";
 import type { CityPoint, TrafficRoute } from "./map-layouts";
+import { roadSupportAt } from "./road-support";
 import type { World, LightVisual } from "./world";
-import { contactDent, dentPanels } from "./vehicle/dents";
+import { contactDent, dentPanels, resetPanels } from "./vehicle/dents";
 import { ContactEpisode, type ContactBody, type Position3 } from "./vehicle/contacts";
 
 export interface RouteData {
@@ -39,6 +40,16 @@ function trafficBounds(model: THREE.Object3D): TrafficBounds {
     offsetX: (box.max.x + box.min.x) / 2,
     offsetZ: (box.max.z + box.min.z) / 2,
     height: box.max.y,
+  };
+}
+
+// Keep transforms on the slot and measure each shared template in model space once.
+function prepareTrafficModels(models: THREE.Group[]) {
+  const bounds = models.map(trafficBounds);
+  return (slot: THREE.Group, index: number) => {
+    const i = index % models.length;
+    slot.add(models[i].clone(true));
+    return bounds[i];
   };
 }
 
@@ -190,18 +201,30 @@ export class Traffic {
   private rngState = 12345;
   private fixedFleet = false;
   private spawnId = 0;
-  private modelSources: THREE.Group[] = [];
+  private readonly slidePosition = new THREE.Vector3();
+  private readonly slideVelocity = new THREE.Vector3();
+  onLensBreak?: (at: THREE.Vector3, rear: boolean, velocity: THREE.Vector3) => void;
 
-  constructor(private world: World, playerPosition = new THREE.Vector3()) {
+  private dent(car: TrafficCar, x: number, z: number, impact: number) {
+    const { halfWidth, halfLength } = car.bounds;
+    dentPanels(car.mesh, contactDent(Math.atan2(car.dx, car.dz), x, z, halfWidth, halfLength, impact), false,
+      (at, rear) => this.onLensBreak?.(at, rear, this.slideVelocity.set(car.dx * car.actualSpeed + car.slipX,
+        0, car.dz * car.actualSpeed + car.slipZ)));
+  }
+
+  /** Takes ownership of prepared models just like setCarModels. */
+  constructor(private world: World, playerPosition = new THREE.Vector3(), private modelSources: THREE.Group[] = []) {
     this.lastPlayerX = playerPosition.x;
     this.lastPlayerZ = playerPosition.z;
     this.group.name = "city-traffic";
     const colors = [0x4a5568, 0x6b3a3a, 0x3a5a6b, 0x555f48, 0x777777, 0x3f3f5a];
+    const install = modelSources.length ? prepareTrafficModels(modelSources) : undefined;
     for (let i = 0; i < MAX_CARS; i++) {
-      const mesh = buildTrafficCarMesh(colors[i % colors.length]);
+      const mesh = install ? new THREE.Group() : buildTrafficCarMesh(colors[i % colors.length]);
+      const bounds = install ? install(mesh, i) : trafficBounds(mesh);
       mesh.visible = false;
       this.group.add(mesh);
-      this.cars.push({ mesh, bounds: trafficBounds(mesh), x: 0, z: 0, prevX: 0, prevZ: 0, dx: 1, dz: 0, prevDx: 1, prevDz: 0, axis: 0, dir: 1, routeIndex: 0, progress: 0, speed: 0, actualSpeed: 0, active: false, spawnId: 0, nearCooldown: 0, contact: new ContactEpisode(), offsetX: 0, offsetZ: 0, slipX: 0, slipZ: 0 });
+      this.cars.push({ mesh, bounds, x: 0, z: 0, prevX: 0, prevZ: 0, dx: 1, dz: 0, prevDx: 1, prevDz: 0, axis: 0, dir: 1, routeIndex: 0, progress: 0, speed: 0, actualSpeed: 0, active: false, spawnId: 0, nearCooldown: 0, contact: new ContactEpisode(), offsetX: 0, offsetZ: 0, slipX: 0, slipZ: 0 });
     }
     this.rebuildRoutes();
     for (let i = 0; i < INITIAL_CARS; i++) this.spawn();
@@ -248,13 +271,17 @@ export class Traffic {
     car.axis = Math.abs(dx) >= Math.abs(dz) ? 0 : 1;
   }
 
+  private ground(x: number, z: number) {
+    return roadSupportAt(this.world.layout.roads, x, z, .25)?.height ?? 0;
+  }
+
   private place(car: TrafficCar): void {
     this.pose(car);
     car.prevX = car.x;
     car.prevZ = car.z;
     car.prevDx = car.dx;
     car.prevDz = car.dz;
-    car.mesh.position.set(car.x, 0, car.z);
+    car.mesh.position.set(car.x, this.ground(car.x, car.z), car.z);
     car.mesh.rotation.y = Math.atan2(-car.dx, -car.dz);
   }
 
@@ -263,7 +290,7 @@ export class Traffic {
     if (!car || !this.routes.length) return;
     car.offsetX = car.offsetZ = car.slipX = car.slipZ = 0;
     car.contact.reset();
-    restoreTrafficPanels(car.mesh);
+    resetPanels(car.mesh);
     let positionFound = false;
     for (let attempt = 0; attempt < 48; attempt++) {
       const routeIndex = Math.floor(this.rnd() * this.routes.length);
@@ -302,15 +329,34 @@ export class Traffic {
     if (models.length === 0) return;
     const sources = this.modelSources.length ? this.modelSources : [this.group];
     disposeTrafficMeshes(sources.filter(source => !models.includes(source)));
-    const bounds = models.map(trafficBounds);
+    const install = prepareTrafficModels(models);
     this.cars.forEach((car, index) => {
-      const modelIndex = index % models.length;
-      restoreTrafficPanels(car.mesh);
+      resetPanels(car.mesh);
       car.mesh.clear();
-      car.mesh.add(models[modelIndex].clone(true));
-      car.bounds = bounds[modelIndex];
+      car.bounds = install(car.mesh, index);
     });
     this.modelSources = models;
+  }
+
+  // Authored lanes already clear street furniture. Only a vehicle pushed out
+  // of its lane needs the same swept scenery contacts as the player.
+  private sweepSlide(car: TrafficCar, dt: number) {
+    if (dt <= 0 || !this.world.moveAgainstBuildings ||
+      (Math.abs(car.offsetX) + Math.abs(car.offsetZ) < .02 && Math.abs(car.slipX) + Math.abs(car.slipZ) < .02)) return;
+    const pos = this.slidePosition.set(car.prevX, 0, car.prevZ);
+    const vx = (car.x - car.prevX) / dt, vz = (car.z - car.prevZ) / dt;
+    const vel = this.slideVelocity.set(vx, 0, vz);
+    const { halfWidth } = car.bounds;
+    const impact = this.world.moveAgainstBuildings(pos, vel, Math.min(1.45, halfWidth + .4), 0, 0, dt);
+    car.offsetX += pos.x - car.x;
+    car.offsetZ += pos.z - car.z;
+    car.x = pos.x;
+    car.z = pos.z;
+    if (!impact) return;
+    car.actualSpeed = Math.max(0, vel.x * car.dx + vel.z * car.dz);
+    car.slipX = vel.x - car.actualSpeed * car.dx;
+    car.slipZ = vel.z - car.actualSpeed * car.dz;
+    if (impact > 3) this.dent(car, vx - vel.x, vz - vel.z, impact);
   }
 
   /** advance traffic; returns closing speed if any car hit the player this step */
@@ -394,6 +440,7 @@ export class Traffic {
       c.slipX *= slipDrag;
       c.slipZ *= slipDrag;
       this.pose(c);
+      this.sweepSlide(c, dt);
       const offsetX = -c.dz * c.bounds.offsetX - c.dx * c.bounds.offsetZ;
       const offsetZ = c.dx * c.bounds.offsetX - c.dz * c.bounds.offsetZ;
       const cx = c.x + offsetX, cz = c.z + offsetZ;
@@ -407,8 +454,8 @@ export class Traffic {
       }
       const npc: ContactBody = {
         previous: { x: c.prevX - c.prevDz * c.bounds.offsetX - c.prevDx * c.bounds.offsetZ,
-          y: 0, z: c.prevZ + c.prevDx * c.bounds.offsetX - c.prevDz * c.bounds.offsetZ },
-        position: { x: cx, y: 0, z: cz },
+          y: this.ground(c.prevX, c.prevZ), z: c.prevZ + c.prevDx * c.bounds.offsetX - c.prevDz * c.bounds.offsetZ },
+        position: { x: cx, y: this.ground(c.x, c.z), z: cz },
         velocity: { x: c.dx * c.actualSpeed + c.slipX, z: c.dz * c.actualSpeed + c.slipZ },
         forward: { x: c.dx, z: c.dz },
         halfWidth: c.bounds.halfWidth, halfLength: c.bounds.halfLength, height: c.bounds.height, mass: 1.15,
@@ -436,7 +483,7 @@ export class Traffic {
           this.hitDirection.set(-x,-z);
           hit=impact.closingSpeed;
         }
-        dentPanels(c.mesh, contactDent(Math.atan2(c.dx,c.dz),x,z,c.bounds.halfWidth,c.bounds.halfLength,impact.closingSpeed));
+        this.dent(c, x, z, impact.closingSpeed);
         c.speed = Math.max(4,c.speed * (1-Math.min(.45,impact.closingSpeed*.018)));
       }
     }
@@ -472,7 +519,7 @@ export class Traffic {
       const x = THREE.MathUtils.lerp(frame[offset + 1], next[offset + 1], blend);
       const z = THREE.MathUtils.lerp(frame[offset + 2], next[offset + 2], blend);
       const yaw = frame[offset + 3], turn = next[offset + 3] - yaw;
-      car.mesh.position.set(x, 0, z);
+      car.mesh.position.set(x, this.ground(x, z), z);
       car.mesh.rotation.y = yaw + Math.atan2(Math.sin(turn), Math.cos(turn)) * blend;
     }
   }
@@ -487,7 +534,8 @@ export class Traffic {
     const t = Math.max(0, Math.min(1, alpha));
     for (const car of this.cars) {
       if (!car.active) continue;
-      car.mesh.position.set(car.prevX + (car.x - car.prevX) * t, 0, car.prevZ + (car.z - car.prevZ) * t);
+      const x = car.prevX + (car.x - car.prevX) * t, z = car.prevZ + (car.z - car.prevZ) * t;
+      car.mesh.position.set(x, this.ground(x, z), z);
       const previous = Math.atan2(-car.prevDx, -car.prevDz);
       const current = Math.atan2(-car.dx, -car.dz);
       const delta = Math.atan2(Math.sin(current - previous), Math.cos(current - previous));
@@ -554,23 +602,12 @@ export class Traffic {
   }
 
   dispose(): void {
-    for (const car of this.cars) restoreTrafficPanels(car.mesh);
+    for (const car of this.cars) resetPanels(car.mesh);
     disposeTrafficMeshes(this.modelSources.length ? this.modelSources : [this.group]);
     this.modelSources = [];
     for (const car of this.cars) car.mesh.clear();
     this.group.clear();
   }
-}
-
-function restoreTrafficPanels(root: THREE.Group) {
-  root.traverse(node => {
-    if (node instanceof THREE.Mesh && node.userData.dented) {
-      node.geometry.dispose();
-      node.geometry = node.userData.originalGeometry;
-      delete node.userData.originalGeometry;
-      delete node.userData.dented;
-    }
-  });
 }
 
 function disposeTrafficMeshes(roots: THREE.Object3D[]): void {

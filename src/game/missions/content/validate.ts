@@ -1,4 +1,5 @@
-import { hasRoadConnection } from "../../delivery-routing";
+import { auditClearance } from "../../city-clearance";
+import { auditRoadNetwork, hasRoadConnection } from "../../delivery-routing";
 import { roadSupportAt } from "../../road-support";
 import { validGate } from "../gates";
 import type { SeasonCard } from "../season-entry";
@@ -20,6 +21,8 @@ export function validateContent(catalog: readonly CityPackage[]): ContentIssue[]
     if (!chapter || cityIds.has(cityId) || layout.id !== cityId || city.contentVersion < 1
       || city.trafficSide !== chapter.trafficSide || city.scenes.join() !== chapter.scenes.join()) issue("city", "invalid-city");
     cityIds.add(cityId);
+    for (const fault of auditRoadNetwork(layout)) issue(fault.id, fault.issue);
+    for (const pair of auditClearance(layout)) issue(pair, "deck-clearance");
     const layers = new Map<number, typeof layout>();
     for (const road of layout.roads) {
       const layerId = road.layerId ?? 0;

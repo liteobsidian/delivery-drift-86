@@ -1,5 +1,4 @@
 import path from "path"
-import react from "@vitejs/plugin-react"
 import { defineConfig } from "vite"
 import seasonContent from "./scripts/season-content.mjs"
 import stagingPreview from "./scripts/staging-preview"
@@ -16,7 +15,6 @@ export default defineConfig(({ command, mode }) => ({
     },
   },
   plugins: [
-    react(),
     seasonContent(),
     { name: "vehicle-meshopt", buildStart: () => compressVehicleModels() },
     gameBuildOutput(mode === "staging-preview" ? ".game-staging-build-files.json" : undefined),

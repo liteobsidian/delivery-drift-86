@@ -35,15 +35,17 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
+          # A manual preview runs branch code under the main workflow's ref.
+          cache: ${{ github.event_name == 'push' && 'npm' || '' }}
 
       - name: Install dependencies
         run: npm ci
 
-      - name: Build production control
-        run: npm run build
-
-      - name: Build the staging preview
+      - name: Typecheck and build the staging preview
         run: npm run build:staging
+
+      - name: Build production control for the isolation test
+        run: VITE_GAME_RELEASE=season VITE_SEASON_FIXTURE=0 npx vite build
 
       - name: Record staging build identity
         env:
@@ -78,12 +80,6 @@ jobs:
 
       - name: Verify isolation and asset manifest in Chromium
         run: node scripts/verify-staging-isolation.mjs --dist dist-staging --production dist
-
-      - name: Verify production flow where supported
-        run: |
-          if [[ -f scripts/verify-production.mjs ]]; then
-            node scripts/verify-production.mjs --dist dist --release season
-          fi
 
       - name: Confirm verified files are unchanged
         working-directory: dist-staging

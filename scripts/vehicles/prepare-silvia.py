@@ -1,17 +1,21 @@
-"""Rebuild the Silvia's wheels while preserving the original chassis atlas and normals.
+"""Fit Silvia glass, trim and wheels while preserving the original chassis atlas and normals.
 
 Run from the project with Blender 4.x:
-    blender -b -t 3 --factory-startup --python-exit-code 1 --python scripts/vehicles/prepare-silvia.py
+    blender -b -t 1 --factory-startup --python-exit-code 1 --python scripts/vehicles/prepare-silvia.py
 """
 
 import json
 import math
 import struct
+import sys
 from pathlib import Path
 
 import bmesh
 import bpy
 from mathutils import Matrix, Vector
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from s15_r34_trim import fit_exterior
 
 ROOT = Path(__file__).resolve().parents[2]
 ASSETS = ROOT / "src/assets/vehicles2"
@@ -326,6 +330,7 @@ def prepare():
     bpy.ops.import_scene.gltf(filepath=str(SOURCE))
     source = next(obj for obj in bpy.context.scene.objects if obj.type == "MESH")
     rebuild_chassis(source)
+    fit_exterior(bpy.data.objects["chassis"], skyline=False)
     rubber = material("silvia_tire", (.023, .024, .027), .0, .84)
     aluminum = material("silvia_factory_alloy", (.46, .49, .53), .64, .29)
     bronze = material("silvia_bronze_alloy", (.43, .23, .102), .64, .32)

@@ -115,7 +115,11 @@
 
 :is(.dispatch-sheet, .dispatch-brief, .dispatch-receipt) :is(.shift-status, [data-season-status]):empty { display: none; }
 
-.screen-wrap[data-screen="season"]:has(> .dispatch-home) { padding: 0; display: block; }
+/* Only the city photograph in the brief header is visible on a phone. */
+.screen-wrap[data-screen="season-brief"]:has(> .dispatch-brief) {
+  background: linear-gradient(110deg, #0d1d2b, var(--dash-night));
+}
+.screen-wrap[data-screen="season"]:has(> .dispatch-home) { padding: 0; display: block; background: var(--dash-night); }
 #ui-overlay .dispatch-home {
   --shift-paper: #eef1f7;
   position: relative;

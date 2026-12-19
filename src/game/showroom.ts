@@ -4,7 +4,7 @@ import { showroomRain } from "./showroom-rain";
 import type { LoadedModel } from "./assets";
 import { isWrecked } from "./garage/commands";
 import type { BodyState } from "./profile/model";
-import { dentPanels } from "./vehicle/dents";
+import { contactDent, dentPanels, storedDamage } from "./vehicle/dents";
 import { applyUpgradeLooks, buildHeroMesh, disposeCarVisual, hideMergedRearWheel } from "./car";
 import type { CarSpec, UpgradeLevels } from "./types";
 
@@ -123,13 +123,10 @@ export function createShowroom(neutral = false) {
         }
       });
       if (body?.wheelLost) hideMergedRearWheel(car);
-      if (wreck) {
-        // The profile stores damage flags, not the impact history. Use a workshop preview.
-        const nose = -model.size.z * 0.48;
-        dentPanels(car, { x: 0.42, z: nose, depth: 0.22 });
-        dentPanels(car, { x: -0.5, z: nose, depth: 0.15 });
-        const lenses = car.getObjectByName("lens-glow");
-        if (lenses) lenses.visible = false;
+      const wear = body && storedDamage(body);
+      if (wear) {
+        const offset = new THREE.Box3().setFromObject(model.root).getCenter(new THREE.Vector3());
+        dentPanels(car, contactDent(0, 0, 0, model.size.x / 2, model.size.z / 2, wear, offset.x, offset.z));
       }
       const box = new THREE.Box3().setFromObject(car.children[0], true);
       const center = box.getCenter(new THREE.Vector3());

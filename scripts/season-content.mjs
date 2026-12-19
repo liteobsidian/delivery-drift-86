@@ -18,7 +18,7 @@ export default function seasonContent() {
         if (!season) return html;
         return html.replace("<title>Delivery Drift 86</title>", "<title>Delivery Drift</title>")
           .replace('id="startup-loading"', 'id="startup-loading" class="dispatch-loading"')
-          .replace("DELIVERY <span>DRIFT</span><em> 86</em>", '<img src="/src/assets/ui/delivery-drift-wordmark.webp" alt="Delivery Drift" />')
+          .replace("DELIVERY <span>DRIFT</span><em> 86</em>", 'Delivery <span>Drift</span>')
           .replace(/<link rel="icon" [^\n]*\/>/, '<link rel="icon" href="./delivery-drift.svg" />');
       },
     },

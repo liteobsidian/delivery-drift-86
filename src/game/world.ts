@@ -31,13 +31,15 @@ import { K01_COBBLES, K01_ROUTE, K03_ROUTE, K05_ROUTE } from "./missions/content
 import { buildKrasnodarScenery } from "./missions/content/krasnodar/scenery";
 import { CITY_STYLE } from "./city-style";
 import { createBuildingGeometry, createCityFacade, TOKYO_TOWER_WIDTH } from "./city-architecture";
-import { buildCityLandmarks, palmOffsets, PALM_BASE_RADIUS } from "./city-landmarks";
+import { buildCityLandmarks } from "./city-landmarks";
 import { circleOrientedRectContact, cityBuildingMeshYaw, generateCityBuildingSites, type CityBuildingSite } from "./city-building-layout";
 import { BuildingSpatialIndex } from "./building-spatial-index";
 import { cityLayoutFor, distanceToRoad, distanceToRoadPath, gantrySupports, worldLengthToTexturePixels, worldToTextureCoordinate, type CityParcel, type CityPoint } from "./map-layouts";
 import { RoadSpatialIndex } from "./road-spatial-index";
 import { perimeterBounds, buildPerimeter } from "./city-perimeter";
-import { StreetLights } from "./street-lights";
+import { SceneryPlacement, type SceneryPost } from "./scenery-placement";
+import { fitBoulevard } from "./scenery-boulevard";
+import { SceneryLamps } from "./scenery-lamps";
 import { paintRoadSurface, transverseMarking } from "./road-surface";
 import { Roadworks, streetObjects } from "./roadworks";
 import { rampEdges, stuntRamps, buildRampArrows, buildRampSurface, rampProfileHeight, RAMP_ARROW_LEAD, RAMP_HEIGHT, type Ramp } from "./ramps";
@@ -66,7 +68,7 @@ export const DRIFT_ARCS: DriftArc[] = [
 ];
 
 /** Deterministic PRNG so the city is identical every session. */
-function mulberry32(seed: number): () => number {
+export function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a |= 0;
@@ -185,7 +187,9 @@ export class World {
   private flickerMats: THREE.MeshBasicMaterial[] = [];
   private chevronMats: THREE.Matrix4[] = [];
   private buildingIndex!: BuildingSpatialIndex;
-  private streetLights!: StreetLights;
+  readonly scenery: SceneryPlacement;
+  private streetLights!: SceneryLamps;
+  private readonly signalCorners: (CityPoint | undefined)[] = [];
   private readonly roadIndex: RoadSpatialIndex;
   private readonly groundMaterial: THREE.MeshStandardMaterial;
   private readonly deckSites: readonly Pick<CityParcel, "x" | "z" | "width" | "depth" | "rotation">[];
@@ -232,19 +236,10 @@ export class World {
       node.castShadow = node.receiveShadow = true;
     });
     this.shops = new Shopfronts(mapId,this.buildingSites,this.roadIndex);
-    this.group.add(this.shops.group);
-    this.streetStops = new StreetStops(mapId);
-    this.group.add(blocks, boulevard(this.layout, this.roadIndex, (x,z,yaw) => {
-      const area = this.layout.bounds;
-      if (x < area.minX+2 || z < area.minZ+2 || x > area.maxX-2 || z > area.maxZ-2 || this.isOpenWater(x,z)) return false;
-      if (this.buildings.some(b => x>b.minX-2 && x<b.maxX+2 && z>b.minZ-2 && z<b.maxZ+2)) return false;
-      if (!this.streetStops.place(x,z,yaw)) return false;
-      this.addBuildingCollider(x,z,4.15,1.2,-yaw,2.9);
-      return true;
-    }), this.streetStops.finish());
+    this.group.add(this.shops.group, blocks);
     if (this.layout.terminalWindow) {
       this.terminal = new TerminalWindow(this.layout.terminalWindow);
-      this.group.add(this.terminal.group, buildPortWayfinding());
+      this.group.add(this.terminal.group);
     }
     if (this.layout.railwayCrossing) {
       this.railway = new RailwayCrossing(this.layout.railwayCrossing);
@@ -267,14 +262,32 @@ export class World {
       this.buildings.push({ minX: x - radius, maxX: x + radius, minZ: z - radius, maxZ: z + radius,
         topY: height, collisionRect: wall });
     }
-    this.group.add(this.buildStreetProps());
+    // Reserve fixed geometry before allocating any of the shared sidewalk.
+    if (mapId === "yokohama") this.group.add(this.buildPortCranes());
+    this.group.add(this.buildRamps());
+    this.roadworks = new Roadworks(streetObjects(this.layout, this.roadIndex, this.ramps));
+    this.scenery = new SceneryPlacement(layout, this.roadIndex, this.buildings, this.ramps, this.roadworks.items);
+    if (this.terminal) this.addStreetDetails(buildPortWayfinding());
+    if (this.layout === SOCHI_LAYOUT) this.addStreetDetails(buildSochiWayfinding());
+    if (mapId === "krasnodar") {
+      this.krasnodarScenery = buildKrasnodarScenery();
+      this.addStreetDetails(this.krasnodarScenery.group);
+    }
+    this.group.add(this.roadworks.group, this.guardrails.mesh, this.buildLights());
+    if (mapId === "tokyo") this.group.add(this.buildRoadSigns());
+    this.streetStops = new StreetStops(mapId);
+    const sidewalks = boulevard(layout, this.roadIndex, (x, z, yaw) => {
+      if (!this.scenery.clear("stop", x, z) || !this.streetStops.place(x, z, yaw)) return false;
+      this.addBuildingCollider(x, z, 4.15, 1.2, -yaw, 2.9);
+      this.scenery.block({ x, z, width: 4.25, depth: 1.58, rotation: -yaw });
+      return true;
+    });
+    this.group.add(fitBoulevard(sidewalks, this.scenery), this.streetStops.finish(), this.buildStreetProps());
     if (mapId === "tokyo") {
       this.group.add(this.buildBladeSigns());
       this.group.add(this.buildNeonColumns());
       this.group.add(this.buildBillboards());
       this.group.add(this.buildNeonStrips());
-    } else if (mapId === "yokohama") {
-      this.group.add(this.buildPortCranes());
     }
     const landmarks = buildCityLandmarks(this.layout.landmarks);
     landmarks.name = `landmarks-${mapId}`;
@@ -287,18 +300,8 @@ export class World {
       node.layers.enable(REFLECTED);
     });
     this.group.add(landmarks);
-    if (this.layout === SOCHI_LAYOUT) this.group.add(buildSochiWayfinding());
-    if (mapId === "krasnodar") {
-      this.krasnodarScenery = buildKrasnodarScenery();
-      this.group.add(this.krasnodarScenery.group);
-    }
-    if (mapId === "tokyo") this.group.add(this.buildRoadSigns());
     this.buildPuddles();
     this.pavement.paintWetAreas(this.puddles, GS);
-    this.group.add(this.buildRamps());
-    this.roadworks = new Roadworks(streetObjects(this.layout, this.roadIndex, this.ramps));
-    this.group.add(this.roadworks.group, this.guardrails.mesh);
-    this.group.add(this.buildLights());
     this.buildMarker();
     this.group.add(this.marker);
     this.buildingIndex = new BuildingSpatialIndex(this.buildings);
@@ -445,6 +448,14 @@ export class World {
     return this.streetLights.knock(fromX, fromZ, x, z, elevation, dt);
   }
 
+  resetScenery(passTime?: number) {
+    this.streetLights.reset(passTime);
+  }
+
+  seekScenery(time: number) {
+    this.streetLights.seek(time);
+  }
+
   puddleAt(x: number, z: number, elevation = 0): Puddle | null {
     for (const p of this.puddles) {
       if (p.height !== undefined && Math.abs(elevation - p.height) > 0.95) continue;
@@ -466,6 +477,7 @@ export class World {
     let impact = this.buildingIndex.resolve(candidates, pos, radius, vel, baseY);
     impact = Math.max(impact, this.crossing?.collide(pos, radius, vel, baseY) ?? 0);
     if (this.layout) impact = Math.max(impact, this.guardrails.resolve(pos,radius,vel,baseY));
+    if (this.scenery) impact = Math.max(impact, this.scenery.resolve(pos, radius, vel, baseY));
     // The car's hull touches the rendered inner face before its centre reaches it.
     const minX = this.perimeter.minX + radius, maxX = this.perimeter.maxX - radius;
     const minZ = this.perimeter.minZ + radius, maxZ = this.perimeter.maxZ - radius;
@@ -487,8 +499,16 @@ export class World {
     const slice = dt / slices;
     let impact = 0;
     for (let i = 1; i <= slices; i++) {
+      const fromX = pos.x, fromZ = pos.z, y = baseY + airV * i * slice;
       pos.addScaledVector(vel, slice);
-      impact = Math.max(impact, this.collideBuildings(pos, radius, vel, baseY + airV * i * slice));
+      // Only real motion may break a post. Camera, spawn and replay probes
+      // also call collideBuildings, and must never knock anything over.
+      if (this.streetLights && this.knockStreetLamp(fromX, fromZ, pos.x, pos.z, y, slice)) {
+        // A yielding pole should dent the car once, without a wall-speed stop.
+        impact = Math.max(impact, Math.min(6, 3 + vel.length() * 0.12));
+        vel.multiplyScalar(0.9);
+      }
+      impact = Math.max(impact, this.collideBuildings(pos, radius, vel, y));
     }
     return impact;
   }
@@ -522,7 +542,7 @@ export class World {
 
   // ---------- per-frame ----------
 
-  update(dt: number): void {
+  update(dt: number, sceneryTime?: number): void {
     this.time += dt;
     this.pavement.tide.value = this.time;
     this.roadworks.update(dt);
@@ -530,7 +550,7 @@ export class World {
     this.crossing?.update(dt);
     this.guardrails.update(dt);
     this.streetStops.update(this.time);
-    this.streetLights.update(dt);
+    this.streetLights.update(dt, sceneryTime);
     // traffic lights cycle
     for (const l of this.lights) {
       l.timer += dt;
@@ -847,7 +867,7 @@ export class World {
     const S = 2048;
     const cv = document.createElement("canvas");
     cv.width = cv.height = S;
-    const g = cv.getContext("2d")!;
+    const g = cv.getContext("2d", { willReadFrequently: true })!;
     const u = (x: number) => worldToTextureCoordinate(x, GS, S);
     const v = (z: number) => worldToTextureCoordinate(z, GS, S);
     const w = (value: number) => worldLengthToTexturePixels(value, GS, S);
@@ -996,13 +1016,8 @@ export class World {
     }));
     for (const site of this.buildingSites) this.addBuildingCollider(site.x, site.z, site.width, site.depth, site.rotation, site.height);
     for (const site of this.layout.landmarks) {
-      if (site.kind === "bridge") continue;
-      if (site.kind === "palm-row") {
-        for (const offset of palmOffsets(site.width)) {
-          this.addBuildingCollider(site.x + offset * Math.cos(site.rotation), site.z + offset * Math.sin(site.rotation),
-            PALM_BASE_RADIUS * 2, PALM_BASE_RADIUS * 2, site.rotation, 5);
-        }
-      } else this.addBuildingCollider(site.x, site.z, site.width, site.depth, site.rotation,
+      if (site.kind === "bridge" || site.kind === "palm-row") continue;
+      this.addBuildingCollider(site.x, site.z, site.width, site.depth, site.rotation,
         site.kind === "spectator-stand" ? 1.5 : site.kind === "depot" ? 6.6 : undefined);
     }
     const batches: [(typeof placements)[number][], (typeof placements)[number][]] = [[], []];
@@ -1547,6 +1562,29 @@ export class World {
     return this.buildingSites.length;
   }
 
+  /** Reserve the authored sign boards, shelter and arch supports, including
+   * instanced details. Ignore flat paint and keep the driving surface intact. */
+  private addStreetDetails(group: THREE.Group) {
+    group.updateMatrixWorld(true);
+    const matrix = new THREE.Matrix4(), bounds = new THREE.Box3();
+    group.traverse(mesh => {
+      if (!(mesh instanceof THREE.Mesh)) return;
+      if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
+      const count = mesh instanceof THREE.InstancedMesh ? mesh.count : 1;
+      for (let i = 0; i < count; i++) {
+        if (mesh instanceof THREE.InstancedMesh) {
+          mesh.getMatrixAt(i, matrix);
+          matrix.premultiply(mesh.matrixWorld);
+        } else matrix.copy(mesh.matrixWorld);
+        const { min, max } = bounds.copy(mesh.geometry.boundingBox!).applyMatrix4(matrix);
+        if (max.y - min.y < 0.1) continue;
+        this.scenery.block({ x: (min.x + max.x) / 2, z: (min.z + max.z) / 2,
+          width: max.x - min.x, depth: max.z - min.z, rotation: 0 });
+      }
+    });
+    this.group.add(group);
+  }
+
   private buildStreetProps(): THREE.Group {
     const g = new THREE.Group();
     const rng = mulberry32(31337);
@@ -1561,8 +1599,9 @@ export class World {
       emissive: 0xffc070,
       emissiveIntensity: 2.4,
     });
-    const positions: CityPoint[] = [];
+    const positions: SceneryPost[] = [];
     for (const road of this.layout.roads) for (let i = 0; i < road.points.length - 1; i++) {
+      if (road.elevations?.[i] || road.elevations?.[i + 1]) continue;
       const a = road.points[i];
       const b = road.points[i + 1];
       const dx = b.x - a.x;
@@ -1571,18 +1610,23 @@ export class World {
       const count = Math.floor(length / 17);
       for (let j = 1; j <= count; j++) {
         if (rng() < 0.12) continue;
-        const t = j / (count + 1);
+        const along = length * j / (count + 1);
         const side = j % 2 === 0 ? 1 : -1;
-        const offset = road.width / 2 + .57;
-        const x = a.x + dx * t - dz / length * offset * side;
-        const z = a.z + dz * t + dx / length * offset * side;
-        if (this.roadIndex.covers(x, z, 0.28) || this.streetStops.near(x,z,2.7)) continue;
-        positions.push({ x, z });
+        // Try the opposite verge and a short shift before dropping a lamp.
+        search: for (const shift of [0, -4, 4]) for (const sign of [side, -side]) {
+          const offset = (road.width / 2 + 1.85) * sign;
+          const x = a.x + (dx * (along + shift) - dz * offset) / length;
+          const z = a.z + (dz * (along + shift) + dx * offset) / length;
+          const lamp = this.scenery.place("lamp", x, z, height + 0.35);
+          if (!lamp) continue;
+          positions.push(lamp);
+          break search;
+        }
       }
     }
     const poles = new THREE.InstancedMesh(poleGeo, poleMat, positions.length);
     const tips = new THREE.InstancedMesh(tipGeo, tipMat, positions.length);
-    this.streetLights = new StreetLights(poles, tips, positions, height);
+    this.streetLights = new SceneryLamps(poles, tips, positions, height, this.scenery);
     tips.layers.enable(REFLECTED);
     g.add(poles, tips, lampGlow(tips));
 
@@ -2101,32 +2145,38 @@ export class World {
     const eul = new THREE.Euler();
     const dirs = ["left", "right", "up"] as const;
     let k = 0;
-    for (const { x: cx, z: cz } of this.layout.signalJunctions) {
-        const px = cx + ROAD_W / 2 + 1.2;
-        const pz = cz + ROAD_W / 2 + 1.2;
+    for (const [index, { x: cx, z: cz }] of this.layout.signalJunctions.entries()) {
+        const corner = this.signalCorners[index];
+        if (!corner) continue;
+        const { x: px, z: pz } = corner;
         // guide sign for the x-road, mounted on the light pole below the heads
         const d1 = dirs[k % 3];
         k++;
         eul.set(0, Math.PI / 2, 0);
         q.setFromEuler(eul);
-        m.compose(new THREE.Vector3(px, 4.6, pz - 0.3), q, new THREE.Vector3(1, 1, 1));
+        m.compose(new THREE.Vector3(px, 4.6, pz - Math.sign(pz - cz) * 0.3), q, new THREE.Vector3(1, 1, 1));
         per[d1].push(m.clone());
         // guide sign for the z-road
         const d2 = dirs[k % 3];
         k++;
         eul.set(0, 0, 0);
         q.setFromEuler(eul);
-        m.compose(new THREE.Vector3(px - 0.3, 5.5, pz), q, new THREE.Vector3(1, 1, 1));
+        m.compose(new THREE.Vector3(px - Math.sign(px - cx) * 0.3, 5.5, pz), q, new THREE.Vector3(1, 1, 1));
         per[d2].push(m.clone());
         // chevron boards on the three plain corners
         for (const [sx, sz] of [
+          [1, 1],
           [-1, 1],
           [1, -1],
           [-1, -1],
         ] as const) {
-          const x = cx + sx * (ROAD_W / 2 + 1.4);
-          const z = cz + sz * (ROAD_W / 2 + 1.4);
-          eul.set(0, Math.atan2(sx, sz), 0);
+          if (sx === Math.sign(px - cx) && sz === Math.sign(pz - cz)) continue;
+          const x = cx + sx * (ROAD_W / 2 + 1.8);
+          const z = cz + sz * (ROAD_W / 2 + 1.8);
+          if (!this.scenery.clear("sign", x, z)) continue;
+          const yaw = Math.atan2(sx, sz);
+          this.scenery.block({ x, z, width: 1.15, depth: 0.1, rotation: -yaw });
+          eul.set(0, yaw, 0);
           q.setFromEuler(eul);
           m.compose(new THREE.Vector3(x, 1.15, z), q, new THREE.Vector3(1, 1, 1));
           this.chevronMats.push(m.clone());
@@ -2308,13 +2358,16 @@ export class World {
     const stripGeo = new THREE.PlaneGeometry(1, stripThickness);
     this.layout.signalJunctions.forEach(({ x: cx, z: cz }, index) => {
       const corner = this.signalCorner(cx, cz);
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.4, 6), poleMat);
-      pole.position.set(corner.x, 3.2, corner.z);
+      this.signalCorners.push(corner);
       const headX = this.makeLightHead("x");
-      headX.group.position.set(corner.x, 6.7, corner.z - Math.sign(corner.z - cz) * 0.8);
       const headZ = this.makeLightHead("z");
-      headZ.group.position.set(corner.x - Math.sign(corner.x - cx) * 0.8, 6.7, corner.z);
-      g.add(pole, headX.group, headZ.group);
+      if (corner) {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.18, 6.4, 6), poleMat);
+        pole.position.set(corner.x, 3.2, corner.z);
+        headX.group.position.set(corner.x, 6.7, corner.z - Math.sign(corner.z - cz) * 0.8);
+        headZ.group.position.set(corner.x - Math.sign(corner.x - cx) * 0.8, 6.7, corner.z);
+        g.add(pole, headX.group, headZ.group);
+      }
       const stop = ROAD_W / 2 + 1.6;
       const strips: THREE.MeshBasicMaterial[] = [];
       for (const alongX of [true, false]) for (const sign of [1, -1]) {
@@ -2342,16 +2395,15 @@ export class World {
     return g;
   }
 
-  private signalCorner(cx: number, cz: number): { x: number; z: number } {
-    const base = ROAD_W / 2 + 1.2;
-    for (const offset of [base, base + 1.6, base + 3.2]) {
+  private signalCorner(cx: number, cz: number) {
+    const base = ROAD_W / 2 + 1.8;
+    for (const offset of [base, base + 1.6, base + 3.2, base + 4.8]) {
       for (const [sx, sz] of [[1, 1], [-1, 1], [1, -1], [-1, -1]]) {
         const x = cx + sx * offset;
         const z = cz + sz * offset;
-        if (!this.roadIndex.covers(x, z, 0.4)) return { x, z };
+        if (this.scenery.place("signal", x, z, 7.55)) return { x, z };
       }
     }
-    return { x: cx + base, z: cz + base };
   }
 
   private buildMarker(): void {

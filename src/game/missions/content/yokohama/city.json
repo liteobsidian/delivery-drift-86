@@ -1,0 +1,56 @@
+{
+  "id": "yokohama",
+  "bounds": {"minX":-213,"maxX":207,"minZ":-190,"maxZ":200},
+  "trafficSide": "left",
+  "roads": {
+    "intake": {"id":"y-dispatch","width":15,"points":[[-187,-131],[-159,-131],[-141,-131]]},
+    "terminal": {"id":"y-terminal-chicane","width":13,"points":[[-141,-131],[-124,-119],[-121,-96],[-108,-83],[-93,-76],[-89,-53],[-96,-26],[-100,4],[-94,24]]},
+    "boulevard": {"id":"y-port-boulevard","width":18,"points":[[-141,-131],[-141,-108],[-150,-83],[-150,-53],[-144,-20],[-122,-6],[-108,11],[-94,24]]},
+    "serviceStreet": {"id":"y-port-service-street","width":13,"points":[[-144,-20],[-157,-6],[-173,-12],[-178,-36],[-180,-66],[-178,-94],[-169,-117],[-141,-131]]},
+    "transfer": {"id":"y-quay-approach","width":16,"points":[[-94,24],[-73,24],[-51,24],[-35,29]]},
+    "displayArc": {"id":"y-observer-apron","width":18,"points":[[-35,29],[-24,35],[-15,47],[-12,63],[-17,77]]},
+    "displayBypass": {"id":"y-apron-bypass","width":14,"points":[[-35,29],[-39,43],[-37,61],[-27,74],[-17,77]]},
+    "berth": {"id":"y-power-station-pier","width":18,"points":[[-17,77],[-17,112],[-15,133],[-15,147]]},
+    "frameOrigin": {"id":"y-frame-dispatch","width":14,"points":[[-174,-2],[-151,2],[-133,16]]},
+    "frameRoad": {"id":"y-assembly-street","width":15,"points":[[-133,16],[-138,35],[-134,57],[-115,77],[-93,82],[-75,95],[-54,95]]},
+    "overpass": {"id":"y-assembly-overpass","width":16,"openSpans":[1,2,3,4],"landings":{"0":[0.57,0],"5":[0,0.54]},"points":[[-133,16],[-116,31,2.4],[-98,45,5.5],[-85,52,6.1],[-80,68,5.6],[-59,73,3.0],[-54,95]]},
+    "frameBay": {"id":"y-permit-desk","width":16,"points":[[-54,95],[-53,119],[-45,136],[-31,145],[-15,147]]},
+    "sprint": {"id":"y-ken-warehouse-corridor","width":21,"points":[[30,-161],[30,-129],[30,-79],[34,-59],[47,-48],[62,-48],[76,-58],[82,-76],[82,-132],[88,-153],[101,-163],[117,-163],[132,-152],[138,-129],[139,-78],[145,-56],[157,-38],[176,-15],[184,10],[179,34],[164,53],[141,63]]},
+    "tandem": {"id":"y-mika-berth-ring","width":22,"points":[[30,81],[66,81],[87,81],[107,86],[121,99],[126,117],[121,134],[107,146],[90,149],[69,144],[49,138],[31,142],[18,156],[7,164],[-16,166]]},
+    "finalStart": {"id":"y-ken-loop-grid","width":20,"points":[[-191,8],[-191,35],[-190,51]]},
+    "finalInside": {"id":"y-ken-loop-inside","width":14,"points":[[-190,51],[-185,71],[-173,86],[-153,94],[-130,103],[-114,125]]},
+    "finalOutside": {"id":"y-ken-loop-outside","width":16,"points":[[-190,51],[-200,74],[-197,99],[-184,124],[-162,137],[-138,137],[-114,125]]},
+    "finalCommon": {"id":"y-ken-loading-loop","width":20,"points":[[-114,125],[-96,123],[-81,113],[-77,95],[-80,60],[-75,38],[-63,23],[-48,16],[-23,12],[-9,0],[-4,-17],[-6,-38],[-12,-62],[-13,-91],[-8,-123],[0,-156],[10,-174]]},
+    "portLane": {"id":"yokohama-port-lane","width":12,"points":["intake:0",[-197,-126],[-202,-113],[-202,-35],[-197,-14],"finalStart:0"]},
+    "frameLink": {"id":"yokohama-frame-link","width":12,"points":["frameOrigin:0","finalStart:0"]},
+    "westQuay": {"id":"yokohama-west-quay","width":12,"points":["tandem:-1","frameBay:-1"]},
+    "dockLink": {"id":"yokohama-dock-link","width":12,"points":["tandem:0",[8,81],"berth:0"]},
+    "loadingExit": {"id":"yokohama-loading-exit","width":12,"points":["finalCommon:-1",[18,-176],[26,-172],"sprint:0"]},
+    "kenReturn": {"id":"yokohama-ken-return","width":12,"points":["sprint:-1",[124,66],[108,76],"tandem:3"]},
+    "cargoBoulevard": {"id":"yokohama-cargo-boulevard","width":12,"points":["intake:0",[-187,-151],[-172,-169],[-152,-174],[-77,-174],[-28,-174],"finalCommon:-1"]}
+  },
+  "terminalWindow": {"x":-113.85,"z":-88.85,"heading":0.7853981633974483,"width":13,"levelRoadId":"y-terminal-chicane","closedSeconds":30,"openSeconds":20},
+  "trafficRoutes": [{"id":"y-port-lane","path":["boulevard:4","serviceStreet"]}],
+  "signalJunctions": [],
+  "barriers": [],
+  "parcels": [],
+  "waterAreas": [
+    {"id":"y-harbor-basin","points":[{"x":-213,"z":180},{"x":207,"z":180},{"x":207,"z":200},{"x":-213,"z":200}]}
+  ],
+  "portSites": [
+    {"id":"y-osanbashi-deck","kind":"pier","x":-84,"z":184,"width":56,"depth":25,"rotation":0},
+    {"id":"y-osanbashi-boardwalk","kind":"pier","x":-84,"z":173,"width":30,"depth":23,"rotation":0.14},
+    {"id":"y-ro-ro","kind":"cargo-ship","x":131,"z":191,"width":81,"depth":12,"rotation":0},
+    {"id":"y-container-city","kind":"container-yard","x":175,"z":88,"width":43,"depth":16,"rotation":0.05},
+    {"id":"y-orange-gantry","kind":"gantry-crane","x":105,"z":166,"width":36,"depth":8,"rotation":0},
+    {"id":"y-blue-gantry","kind":"gantry-crane","x":150,"z":178,"width":31,"depth":6,"rotation":0},
+    {"id":"y-port-hall","kind":"warehouse","x":12,"z":-98,"width":20,"depth":25,"rotation":0},
+    {"id":"y-ken-shed","kind":"warehouse","x":109,"z":-104,"width":23,"depth":28,"rotation":0},
+    {"id":"y-freight-storage","kind":"container-yard","x":-54,"z":-74,"width":25,"depth":34,"rotation":0}
+  ],
+  "landmarks": [
+    {"id":"y-minato-mirai-tower","kind":"port-tower","x":191,"z":152,"width":16,"depth":16,"rotation":0},
+    {"id":"y-minato-mirai-sail","kind":"marina","x":166,"z":143,"width":25,"depth":10,"rotation":0},
+    {"id":"y-apron-observers","kind":"spectator-stand","x":3,"z":54,"width":13,"depth":4,"rotation":1.5707963267948966}
+  ]
+}

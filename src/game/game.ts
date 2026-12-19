@@ -83,7 +83,8 @@ import {
 import { activeDeliveryStops, TICKS_PER_SECOND } from "./missions/delivery";
 import { compileRunPlan, publishedCity, rentalCard, RENTAL_PAY, getStoryCard as getArchiveCard } from "./missions/content/registry";
 import { GateProgress } from "./missions/gates";
-import { SeasonNavigation, type SeasonPage } from "./ui/navigation";
+import type { SeasonLobby } from "./ui/lobby";
+import { isSeasonPage, SeasonNavigation, type SeasonNavigationPort } from "./ui/navigation";
 import { bindSeasonHud, currentStopGatesCleared, resolveSeasonMarker } from "./ui/season-hud";
 import { PRODUCTION_SEASON } from "./ui/models";
 import type { SeasonPreferences } from "./profile/model";
@@ -178,7 +179,8 @@ function medalLabel(medal: MedalTier | null): string {
 export class Game {
   private canvas: HTMLCanvasElement;
   private renderer: THREE.WebGLRenderer;
-  private showroom = createShowroom(PRODUCTION_SEASON);
+  private activeShowroom?: ReturnType<typeof createShowroom>;
+  private get showroom() { return this.activeShowroom ??= createShowroom(PRODUCTION_SEASON); }
   private readonly heroModels = new Map<HeroModelKey, LoadedModel | "loading" | "failed">();
   private readonly reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   private readonly showroomObserver = new ResizeObserver(() => this.frameShowroom());
@@ -213,7 +215,7 @@ export class Game {
   private garagePending?: GarageCommand;
   private garageWriting = false;
   private saveStatus: SaveStatus = "saved";
-  audio = new AudioSystem();
+  readonly audio: AudioSystem;
   private input!: Input;
   private worldCache = new Map<CityLayout, World>();
   private activeWorld?: World;
@@ -246,9 +248,14 @@ export class Game {
   private nevaRun: NevaRun | null = null;
   private nevaTarget = nevaChallengeTarget(window.location.search);
   private activeTraffic?: Traffic;
+  // Models can finish downloading during the briefing, before a city exists.
+  // Never create a default world just to install the fleet.
+  private pendingFleet?: THREE.Group[];
   get traffic(): Traffic {
     if (this.activeTraffic) return this.activeTraffic;
-    this.activeTraffic = new Traffic(this.world, this.car.pos);
+    this.activeTraffic = new Traffic(this.world, this.car.pos, this.pendingFleet);
+    this.pendingFleet = undefined;
+    this.activeTraffic.onLensBreak = (at, rear, velocity) => this.effects.breakLens(at, rear, 0, velocity);
     this.activeTraffic.onNearMiss = () => {
       if (this.screen !== "playing") return;
       if (this.mode === "delivery" && !this.nevaRun) {
@@ -412,7 +419,8 @@ export class Game {
   private tutorialEl!: HTMLDialogElement;
   private saveNotice: HTMLElement;
 
-  constructor(canvas: HTMLCanvasElement, onLoadingProgress: (finished: number, total: number) => void, profileStore: ProfileStore) {
+  constructor(canvas: HTMLCanvasElement, onLoadingProgress: (finished: number, total: number) => void, profileStore: ProfileStore, lobby?: SeasonLobby) {
+    this.audio = lobby?.audio ?? new AudioSystem();
     this.profileStore = profileStore;
     this.profile = profileStore.profile;
     this.canvas = canvas;
@@ -462,8 +470,8 @@ export class Game {
     }
     // --- UI ---
     this.overlay = document.getElementById("ui-overlay")!;
-    this.screenEl = el("div", "screen-wrap");
-    this.overlay.appendChild(this.screenEl);
+    this.screenEl = lobby?.root ?? el("div", "screen-wrap");
+    if (!lobby) this.overlay.appendChild(this.screenEl);
     this.hudEl = el("div", "hud");
     this.hudEl.style.display = "none";
     this.overlay.appendChild(this.hudEl);
@@ -479,22 +487,30 @@ export class Game {
 
 
     this.input = new Input(PRODUCTION_SEASON ? "manual" : "legacy");
-    if (PRODUCTION_SEASON) this.seasonNavigation = new SeasonNavigation(this.screenEl, profileStore, {
-      screen: () => this.screen,
-      go: screen => this.showScreen(screen),
-      brief: card => this.openSeasonBrief(card),
-      restartAttempt: attempt => this.startSeasonAttempt(false, attempt),
-      receipt: ({ result, receipt }) => {
-        this.clearSeasonAttempt();
-        this.seasonCard = undefined;
-        this.seasonHistoryResult = result;
-        this.seasonReceipt = receipt;
-        this.showScreen("result");
-      },
-      displayError: message => this.renderSeasonOperation(message),
-      storyCue: id => this.audio.storyCue(id),
-      storyAmbience: id => this.audio.startStoryAmbience(id),
-    });
+    if (PRODUCTION_SEASON) {
+      const port: SeasonNavigationPort = {
+        screen: () => this.screen,
+        go: screen => this.showScreen(screen),
+        brief: card => this.openSeasonBrief(card),
+        restartAttempt: attempt => this.startSeasonAttempt(false, attempt),
+        receipt: ({ result, receipt }) => {
+          this.clearSeasonAttempt();
+          this.seasonCard = undefined;
+          this.seasonHistoryResult = result;
+          this.seasonReceipt = receipt;
+          this.showScreen("result");
+        },
+        displayError: message => this.renderSeasonOperation(message),
+        storyCue: id => this.audio.storyCue(id),
+        storyAmbience: id => this.audio.startStoryAmbience(id),
+      };
+      if (lobby) {
+        this.seasonNavigation = lobby.navigation;
+        lobby.connect(port);
+      } else {
+        this.seasonNavigation = new SeasonNavigation(this.screenEl, profileStore, port);
+      }
+    }
     this.buildHud();
     this.input.onPause = () => this.togglePause();
     this.input.onMute = () => { if (this.tickCount > 0) this.toggleMute(); };
@@ -518,7 +534,8 @@ export class Game {
     this.audio.volume = this.profile.volume;
     if (PRODUCTION_SEASON) this.applySeasonPreferences();
 
-    this.showScreen(initialScreen);
+    if (lobby) this.screen = lobby.screen;
+    else this.showScreen(initialScreen);
     if (VERIFICATION) {
       (window as unknown as { __gameProbe: () => { x: number; y: number; z: number } }).__gameProbe =
         () => ({ x: this.car.pos.x, y: this.car.pos.y, z: this.car.pos.z });
@@ -725,6 +742,10 @@ export class Game {
 
   private configureCar(car: Car): void {
     car.onSmoke = (x, z, strong) => this.effects.spawnSmoke(x, z, strong, car.airY);
+    car.onLensBreak = (at, rear) => {
+      this.effects.breakLens(at, rear, car.airY, car.vel);
+      this.audio.glassBreak();
+    };
     car.onImpact = (x,y,z,amount) => this.effects.impact(x,y,z,amount);
     car.onWheelLost = (x, z) => {
       const geo = new THREE.CylinderGeometry(0.34, 0.34, 0.26, 12);
@@ -917,8 +938,8 @@ export class Game {
     else if (s === "career") this.renderCareer();
     else if (s === "play") this.renderPlay();
     else if (s === "season" && !this.seasonNavigation) this.renderSeasonMenu();
-    else if (["season", "season-work", "season-club", "season-career", "season-phone", "season-scene", "season-epilogue", "season-credits"].includes(s)) {
-      this.seasonNavigation?.render(s as SeasonPage);
+    else if (isSeasonPage(s)) {
+      this.seasonNavigation?.render(s);
     }
     else if (s === "season-brief") this.renderSeasonBrief();
     else if (s === "season-saving") this.renderSeasonSaving();
@@ -981,7 +1002,7 @@ export class Game {
       this.rewardDialog?.close();
       this.updateCountdown();
       this.input.setDriving(false);
-      this.audio.stopMusic();
+      this.audio.silenceDriving();
       this.screenEl.inert = true;
       this.hudEl.inert = true;
       button.focus();
@@ -1156,6 +1177,11 @@ export class Game {
     this.seasonAid = undefined;
     this.seasonAidSelected = false;
     this.showScreen("season-brief");
+    // Run the one-time reflection pass after the brief has painted. This overlaps
+    // the downloads and keeps the first visible frame free of PMREM setup.
+    if (!this.probe) requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!this.disposed && this.screen === "season-brief" && !this.probe) this.probe = studioProbe(this.renderer);
+    }));
     if (this.seasonNavigation) void this.profileStore.repository.availableAssistance(card.mission, card.launch).then(aid => {
       if (this.disposed || this.seasonCard !== card || this.screen !== "season-brief" || this.seasonOperation) return;
       this.seasonAid = aid === "calmer-pace" && !card.route.competition?.calmerPace ? undefined : aid;
@@ -1444,6 +1470,7 @@ export class Game {
     }
     const old = this.seasonRun;
     this.seasonOperation = true;
+    this.audio.ensure();
     this.renderSeasonOperation("Готовим заезд…");
     try {
       if (await this.profileStore.flush() !== "saved") {
@@ -1541,8 +1568,7 @@ export class Game {
     this.careerCar.setUpgrades(upgrades);
     this.careerCar.restoreBody(body);
     this.requestHero(spec.glb);
-    this.useWorld(route.mapId, publishedCity(route.mapId)?.layout);
-    this.applyCityLight(route.mapId, plan.timeOfDay);
+    this.useWorld(route.mapId, publishedCity(route.mapId)?.layout, plan.timeOfDay);
     this.resetStreet();
     this.car.resetPose(route.spawn.x, route.spawn.z, route.spawn.heading, route.competition?.playerSpawn.elevation);
     this.car.cargo = 100;
@@ -1557,6 +1583,7 @@ export class Game {
       };
       this.seasonCompetition.rival.group.name = "season-rival";
       rival.onSmoke = (x,z,strong) => this.effects.spawnSmoke(x,z,strong,rival.airY);
+      rival.onLensBreak = (at, rear) => this.effects.breakLens(at, rear, rival.airY, rival.vel);
       rival.onImpact = (x,y,z,amount) => this.effects.impact(x,y,z,amount);
       this.scene.add(this.seasonCompetition.rival.group);
       this.traffic.group.visible = false;
@@ -2932,7 +2959,7 @@ export class Game {
     this.accentLight.intensity = style.accentIntensity;
   }
 
-  private useWorld(mapId: WorldMapId, layout = cityLayoutFor(mapId)): void {
+  private useWorld(mapId: WorldMapId, layout = cityLayoutFor(mapId), timeOfDay?: string): void {
     if (this.activeWorld?.layout !== layout) {
       let nextWorld = this.worldCache.get(layout);
       if (!nextWorld) {
@@ -2949,7 +2976,7 @@ export class Game {
       }
       this.activeWorld = nextWorld;
       if (PRODUCTION_SEASON && mapId === "tokyo") this.requestSeasonMidrise();
-      this.applyCityLight(mapId);
+      this.applyCityLight(mapId, timeOfDay);
       this.scene.add(this.world.group);
       this.orders = [];
       this.redFinedX.clear();
@@ -2958,7 +2985,7 @@ export class Game {
       this.car.resetPose(0, 0, Math.PI);
       this.activeTraffic?.setWorld(nextWorld, this.car.pos);
       this.police.stop();
-    }
+    } else if (timeOfDay) this.applyCityLight(mapId, timeOfDay);
     this.buildMinimapBase();
   }
 
@@ -2971,7 +2998,11 @@ export class Game {
         return false;
       }
       const hasTrafficModels = assets.traffic.length > 0;
-      if (hasTrafficModels) this.traffic.setCarModels(assets.traffic.map(model => model.root));
+      if (hasTrafficModels) {
+        const fleet = assets.traffic.map(model => model.root);
+        if (this.activeTraffic) this.activeTraffic.setCarModels(fleet);
+        else this.pendingFleet = fleet;
+      }
       if (assets.police) this.police.setModel(assets.police.root, assets.police.size.y + 0.05);
       if (assets.midrise) this.installMidrise(assets.midrise);
       this.assetsReady = !PRODUCTION_SEASON || hasTrafficModels;
@@ -3054,7 +3085,7 @@ export class Game {
         return;
       }
       this.heroModels.set(key, model);
-      if (this.careerCar.spec.glb === key) this.careerCar.setHeroModel(model);
+      if (this.careerCar.spec.glb === key && (!PRODUCTION_SEASON || this.screen === "playing" || this.screen === "paused" || this.seasonRun)) this.careerCar.setHeroModel(model);
       if (this.nevaCar?.spec.glb === key) this.nevaCar.setHeroModel(model);
       if (this.radioCar?.spec.glb === key) this.radioCar.setHeroModel(model);
       if (this.seasonCompetition?.rival.spec.glb === key) this.seasonCompetition.rival.setHeroModel(model);
@@ -4138,7 +4169,7 @@ export class Game {
     if (lamp) {
       const strength = Math.min(1, this.car.vel.length() / 24);
       this.car.vel.multiplyScalar(0.9);
-      this.car.damageCar(1 + 4 * strength);
+      this.car.damageCar(1 + 4 * strength, lamp.x - this.car.pos.x, lamp.z - this.car.pos.z);
       this.shake = Math.min(0.8, this.shake + 0.2 * strength);
       this.audio.thud(0.25 + 0.45 * strength);
       this.effects.spawnFlash(lamp.x, lamp.z, 0xffbc64);
@@ -4173,7 +4204,7 @@ export class Game {
     if (tHit > 4 && !this.car.isFlipping) {
       const dmg = 14 * (1 - protect * 0.5);
       if (this.mode === "delivery") this.car.damage(dmg * frag);
-      this.car.damageCar(tHit * 0.8);
+      this.car.damageCar(tHit * 0.8, this.traffic.hitDirection.x, this.traffic.hitDirection.y);
       this.trafficHits += 1;
       this.shake = Math.min(1, this.shake + 0.6);
       this.audio.thud(0.8);
@@ -4331,8 +4362,7 @@ export class Game {
     if (!controlledDrift || driftTip(this.paidDriftSeconds) - this.driftCredited >= DRIFT_CREDIT_STEP) this.creditDrift();
 
     // engine audio
-    const rpm = Math.min(1, Math.abs(res.speed) / spec.topSpeed);
-    this.audio.updateEngine(rpm, inp.throttle, Math.min(1, res.drift / 14));
+    this.audio.updateEngine(this.car.speed / spec.topSpeed, this.car.speed < 0 ? inp.reverse : inp.throttle, Math.min(1, res.drift / 14), this.car.boosting);
 
     // order timer / arrival / cargo
     this.timeLeft -= dt;
@@ -4416,7 +4446,7 @@ export class Game {
       if (secret) this.toast(secret);
     }
     const crossingWasClosed = this.world.crossing?.status.closed;
-    this.world.update(dt);
+    this.world.update(dt, this.seasonReplayTime);
     if (this.seasonCard?.route.crossingAlternatives && this.world.crossing?.status.closed !== crossingWasClosed) {
       this.updateSeasonDestination();
     }
@@ -4511,12 +4541,13 @@ export class Game {
       return;
     }
     if (stopIndex !== run.state.delivery?.stopIndex || gates?.length) this.updateSeasonDestination();
-    this.audio.updateEngine(Math.min(1, Math.abs(res.speed) / car.spec.topSpeed), input.throttle, Math.min(1, res.drift / 14));
+    this.audio.updateEngine(car.speed / car.spec.topSpeed, car.speed < 0 ? input.reverse : input.throttle, Math.min(1, res.drift / 14), car.boosting);
     this.shake = Math.max(0, this.shake - dt * 2.2);
     this.tickHud(dt);
   }
 
-  private resetStreet() {
+  private resetStreet(passTime?: number) {
+    this.world.resetScenery(passTime);
     this.effects.reset();
     this.world.roadworks.reset();
     this.world.guardrails.reset();
@@ -4541,7 +4572,7 @@ export class Game {
     const previousGate = competition.nextGate;
     const px=car.pos.x,pz=car.pos.z,rx=competition.rival.pos.x,rz=competition.rival.pos.z;
     const { judge, restartCountdown, impact = 0 } = competition.step(dt, input, world, false);
-    if (restartCountdown) this.resetStreet();
+    if (restartCountdown) this.resetStreet(this.seasonReplayTime);
     else {
       this.effects.trails.step(car,dt,!this.reducedMotion.matches);
       this.strikeStreet(car,px,pz);
@@ -4572,7 +4603,7 @@ export class Game {
       this.updateHud();
     }
     if (restartCountdown || competition.nextGate !== previousGate) this.updateSeasonDestination();
-    this.audio.updateEngine(Math.min(1, Math.abs(car.speed) / car.spec.topSpeed), input.throttle, Math.min(1,Math.abs(car.vel.x*Math.cos(car.heading)-car.vel.z*Math.sin(car.heading))/14));
+    this.audio.updateEngine(car.speed / car.spec.topSpeed, car.speed < 0 ? input.reverse : input.throttle, Math.min(1,Math.abs(car.vel.x*Math.cos(car.heading)-car.vel.z*Math.sin(car.heading))/14), car.boosting);
     this.tickHud(dt);
   }
 
@@ -4652,7 +4683,7 @@ export class Game {
       && dx * Math.sin(this.car.heading) + dz * Math.cos(this.car.heading) >= gap * 0.53;
     const direction = Math.sign(this.car.vel.x * Math.cos(this.car.heading) - this.car.vel.z * Math.sin(this.car.heading));
     const outcome = practice.update(from, this.car.pos, { clean, controlled, dt, direction, following });
-    this.audio.updateEngine(Math.min(1, Math.abs(result.speed) / this.car.spec.topSpeed), input.throttle, Math.min(1, result.drift / 14));
+    this.audio.updateEngine(this.car.speed / this.car.spec.topSpeed, this.car.speed < 0 ? input.reverse : input.throttle, Math.min(1, result.drift / 14), this.car.boosting);
     if (!outcome && this.timeLeft > 0) {
       this.tickHud(dt);
       return;
@@ -5326,6 +5357,7 @@ export class Game {
     }
     if (this.screen === "race-replay") {
       this.seasonReplay.render(this.seasonReplayPaused ? 0 : dt, this.camera);
+      this.world.seekScenery(this.seasonReplay.time);
       if (this.seasonReplay.time >= this.seasonReplay.duration) this.seasonReplayPaused = true;
       this.updateSeasonReplayControls();
       this.drawRaceFrame(dt);
@@ -5337,6 +5369,7 @@ export class Game {
         const w = this.viewportWidth, h = this.viewportHeight;
         this.camera.setViewOffset(w, h, -.215 * w, .055 * h, w, h);
         const fade = this.seasonReplay.renderPreview(this.previewPaused ? 0 : dt, this.camera);
+        this.world.seekScenery(this.seasonReplay.time);
         this.renderer.domElement.style.opacity = String(1 - fade);
         this.drawRaceFrame(dt);
         return;
@@ -5448,7 +5481,7 @@ export class Game {
       this.showroom.frame(stage.clientWidth / stage.clientHeight, this.screen === "title" && this.viewportWidth > this.viewportHeight, this.screen === "garage" || this.screen === "cars");
     } else {
       this.showroomViewport = null;
-      this.showroom.frame(this.viewportWidth / this.viewportHeight);
+      this.activeShowroom?.frame(this.viewportWidth / this.viewportHeight);
     }
   }
 
@@ -5494,7 +5527,7 @@ export class Game {
     this.practiceCar?.dispose();
     this.schoolLead?.dispose();
     this.roadside.dispose();
-    this.showroom.dispose();
+    this.activeShowroom?.dispose();
     for (const model of this.heroModels.values()) {
       if (typeof model === "object") disposeCarVisual(model.root);
     }
@@ -5521,6 +5554,8 @@ export class Game {
       this.careerDepotMarking.removeFromParent();
     }
     this.activeTraffic?.dispose();
+    this.pendingFleet?.forEach(model => disposeCarVisual(model));
+    this.pendingFleet = undefined;
     this.police.dispose();
     this.effects.dispose();
     for (const world of this.worldCache.values()) world.dispose();

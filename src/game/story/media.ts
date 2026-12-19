@@ -1,3 +1,5 @@
+import courtyardMobile from "../../assets/ui/courtyard-mobile.webp";
+import courtyardDesktop from "../../assets/ui/courtyard-dispatch.webp";
 import krasnodarDay from "../../assets/ui/career-krasnodar.webp";
 import sochiDay from "../../assets/ui/career-sochi.webp";
 import kazanDay from "../../assets/ui/career-kazan.webp";
@@ -54,3 +56,8 @@ export function photoDecision(include: boolean) {
 }
 
 export function homeArt(chapter: Chapter) { return locations[chapter].day; }
+
+// The home, career and start card must reuse the same request on phones.
+export function courtyardArt() {
+  return matchMedia("(max-width: 1050px)").matches ? courtyardMobile : courtyardDesktop;
+}
