@@ -1,5 +1,3 @@
-import { BLUEPRINT_PARTS } from "./blueprints";
-import { BRIDGE_RIM } from "./peterburg-career";
 import type { HeroModelKey } from "./types";
 
 export interface VehicleLook {
@@ -26,7 +24,6 @@ interface VehicleCatalog {
   rims: readonly RimOption[];
   factoryRimName?: string;
   paintMask?: string;
-  rewardWraps?: Readonly<Record<number, WrapOption>>;
 }
 
 const ATLAS_PAINTS = [
@@ -64,15 +61,16 @@ export const VEHICLE_CATALOG: Partial<Record<HeroModelKey, VehicleCatalog>> = {
     ],
     wraps: [
       { id: "six-seven", name: "Six Seven", color: 0xa58af8, url: new URL("../assets/vehicle-liveries/ae86-six-seven.webp", import.meta.url).href },
+      { id: "reward-1", name: "Янтарь порта", color: 0xf3a648, url: new URL("../assets/vehicle-liveries/ae86-amber-port.webp", import.meta.url).href },
+      { id: "reward-2", name: "Неон причала", color: 0x45d3c7, url: new URL("../assets/vehicle-liveries/ae86-pier-neon.webp", import.meta.url).href },
+      { id: "reward-3", name: "Полночный перламутр", color: 0xb48cff, url: new URL("../assets/vehicle-liveries/ae86-midnight-pearl.webp", import.meta.url).href },
     ],
     factoryRimName: "Графит · 5",
-    rims: [...BLUEPRINT_PARTS, BRIDGE_RIM, ...AFTERMARKET_RIMS],
+    rims: [
+      { id: "mesh", name: "Бронзовая сетка" }, { id: "forged", name: "Раллийный диск" },
+      { id: "icebreaker", name: "Ледорез" }, ...AFTERMARKET_RIMS,
+    ],
     paintMask: new URL("../assets/vehicle-liveries/ae86-paint-mask.webp", import.meta.url).href,
-    rewardWraps: {
-      0xf3a648: { id: "amber-port", name: "Янтарь порта", color: 0xf3a648, url: new URL("../assets/vehicle-liveries/ae86-amber-port.webp", import.meta.url).href },
-      0x45d3c7: { id: "pier-neon", name: "Неон причала", color: 0x45d3c7, url: new URL("../assets/vehicle-liveries/ae86-pier-neon.webp", import.meta.url).href },
-      0xb48cff: { id: "midnight-pearl", name: "Полночный перламутр", color: 0xb48cff, url: new URL("../assets/vehicle-liveries/ae86-midnight-pearl.webp", import.meta.url).href },
-    },
   },
   supra: {
     material: "supra_atlas",

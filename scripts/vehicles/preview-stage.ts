@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { loadHeroModel, type LoadedModel } from "../../src/game/assets";
 import { createShowroom } from "../../src/game/showroom";
 import type { CarSpec } from "../../src/game/types";
-import { GARAGE_PAINTS } from "../../src/game/reward-puzzle";
 import { CARS } from "../../src/game/config";
 import { FACTORY_LOOK, VEHICLE_CATALOG, type VehicleLook } from "../../src/game/vehicle-customization";
 import { prepareVehicleAppearance, setVehicleAppearance } from "../../src/game/vehicle-materials";
@@ -85,8 +84,8 @@ async function waitForTextures(action: () => void) {
   });
 }
 
-const apply = (root: THREE.Object3D, look: VehicleLook, reward?: number) =>
-  waitForTextures(() => setVehicleAppearance(root, look, reward));
+const apply = (root: THREE.Object3D, look: VehicleLook) =>
+  waitForTextures(() => setVehicleAppearance(root, look));
 
 async function drawGarageCard(showroom: ReturnType<typeof createShowroom>, car: CarSpec, model: LoadedModel) {
   const width = 320, height = 140;
@@ -95,10 +94,12 @@ async function drawGarageCard(showroom: ReturnType<typeof createShowroom>, car: 
     showroom.update(0, false, false);
   });
   showroom.frame(width / height, false, true);
-  showroom.camera.zoom = 1.55;
+  showroom.camera.zoom = 1.72;
   showroom.camera.setViewOffset(width, height, 0, 13, width, height);
   showroom.camera.updateProjectionMatrix();
   showroom.update(0, false, false);
+  // The garage strip provides its own light and selection backdrop.
+  showroom.scene.background = null;
   renderer.setSize(width, height, false);
   renderer.toneMappingExposure = 1.48;
   renderer.render(showroom.scene, showroom.camera);
@@ -122,15 +123,10 @@ export async function* renderOptions(selected: string[], { roster = false, roste
       const catalog = VEHICLE_CATALOG[car.glb];
       if (!rosterOnly && catalog) {
         if (!prepareVehicleAppearance(root, car)) throw new Error(`Can't prepare ${car.id} appearance`);
-        const wraps = [
-          ...catalog.wraps.map(({ id }) => ({ id, wrap: id })),
-          ...GARAGE_PAINTS.filter(({ color }) => catalog.rewardWraps?.[color]).map(({id,color}) => ({
-            id: `reward-${id}`, wrap: "none", reward: color,
-          })),
-        ];
-        if (wraps.length) wraps.unshift({ id: "none", wrap: "none" });
-        for (const { id, wrap, reward } of wraps) {
-          await apply(root, { ...FACTORY_LOOK, wrap }, reward);
+        const wraps = catalog.wraps.map(({ id }) => id);
+        if (wraps.length) wraps.unshift("none");
+        for (const id of wraps) {
+          await apply(root, { ...FACTORY_LOOK, wrap: id });
           yield [`${car.glb}-wrap-${id}.webp`, draw(root, [280, 126], new THREE.Vector3(-0.74, 0.34, -0.62))];
         }
         if (catalog.rims.length) {

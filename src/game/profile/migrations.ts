@@ -1,22 +1,20 @@
 import { scaleMoney } from "../economy";
 import { catalogCar, STARTER_CAR_ID } from "../garage/catalog";
-import { legacyObject, mergeProfileData, parseLegacyJSON, weekKey } from "./legacy-data";
+import { CARS, UPGRADE_DEFS, UPGRADE_MAX } from "../config";
+import { FACTORY_LOOK, readVehicleLooks } from "../vehicle-customization";
 import { newOwnedCar, newProfile, type SeasonProfile } from "./model";
 
 export const LEGACY_KEYS = {
   v2: "delivery-drift-86-save-v2",
   backup: "delivery-drift-86-save-v2-backup",
   v1: "delivery-drift-86-save-v1",
-  records: "delivery-drift-86-records-v1",
-  weekly: "delivery-drift-86-weekly-v1",
-  event: "delivery-drift-86-weekly-event-v1",
 } as const;
 
 export type LegacyKey = typeof LEGACY_KEYS[keyof typeof LEGACY_KEYS];
 export type RawLegacy = Partial<Record<LegacyKey, string | null>>;
 export interface LegacySource {
   id: string;
-  key: LegacyKey | "archives";
+  key: LegacyKey;
   data: Record<string, unknown>;
   warnings: string[];
 }
@@ -35,23 +33,12 @@ function normalizedMoney(value: unknown, version: unknown): number | undefined {
   return version === 1 ? Math.min(Number.MAX_SAFE_INTEGER, Math.floor(value)) : scaleMoney(value);
 }
 
-function archives(saved: Record<string, unknown>, raw: RawLegacy): Record<string, unknown> {
-  const data = { ...saved };
-  if (!record(data.records)) data.records = parseLegacyJSON(raw[LEGACY_KEYS.records] ?? null);
-  if (!record(data.weeklyCompletions)) {
-    const { week, completed } = legacyObject(parseLegacyJSON(raw[LEGACY_KEYS.weekly] ?? null));
-    if (weekKey(week)) data.weeklyCompletions = { [week]: completed };
-  }
-  if (data.weeklyEventWeek !== null && !weekKey(data.weeklyEventWeek)) data.weeklyEventWeek = raw[LEGACY_KEYS.event];
-  return data;
+function parseLegacyJSON(value: string | null): unknown {
+  try { return value === null ? undefined : JSON.parse(value); }
+  catch { return undefined; }
 }
 
-const recognizableFields = new Set([
-  "economyVersion", "money", "ownedCars", "carId", "mapId", "upgrades", "deliveries", "records",
-  "career", "muted", "volume", "stats", "bestEarn", "totalEarn", "driftBest", "unlockedAch",
-  "seenTutorials", "lapSplits", "weeklyCompletions", "weeklyEventWeek", "rewardPuzzle", "blueprints",
-  "vehicleLooks", "neva", "legacyMaps",
-]);
+const recognizableFields = new Set(["economyVersion", "money", "ownedCars", "carId", "upgrades", "muted", "volume", "vehicleLooks"]);
 
 function sourceFingerprint(raw: RawLegacy): string {
   const values = JSON.stringify(Object.values(LEGACY_KEYS).map(key => raw[key] ?? null));
@@ -61,7 +48,7 @@ function sourceFingerprint(raw: RawLegacy): string {
 }
 
 export function inspectLegacy(raw: RawLegacy): LegacyInspection {
-  const { v2, v1, backup, records, weekly, event } = LEGACY_KEYS;
+  const { v2, v1, backup } = LEGACY_KEYS;
   const sources: LegacySource[] = [];
   const fingerprint = sourceFingerprint(raw);
   for (const key of [v2, backup, v1]) {
@@ -76,7 +63,7 @@ export function inspectLegacy(raw: RawLegacy): LegacyInspection {
     const warnings = money === undefined ? ["invalidMoney"] : [];
     if (money === Number.MAX_SAFE_INTEGER) warnings.push("moneyCapped");
     else if (typeof parsed.money === "number" && !Number.isInteger(parsed.money)) warnings.push("fractionalMoney");
-    const source = { id: `${key}:${fingerprint}`, key, data: archives(parsed, raw), warnings };
+    const source = { id: `${key}:${fingerprint}`, key, data: parsed, warnings };
     if (money !== undefined && (key === v2 || (key === v1 && raw[v2] == null && raw[backup] == null))) {
       return { kind: "automatic", source };
     }
@@ -85,33 +72,58 @@ export function inspectLegacy(raw: RawLegacy): LegacyInspection {
   sources.sort((a, b) => Number(a.warnings.includes("invalidMoney")) - Number(b.warnings.includes("invalidMoney")));
   if (sources.length) return { kind: "recoverable", sources };
 
-  const archive = archives({}, raw);
-  if (record(archive.records) || record(archive.weeklyCompletions) || weekKey(archive.weeklyEventWeek)) {
-    return { kind: "recoverable", sources: [{ id: `archives:${fingerprint}`, key: "archives", data: archive, warnings: ["archivesOnly"] }] };
+  return { kind: [v2, v1, backup].some(key => raw[key] != null) ? "corrupt" : "new" };
+}
+
+// The previous season stored some wraps outside the garage. Read that field
+// once, without reviving the minigame or overwriting a later factory selection.
+export function garageLooks(profile: SeasonProfile): SeasonProfile["garage"]["looks"] {
+  const looks = structuredClone(profile.garage.looks);
+  if (!profile.garage.looksVersion && "legacy" in profile && record(profile.legacy)) {
+    restorePaint(looks, profile.legacy.rewardPuzzle);
   }
-  return { kind: [v2, v1, backup, records, weekly, event].some(key => raw[key] != null) ? "corrupt" : "new" };
+  return looks;
+}
+
+function restorePaint(looks: SeasonProfile["garage"]["looks"], reward: unknown): void {
+  if (!record(reward) || (looks.ae86 && looks.ae86.wrap !== "none")) return;
+  const index = [1, 2, 3].findIndex(id => id === reward.paint);
+  if (index >= 0 && typeof reward.fragments === "number" && reward.fragments >= [1, 3, 5][index]) {
+    looks.ae86 = { ...FACTORY_LOOK, ...looks.ae86, wrap: `reward-${index + 1}` };
+  }
 }
 
 export function migrateLegacy(source: LegacySource, profileId: string): SeasonProfile {
   const profile = newProfile(profileId);
-  const legacy = mergeProfileData(source.data);
-  const { money: _money, ownedCars, carId, upgrades, vehicleLooks, muted, volume, ...archive } = legacy;
-  const oldOwnership = source.key === "archives" ? [] : ownedCars;
-  for (const id of oldOwnership) {
+  const data = source.data;
+  const owned = Array.isArray(data.ownedCars) ? data.ownedCars : [data.carId];
+  const upgrades = record(data.upgrades) ? data.upgrades : {};
+  for (const id of ["ae86", ...owned]) {
+    if (typeof id !== "string") continue;
     const entry = catalogCar(id);
-    if (!entry) continue;
+    if (!entry || !CARS.some(car => car.id === id)) continue;
     const car = newOwnedCar(id === STARTER_CAR_ID ? "legacyTurbo" : "stock");
-    const { turbo, ...tuning } = upgrades[id];
-    car.tuning = { ...tuning, legacyTurbo: turbo, mounts: 0 };
+    const levels = upgrades[id];
+    if (record(levels)) {
+      for (const { key } of UPGRADE_DEFS) {
+        const value = levels[key];
+        if (typeof value === "number" && Number.isFinite(value) && value >= 0) {
+          car.tuning[key === "turbo" ? "legacyTurbo" : key] = Math.min(UPGRADE_MAX, Math.floor(value));
+        }
+      }
+    }
     profile.garage.ownedById[entry.id] = car;
   }
-  const selected = catalogCar(carId)?.id;
-  const invalidSelection = Array.isArray(source.data.ownedCars)
-    && typeof source.data.carId === "string" && !source.data.ownedCars.includes(source.data.carId);
-  if (!invalidSelection && selected && profile.garage.ownedById[selected]) profile.garage.selectedCarId = selected;
-  profile.garage.looks = vehicleLooks;
-  profile.legacy = archive;
-  profile.settings = { muted, volume };
-  profile.wallet = { legacyRub: normalizedMoney(source.data.money, source.data.economyVersion) ?? 0, earnedRub: 0 };
+  const carId = typeof data.carId === "string" ? catalogCar(data.carId)?.id : undefined;
+  if (carId && owned.includes(carId) && profile.garage.ownedById[carId]) profile.garage.selectedCarId = carId;
+  else if (!carId) profile.garage.selectedCarId = "ae86";
+  profile.garage.looks = readVehicleLooks(record(data.vehicleLooks) ? data.vehicleLooks : {});
+  restorePaint(profile.garage.looks, data.rewardPuzzle);
+  profile.garage.looksVersion = 1;
+  profile.settings.muted = data.muted === true;
+  if (typeof data.volume === "number" && Number.isFinite(data.volume) && data.volume >= 0) {
+    profile.settings.volume = Math.min(data.volume, 1);
+  }
+  profile.wallet = { legacyRub: normalizedMoney(data.money, data.economyVersion) ?? 0, earnedRub: 0 };
   return profile;
 }

@@ -1,33 +1,32 @@
 import { isWrecked } from "../garage/commands";
 import { hasArrived } from "../missions/campaign";
 import type { FreeOffer } from "../missions/content/free";
-import { CHAPTERS, PILOTS, STORY_BY_ID, type CityId } from "../missions/content/manifest";
-import { getOfferCard, getStoryCard, PUBLISHED_CONTENT } from "../missions/content/registry";
+import { CHAPTERS,PILOTS,STORY_BY_ID,type CityId } from "../missions/content/manifest";
+import { getOfferCard,getStoryCard,PUBLISHED_CONTENT } from "../missions/content/registry";
 import type { SeasonCard } from "../missions/season-entry";
 import { closeSeasonAttempt } from "../missions/season-storage";
-import type { ActiveSeasonAttempt, ProfileRepository } from "../profile/repository";
+import type { ActiveSeasonAttempt,ProfileRepository } from "../profile/repository";
 import type { ProfileStore } from "../storage";
-import { projectDeliverySectors, projectJournal } from "../story/journal";
-import { courtyardArt, homeArt, location as sceneLocation } from "../story/media";
+import { projectDeliverySectors,projectJournal } from "../story/journal";
+import { courtyardArt,homeArt,location as sceneLocation } from "../story/media";
 import { StoryPlayer } from "../story/player";
 import type { SceneId } from "../story/types";
 import type { GameScreen } from "../types";
 import { SeasonCommands } from "./commands";
-import { button, controls, element, optionalImage, panel } from "./elements";
-import { projectBoard, projectHome, publishedCard } from "./models";
+import { button,controls,element,optionalImage,panel } from "./elements";
+import { projectBoard,projectHome,publishedCard,timeLimitLabel } from "./models";
+import { hasReward } from "../missions/settle";
 import { bestCareerStars } from "./season-career-rating";
-import { renderSeasonCareer, type CareerSelection } from "./season-career";
-import { legacyArchive } from "./legacy-archive";
-import { recordDetails } from "../retention";
+import { renderSeasonCareer,type CareerSelection } from "./season-career";
 import { balance } from "../profile/model";
-import { cityProgress, instrumentIcon } from "./instruments";
-import { CARS, SEASON_STARTER_CAR, WORLD_MAPS } from "../config";
+import { cityProgress,instrumentIcon } from "./instruments";
+import { CARS,SEASON_STARTER_CAR } from "../config";
 import wordmarkArt from "../../assets/ui/delivery-drift-wordmark.webp";
-import { homeScene, nextRun } from "./home-scene";
-import { renderInbox, type Contact } from "./phone-inbox";
+import { homeScene,nextRun } from "./home-scene";
+import { renderInbox,type Contact } from "./phone-inbox";
 
 type Board = "work" | "club";
-type PhoneTab = "messages" | "scenes" | "receipts" | "archive";
+type PhoneTab = "messages" | "scenes" | "receipts" | "records";
 const seasonPages = ["season", "season-work", "season-club", "season-career", "season-phone", "season-scene", "season-epilogue", "season-credits"] as const;
 export type SeasonPage = typeof seasonPages[number];
 export function isSeasonPage(screen: GameScreen): screen is SeasonPage {
@@ -46,7 +45,7 @@ export interface SeasonNavigationPort {
   storyAmbience: (id: SceneId) => void;
 }
 
-const phoneTabs: Record<PhoneTab, string> = { messages: "Сообщения", scenes: "Сцены", receipts: "Квитанции", archive: "Архив" };
+const phoneTabs: Record<PhoneTab, string> = { messages: "Сообщения", scenes: "Сцены", receipts: "Квитанции", records: "Рекорды" };
 const sceneState = { queued: "Новая", inProgress: "Начата", seen: "Просмотрена", skipped: "Пропущена" };
 const rubles = (rub: number) => rub.toLocaleString("ru-RU") + " ₽";
 
@@ -211,7 +210,6 @@ export class SeasonNavigation {
     const ticket = element("div", "dispatch-home-ticket");
     ticket.append(nextRun(wrecked, home.mission), element("p", "shift-current", text));
     body.append(ticket);
-    if (this.store.snapshot.legacy && home.isFirst) body.append(element("p", "shift-copy", "Твой гараж перенесён. Первая смена начинается в Краснодаре."));
     const next = controls({
       primary: true, disabled: true, label: wrecked ? "В гараж" : home.isFirst ? "Начать смену" : "Продолжить смену",
       action: () => wrecked ? this.openOffice("garage") : this.continueShift(),
@@ -393,8 +391,12 @@ export class SeasonNavigation {
         },
       }));
     }
-    const footer = controls({ label: "К смене", action: () => this.go("season") });
-    footer.querySelector("button")!.prepend(instrumentIcon("back"));
+    const heading = element("header", "board-heading");
+    const title = element("div");
+    title.append(section.querySelector(".shift-context")!, section.querySelector(".shift-title")!);
+    heading.append(button({ label: "К смене", back: true, action: () => this.go("season") }), title);
+    section.prepend(heading);
+    const footer = controls();
     body.append(footer);
     const updateList = this.pagedList(list, `${kind}:${city}`, footer);
 
@@ -438,8 +440,8 @@ export class SeasonNavigation {
       ? rules.stops.map(stop => stop.recipient).join(" · ")
       : `${card.mission.family === "tandem" ? "Тандем" : "Спринт"} · ${rules.rival}`));
     const metrics = element("p", "shift-amount");
-    metrics.append(instrumentIcon("time"), `${rules.timeLimit} с`, instrumentIcon("wallet"),
-      rubles("base" in rules ? rules.base : rules.prize));
+    metrics.append(instrumentIcon("time"), timeLimitLabel(card), instrumentIcon("wallet"),
+      hasReward(card) ? rubles("base" in rules ? rules.base : rules.prize) : "Без выплаты");
     node.append(metrics, button(action));
     return node;
   }
@@ -462,7 +464,7 @@ export class SeasonNavigation {
           return true;
         });
       } },
-      { label: "К доске", action: () => this.go(back) },
+      { label: "К доске", back: true, action: () => this.go(back) },
     ));
     body.querySelector("button")?.focus({ preventScroll: true });
   }
@@ -473,13 +475,12 @@ export class SeasonNavigation {
     const { section, body, status } = panel(this.root, "Телефон", home.city.name, "phone-shell");
     section.dataset.tab = this.phoneTab;
     const bar = element("header", "phone-bar");
-    const back = button({ label: "К смене", action: () => this.go("season") });
-    back.prepend(instrumentIcon("back"));
+    const back = button({ label: "К смене", back: true, action: () => this.go("season") });
     const heading = section.querySelector(".shift-title")!;
     heading.prepend(instrumentIcon("phone"));
     const tabs = element("nav", "phone-tabs");
     tabs.setAttribute("aria-label", "Разделы телефона");
-    const icons = { messages: "chat", scenes: "video", receipts: "receipt", archive: "career" } as const;
+    const icons = { messages: "chat", scenes: "video", receipts: "receipt", records: "career" } as const;
     for (const tab of Object.keys(phoneTabs) as PhoneTab[]) {
       const option = button({ label: phoneTabs[tab], action: () => this.selectPhone(tab) });
       option.prepend(instrumentIcon(icons[tab]));
@@ -536,7 +537,7 @@ export class SeasonNavigation {
       const card = element("div", "phone-empty");
       card.append(
         instrumentIcon(receipts ? "receipt" : "career"),
-        element("h2", "", receipts ? "Сохранённых квитанций пока нет." : "В архиве пока нет записей."),
+        element("h2", "", receipts ? "Сохранённых квитанций пока нет." : "Пока нет рекордов."),
         element("p", "", receipts
           ? "После заезда здесь можно проверить выплату и штрафы."
           : "Здесь появятся твои лучшие результаты на трассах."),
@@ -582,24 +583,6 @@ export class SeasonNavigation {
         item.append(element("h2", "", publishedCard(id)?.title ?? id), element("p", "shift-copy", value));
         list.append(item);
       }
-      for (const [key, value] of Object.entries(snapshot.legacy?.records ?? {})) {
-        const previous = recordDetails(key);
-        if (!previous || !Number.isFinite(value)) continue;
-        const map = WORLD_MAPS.find(item => item.id === previous.mapId)?.name;
-        const label = previous.courseName ?? map ?? previous.car.name;
-        const amount = previous.mode === "time-attack" ? `${value.toFixed(1)} с`
-          : previous.mode === "delivery" ? rubles(value) : `${Math.round(value)} очк.`;
-        const item = element("article", "shift-item");
-        item.append(element("p", "shift-context", "Перенесённый рекорд"), element("h2", "", label),
-          element("p", "shift-copy", `${previous.car.name} · ${amount}`));
-        list.append(item);
-      }
-      for (const entry of legacyArchive(snapshot.legacy)) {
-        const item = element("article", "shift-item");
-        item.append(element("p", "shift-context", entry.category), element("h2", "", entry.title),
-          element("p", "shift-copy", entry.detail));
-        list.append(item);
-      }
       if (!list.childElementCount) empty(false);
     }
     if (this.phoneTab !== "receipts") updateList();
@@ -613,7 +596,7 @@ export class SeasonNavigation {
       element("p", "shift-copy", "В самолёте Алёна достаёт из рюкзака две пачки чипсов и протягивает Лёхе наушник."),
       element("p", "shift-copy", "«С третьей серии, Лёш. Я тебе все скачала». На телефоне последнее сообщение от Сани. «Четверг, в семь. И чайник захвати»."),
       controls({ label: "К титрам", primary: true, action: () => this.go("season-credits") },
-        { label: "К смене", action: () => this.go("season") }),
+        { label: "К смене", back: true, action: () => this.go("season") }),
     );
   }
 
@@ -652,8 +635,8 @@ export class SeasonNavigation {
     };
     const footer = controls(
       { label: "Продолжить работу", primary: true, action: finish },
-      ...(played ? [{ label: "К журналу", action: () => this.selectPhone("scenes") }]
-        : [{ label: "Пропустить титры", action: finish }, { label: "К эпилогу", action: () => this.go("season-epilogue") }]),
+      ...(played ? [{ label: "К журналу", back: true, action: () => this.selectPhone("scenes") }]
+        : [{ label: "Пропустить титры", action: finish }, { label: "К эпилогу", back: true, action: () => this.go("season-epilogue") }]),
     );
     body.append(list, footer);
     this.pagedList(list, "credits", footer)();

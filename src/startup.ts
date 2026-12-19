@@ -18,7 +18,7 @@ async function prepareAssetCache(): Promise<void> {
       workers.removeEventListener("controllerchange", done);
       resolve();
     };
-    const timeout = setTimeout(done, import.meta.env.VITE_GAME_RELEASE === "season" ? 350 : 1500);
+    const timeout = setTimeout(done, 350);
     workers.addEventListener("controllerchange", done);
     void registration.catch(done);
     if (workers.controller?.scriptURL === workerURL.href) done();

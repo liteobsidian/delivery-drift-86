@@ -96,7 +96,7 @@ try {
     }
     for (const spec of CARS) inspect(spec.glb, buildHeroMesh(spec, await loadHeroModel(spec.glb)));
     const assets = await loadGameAssets();
-    for (const [index, model] of [...assets.traffic, assets.police].entries())
+    for (const [index, model] of assets.traffic.entries())
       inspect(["sedan", "compact", "suv", "taxi", "police"][index], model.root);
     if (row) sheets.push(sheet.toDataURL());
     return { sheets, checks };

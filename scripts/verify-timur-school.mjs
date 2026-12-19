@@ -51,10 +51,10 @@ try {
   await page.goto(origin);
 
   await page.getByRole("button", { name: /^Телефон/ }).click();
-  await button("Архив").click();
-  for (const name of ["Янтарь порта", "Неон причала", "Первый заказ", "Ночной экспресс", "Первая доставка"]) {
-    await page.getByRole("heading", { name, exact: true }).waitFor();
-  }
+  assert.equal(await button("Архив").count(), 0);
+  await button("Рекорды").click();
+  await page.getByText("Пока нет рекордов.").waitFor();
+  assert.equal(await page.getByText("Ночной экспресс").count(), 0);
   await button("К смене").click();
   await button("Гараж").click();
   const garageWallet = (await readProfile()).wallet;
@@ -99,7 +99,7 @@ try {
     const db = await openProfileDatabase(indexedDB);
     try {
       const row = await inTransaction(db, ["profiles"], "readonly", tx => request(tx.objectStore("profiles").get("local")));
-      return row.legacy.rewardPuzzle.paint === 1;
+      return row.garage.looks.ae86?.wrap === "reward-1";
     } finally { db.close(); }
   });
   const wallet = (await readProfile()).wallet;
@@ -123,6 +123,12 @@ try {
     if (lesson === "Срыв задней оси") {
       await button("Попробовать самому").click();
       await page.locator('.hud[data-practice="true"]').waitFor();
+      await page.keyboard.press("Escape");
+      await page.locator('.shift-pause [data-a="settings"]').click();
+      await button("Назад").click();
+      assert.equal(await page.locator(".screen-wrap").getAttribute("data-screen"), "paused",
+        "Leaving sound settings should preserve the current exercise");
+      await button("Продолжить").click();
       await page.clock.runFor(3500);
       const idleX = await page.evaluate(() => window.__gameProbe().x);
       await page.clock.runFor(400);
@@ -155,7 +161,7 @@ try {
   await button("Подходящее упражнение").click();
   assert.equal(await button("Срыв задней оси").getAttribute("aria-pressed"), "true");
   assert.deepEqual((await readProfile()).wallet, wallet);
-  console.log("Legacy archive and livery persisted. Touch drove a real attempt. A failed delivery opened its lesson. Practice and repetition made no payment.");
+  console.log("Only season records are visible. Livery persisted. Touch drove a real attempt. A failed delivery opened its lesson. Practice and repetition made no payment.");
 } finally {
   await browser.close();
 }

@@ -36,19 +36,9 @@
   outline-offset: -3px;
   clip-path: none;
 }
-@media (hover:hover) {
-  #ui-overlay .screen-wrap :is(.shift-panel,.career-sheet,.dispatch-settings,.dispatch-pit,.dispatch-roster,.shift-scene) button:enabled:hover {
-    border-color: var(--dash-blue);
-    filter: brightness(1.23);
-  }
-}
 @media (prefers-reduced-motion:no-preference) {
   @keyframes enter-menu { from { opacity:0; transform:translateY(12px) } }
   @keyframes reveal-art { from { transform:scale(1.045) } }
-  .career-route {
-    animation: enter-menu .24s cubic-bezier(.15,.7,.25,1) backwards;
-  }
-  .career-image img { animation: reveal-art 3s ease-out; }
 }
 
 /* The city board and journal share a two-entry, keyboard-paged list. */
@@ -199,7 +189,6 @@
 }
 .dispatch-result-grid [data-season-result-summary] { color:var(--dash-secondary); font-weight:500; }
 .dispatch-receipt .season-receipt-lines strong { color:var(--dash-blue); font-variant-numeric:tabular-nums; }
-.dispatch-receipt .career-result-stars .earned { color:#ffbb74; }
 .dispatch-receipt .shift-actions { flex-wrap:wrap; }
 .dispatch-result-report select { background:#142334; color:white; border:1px solid var(--dash-line); }
 @media(min-height:540px) {
@@ -253,9 +242,6 @@
 .with-preview .dispatch-result-ledger { border:0; }
 .with-preview .dispatch-result-ledger li { border-color:#bbdcff33; }
 .with-preview .dispatch-result-ledger .dispatch-ledger-label { color:#adbfd4; }
-.with-preview .career-stars { font-size:clamp(23px,5dvh,52px); }
-.with-preview .career-result-stars { display:flex; align-items:center; gap:1em; }
-.with-preview .career-result-stars p { color:var(--dash-secondary); }
 .with-preview .shift-actions { margin-top:auto; }
 #ui-overlay .dispatch-receipt .shift-actions .btn { flex:1 0 auto; padding-inline:1em; }
 #ui-overlay .dispatch-receipt .shift-actions .btn.primary { flex-grow:3; min-height:clamp(44px,7.8dvh,76px); }
@@ -318,14 +304,12 @@
   .with-preview .dispatch-ledger-label { display:none; }
   .with-preview .dispatch-ledger-tabs { padding-top:0; }
   .with-preview .dispatch-ledger-tabs .shift-button { min-height:30px; }
-  .with-preview .career-result-stars { gap:.45em; margin:0; }
   #ui-overlay .with-preview .dispatch-result-grid h2 { font-size:clamp(24px,6.6dvh,40px); }
 }
 @media (max-height:345px),(max-width:625px) {
   #ui-overlay .with-preview .dispatch-result-grid { width:66vw; }
   #ui-overlay .dispatch-receipt.with-preview > .shift-context { display:none; }
   .with-preview .dispatch-result-grid { font-size:11px; }
-  .with-preview .dispatch-result-grid:has(.career-result-stars) h2 { float:left; margin-right:12px; }
   .with-preview .dispatch-result-grid [data-season-result-summary] { clear:both; }
   #ui-overlay .dispatch-receipt .shift-actions .btn { min-height:38px; }
 }
@@ -447,14 +431,6 @@
 }
 #ui-overlay .dispatch-pit .pit-rack [aria-pressed=true]::after { display:none; }
 .dispatch-pit .pit-rack [data-part=appearance] i { filter:hue-rotate(86deg); }
-#ui-overlay .dispatch-pit .pit-rack [data-part=blueprints] i {
-  inset:7px 0 auto;
-  width:clamp(20px,8.5dvh,40px);
-  height:auto;
-  border-color:#c4deee;
-  background:radial-gradient(circle,#d9e7f2 0 11%,transparent 12%),
-    repeating-conic-gradient(#93afc4 0 10deg,#1d2730 11deg 40deg);
-}
 #ui-overlay .dispatch-pit :is(.vehicle-style-controls,.style-options) button[aria-pressed=true] {
   background:linear-gradient(120deg,#49362f,#1c2330);
   border-color:var(--dash-copper);

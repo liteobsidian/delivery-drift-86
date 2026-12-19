@@ -1,4 +1,4 @@
-import type { MusicBar, Score } from "./audio-score";
+import type { MusicBar, MusicTrack, Score } from "./audio-score";
 
 // Keep one full bar in reserve. The audio clock, not the render loop or a JS
 // timer, determines the boundaries. Each finished bar requests its replacement.
@@ -9,7 +9,7 @@ export class Music {
   private played = 0;
   energy = 0;
 
-  constructor(private readonly ctx: AudioContext, private readonly master: GainNode) {}
+  constructor(private readonly ctx: AudioContext, private readonly master: GainNode, private readonly track: MusicTrack) {}
 
   play(volume: number) {
     if (this.bus) {
@@ -24,7 +24,7 @@ export class Music {
     let local: Score | undefined;
     const request = () => {
       if (local) schedule(local.render(bar++, this.energy));
-      else this.worker?.postMessage({ bar: bar++, energy: this.energy });
+      else this.worker?.postMessage({ bar: bar++, energy: this.energy, track: this.track });
     };
     const schedule = (data: MusicBar) => {
       if (bus !== this.bus) return;
@@ -56,7 +56,7 @@ export class Music {
       try {
         const { Score } = await import("./audio-score");
         if (bus !== this.bus) return;
-        local = new Score();
+        local = new Score(this.track);
         bar = this.played + this.sources.size;
         while (this.sources.size < 2) request();
       } catch {

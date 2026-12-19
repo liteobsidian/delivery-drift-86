@@ -11,12 +11,12 @@ import { chromium } from "playwright";
 const { values } = parseArgs({
   options: {
     dist: { type: "string" },
-    release: { type: "string", default: "legacy" },
+    release: { type: "string", default: "season" },
     hashes: { type: "string" },
   },
 });
-if (!values.dist || !["legacy", "season"].includes(values.release)) {
-  throw new Error("Usage: node scripts/verify-production.mjs --dist <directory> [--release legacy|season] [--hashes <file>]");
+if (!values.dist || values.release !== "season") {
+  throw new Error("Usage: node scripts/verify-production.mjs --dist <directory> [--release season] [--hashes <file>]");
 }
 const dist = resolve(values.dist);
 await assertProductionBoundary(dist);
@@ -55,13 +55,11 @@ assert(!hashesFile?.startsWith(dist + sep) || hashesFile === join(dist, "SHA256S
   "Inside dist, write fingerprints to SHA256SUMS");
 const entryHtml = await readFile(join(dist, "index.html"), "utf8");
 assert(entryHtml.length > 0);
-if (values.release === "season") {
-  assert.match(entryHtml, /<title>Delivery Drift<\/title>/);
-  assert.match(entryHtml, /href="\.\/delivery-drift\.svg"/);
-  assert.doesNotMatch(entryHtml, /<em>\s*86<\/em>/);
-  assert.match(await readFile(join(dist, "ASSET-CREDITS.txt"), "utf8"), /SRT Performance/);
-  assert.match(await readFile(join(dist, "dependency-licenses.md"), "utf8"), /three/i);
-}
+assert.match(entryHtml, /<title>Delivery Drift<\/title>/);
+assert.match(entryHtml, /href="\.\/delivery-drift\.svg"/);
+assert.doesNotMatch(entryHtml, /<em>\s*86<\/em>/);
+assert.match(await readFile(join(dist, "ASSET-CREDITS.txt"), "utf8"), /SRT Performance/);
+assert.match(await readFile(join(dist, "dependency-licenses.md"), "utf8"), /three/i);
 assert((await readFile(join(dist, "asset-worker.js"))).length > 0);
 const before = await fingerprint();
 let blockedPattern;
@@ -92,22 +90,12 @@ const server = createServer(async (req, res) => {
 });
 
 async function startPlaying(page) {
-  if (values.release === "season") {
-    await page.getByRole("heading", { name: "Delivery Drift", exact: true }).waitFor();
-    await page.getByRole("button", { name: "Начать смену", exact: true }).click();
-    await page.getByRole("button", { name: "Пропустить сцену", exact: true }).click();
-    await page.getByRole("heading", { name: "До открытия", exact: true }).waitFor();
-    await page.getByRole("button", { name: "На старт", exact: true }).click();
-    await page.locator(".hud[data-season]").waitFor();
-  } else {
-    await page.locator('[data-a="event-dismiss"]').click();
-    await page.getByRole("heading", { name: "DELIVERY DRIFT 86", exact: true }).waitFor();
-    await page.locator('[data-a="play"]').click();
-    await page.locator('[data-a="activity:delivery"]').click();
-    await page.locator('[data-a="map:tokyo"]').click();
-    await page.locator('dialog.tutorial[open] [data-a="tut-ok"]').click();
-    await page.locator('.hud[data-mode="delivery"]').waitFor();
-  }
+  await page.getByRole("heading", { name: "Delivery Drift", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Начать смену", exact: true }).click();
+  await page.getByRole("button", { name: "Пропустить сцену", exact: true }).click();
+  await page.getByRole("heading", { name: "До открытия", exact: true }).waitFor();
+  await page.getByRole("button", { name: "На старт", exact: true }).click();
+  await page.locator(".hud[data-season]").waitFor();
   await page.locator(".race-countdown").waitFor({ state: "hidden", timeout: 150000 });
   await page.keyboard.down("ArrowUp");
   try {
@@ -120,7 +108,7 @@ async function startPlaying(page) {
 }
 
 async function startWithFailure(browser, origin, extension, failedAttempts) {
-  const failEngine = extension === "css" && values.release === "season";
+  const failEngine = extension === "css";
   failedRequests.clear();
   loadedRequests.clear();
   blockedPattern = new RegExp(`^/assets/main-[a-zA-Z0-9_-]+\\.${extension}$`);
@@ -140,7 +128,7 @@ async function startWithFailure(browser, origin, extension, failedAttempts) {
     page.on("request", request => { if (isDocumentRequest(request)) navigations++; });
     await page.goto(origin, { waitUntil: "commit" });
     const retry = page.getByRole("button", { name: "Повторить загрузку", exact: true });
-    const title = values.release === "season" ? "Delivery Drift" : "Delivery Drift 86";
+    const title = "Delivery Drift";
     for (let attempt = 1; attempt <= failedAttempts; attempt++) {
       await retry.waitFor();
       assert.equal(await page.title(), title);

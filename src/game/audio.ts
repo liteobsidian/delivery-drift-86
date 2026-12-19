@@ -1,3 +1,4 @@
+import type { MusicTrack } from "./audio-score";
 import { Engine } from "./audio-engine";
 import { Music } from "./audio-music";
 import type { SceneId } from "./story/types";
@@ -11,6 +12,7 @@ export class AudioSystem {
   private engine?: Engine;
   private music?: Music;
   private musicWanted = false;
+  private track: MusicTrack = "rock";
   private storyBed?: AudioBufferSourceNode;
   private engineLevel = 1;
   private musicLevel = 1;
@@ -90,8 +92,12 @@ export class AudioSystem {
     this.syncMusic();
   }
 
-  startMusic(): void {
-    if (this.musicWanted) return;
+  startMusic(track: MusicTrack = "rock"): void {
+    if (track !== this.track) {
+      this.music?.stop();
+      this.music = undefined;
+      this.track = track;
+    } else if (this.musicWanted) return;
     this.musicWanted = true;
     this.ensure();
     this.syncMusic();
@@ -103,7 +109,7 @@ export class AudioSystem {
       return;
     }
     if (!this.ctx || !this.master || this.ctx.state !== "running") return;
-    this.music ??= new Music(this.ctx, this.master);
+    this.music ??= new Music(this.ctx, this.master, this.track);
     this.music.play(this.musicVolume);
   }
 

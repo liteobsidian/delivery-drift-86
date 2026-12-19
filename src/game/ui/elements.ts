@@ -2,6 +2,7 @@ export type Control = {
   label: string;
   action: () => void;
   primary?: boolean;
+  back?: boolean;
   disabled?: boolean;
   title?: string;
 };
@@ -13,9 +14,26 @@ export function element<K extends keyof HTMLElementTagNameMap>(tag: K, className
   return node;
 }
 
+/** One return affordance for both DOM and template-based screens. */
+export function markBack(node: HTMLButtonElement, label: string) {
+  node.classList.add("nav-back");
+  node.title = label;
+  node.setAttribute("aria-label", label);
+  node.innerHTML = '<svg class="instrument-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12H3m8-8-8 8 8 8"/></svg>';
+}
+
+export function backMarkup(label: string, action = "back", classes = "btn") {
+  const node = element("button", classes);
+  node.type = "button";
+  node.dataset.a = action;
+  markBack(node, label);
+  return node.outerHTML;
+}
+
 export function button(options: Control): HTMLButtonElement {
   const node = element("button", options.primary ? "shift-button is-primary" : "shift-button", options.label);
   node.type = "button";
+  if (options.back) markBack(node, options.label);
   if (options.disabled) node.disabled = true;
   if (options.title) node.title = options.title;
   node.addEventListener("click", options.action);

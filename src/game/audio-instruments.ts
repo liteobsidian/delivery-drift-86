@@ -6,17 +6,17 @@ const TAU = 2 * Math.PI;
 function skin(kind: "kick" | "snare" | "tom", noise: () => number) {
   const kick = kind === "kick";
   const snare = kind === "snare";
-  const head = kick ? 54 : snare ? 183 : 124;
+  const head = kick ? 52 : snare ? 192 : 124;
   const samples = new Float32Array(RATE * 0.45);
   let phase = 0, wire = 0, stick = 0;
   for (let i = 0; i < samples.length; i++) {
     const t = i / RATE;
-    phase += TAU / RATE * (head + (kick ? 145 : 80) * Math.exp(-t * (kick ? 72 : 105)));
+    phase += TAU / RATE * (head + (kick ? 186 : 80) * Math.exp(-t * (kick ? 72 : 105)));
     stick += 0.71 * (noise() - stick);
     wire += 0.23 * (stick - wire);
     const drum = Math.sin(phase) + Math.sin(phase * 1.81) * (kick ? 0.08 : 0.38)
       + 0.21 * Math.sin(phase * 2.37) * Math.exp(-t * 35);
-    const body = drum * Math.exp(-t * (snare ? 19 : 11));
+    const body = drum * Math.exp(-t * (snare ? 16 : 12));
     const rattle = (stick - wire) * Math.exp(-t * 15) * (snare ? 2 : 0.11);
     samples[i] = Math.tanh(body * 1.28 + rattle + stick * Math.exp(-t * 190) * 1.3);
   }
@@ -71,15 +71,15 @@ function pluck(out: Float32Array, hz: number, offset: number, pick: number, loss
 function strings(kind: "left" | "right" | "mute" | "bass" | "lead", noise: () => number) {
   const bass = kind === "bass", lead = kind === "lead", muted = kind === "mute";
   const right = kind === "right";
-  const samples = new Float32Array(RATE * (muted ? 0.24 : lead ? 1.45 : 1.1));
-  // E1 bass, B4 lead and two independently strummed A5 power chords.
+  const samples = new Float32Array(RATE * (muted ? 0.24 : lead ? 1.8 : 1.65));
+  // E1 bass, B4 lead and two independently strummed drop C power chords.
   if (bass) pluck(samples, 41.2, 0, 0.24, 0.985, noise);
   else if (lead) {
     pluck(samples, 493.88, 0, 0.094, 0.9993, noise);
     pluck(samples, 989.1, 45, 0.18, 0.9995, noise, 0.34);
   } else {
-    const hz = right ? 110.36 : 109.83;
-    const loss = muted ? 0.82 : 0.992;
+    const hz = right ? 65.57 : 65.28;
+    const loss = muted ? 0.76 : 0.995;
     pluck(samples, hz, 0, right ? 0.19 : 0.12, loss, noise);
     pluck(samples, hz * 1.497, right ? 158 : 86, 0.17, loss, noise);
     pluck(samples, hz * 2.006, right ? 227 : 165, 0.21, loss, noise);
@@ -91,7 +91,7 @@ function strings(kind: "left" | "right" | "mute" | "bass" | "lead", noise: () =>
     const t = i / RATE;
     const input = samples[i] + noise() * 0.38 * Math.exp(-t * 275);
     dc += (input - dc) * (bass ? 0.008 : 0.034);
-    const drive = (input - dc) * (bass ? 1.92 : lead ? 8.5 : 4.7);
+    const drive = (input - dc) * (bass ? 1.92 : lead ? 6.4 : 7.8);
     const hot = Math.tanh(drive);
     const amp = hot + 0.29 * hot * hot;
     cone += (amp - cone) * (bass ? 0.33 : muted ? 0.45 : 0.69);
@@ -99,7 +99,40 @@ function strings(kind: "left" | "right" | "mute" | "bass" | "lead", noise: () =>
     middle += (treble - middle) * 0.23;
     floor += (treble - floor) * (bass ? 0.007 : 0.028);
     const cabinet = treble - floor + (treble - middle) * (bass ? 0.22 : 0.83);
-    samples[i] = cabinet * Math.min(1, i / 32) * Math.exp(-t * (muted ? 9 : 0.97));
+    samples[i] = cabinet * Math.min(1, i / 32) * Math.exp(-t * (muted ? 12 : 0.72));
+  }
+  return samples;
+}
+
+// C4 reference for the keys and the two detuned iron bells. The pad is
+// centred one octave below, with slightly different rates on each oscillator.
+function synth(kind: "keys" | "pad" | "bell" | "clap", noise: () => number) {
+  const size = { keys: 2, pad: 3, bell: .6, clap: .42 }[kind];
+  const samples = new Float32Array(RATE * size);
+  let low = 0, high = 0;
+  for (let i = 0; i < samples.length; i++) {
+    const t = i / RATE;
+    const phase = TAU * 261.626 * t;
+    let wave: number;
+    if (kind === "keys") {
+      const tine = Math.sin(phase * 2.003) * 1.5 * Math.exp(-t * 6);
+      wave = (.7 * Math.sin(phase + tine) + .27 * Math.sin(phase * 1.005)
+        + .2 * Math.sin(phase * 3.009) * Math.exp(-t * 6)) * Math.exp(-t * 2.8);
+    } else if (kind === "pad") {
+      wave = (.5 * Math.sin(phase * .499) + .3 * Math.sin(phase * .503)
+        + .27 * Math.sin(phase * 1.001) + .13 * Math.sin(phase * 1.497)) * Math.min(1, t * 5);
+    } else if (kind === "bell") {
+      const iron = Math.tanh(5 * Math.sin(phase)) + .66 * Math.tanh(5 * Math.sin(phase * 1.481));
+      low += .47 * (iron - low);
+      wave = low * (.46 + .4 * Math.exp(-t * 62)) * Math.exp(-t * 8.7);
+    } else {
+      const hit = noise();
+      high += .2 * (hit - high);
+      low += .64 * (hit - high - low);
+      const burst = t < .034 ? 1.45 * Math.exp(-(t % .011) * 250) : 0;
+      wave = low * (burst + 1.18 * Math.exp(-t * 15));
+    }
+    samples[i] = wave * Math.min(1, i / 46, (samples.length - i) / 240);
   }
   return samples;
 }
@@ -113,6 +146,8 @@ export function renderBand() {
   return {
     kick: skin("kick", noise), snare: skin("snare", noise), tom: skin("tom", noise),
     hat: cymbal(false, noise), crash: cymbal(true, noise),
+    keys: synth("keys", noise), pad: synth("pad", noise),
+    bell: synth("bell", noise), clap: synth("clap", noise),
     bass: strings("bass", noise), mute: strings("mute", noise),
     left: strings("left", noise), right: strings("right", noise), lead: strings("lead", noise),
   };

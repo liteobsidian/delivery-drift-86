@@ -2,14 +2,16 @@ import { TICKS_PER_SECOND } from "./delivery";
 import { showTipAmount } from "./show-tips";
 import type { AttemptOutcome, RaceResult, ReceiptLine, RunPlan } from "./types";
 
+export function hasReward(plan: Pick<RunPlan, "launch" | "rewardKey">): boolean {
+  return plan.rewardKey !== undefined && (plan.launch === "story" || plan.launch === "free" || plan.launch === "rematch");
+}
+
 export function settleAttempt(plan: RunPlan, outcome: AttemptOutcome): RaceResult {
   const lines: ReceiptLine[] = [];
   const completed = outcome.status === (plan.family === "delivery" ? "completed" : "won");
-  const isPaid = completed && plan.rewardKey !== undefined
-    && (plan.launch === "story" || plan.launch === "free" || plan.launch === "rematch");
   if (completed && plan.launch === "rental" && plan.family === "delivery") {
     lines.push({ kind: "base", source: "Заказ на подменной машине", amount: plan.rules.base });
-  } else if (isPaid) {
+  } else if (completed && hasReward(plan)) {
     if (plan.family === "delivery") {
       const { base } = plan.rules;
       const integrity = outcome.metrics.cargoIntegrity ?? 0;

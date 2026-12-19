@@ -64,7 +64,9 @@ export function beginPass(role: TandemRole, arcs: TandemArcs, relaxedChase = fal
   })) };
 }
 
-export const requiredDriftSeconds = (pass: PassEvidence): number => pass.relaxedChase ? 0.45 : 0.7;
+type ChaseRules = Pick<PassEvidence, "relaxedChase">;
+export const requiredDriftSeconds = (pass: ChaseRules): number => pass.relaxedChase ? 0.45 : 0.7;
+export const correctionLimit = (pass: ChaseRules): number => pass.relaxedChase ? 0.65 : 0.4;
 export const pursuitGap = (bodyLength: number): readonly [number, number] => [bodyLength * 0.55, bodyLength * 4];
 
 const quality = (value: number, inner: number, outer: number) => Math.max(0, Math.min(1, (outer - Math.abs(value)) / (outer - inner)));
@@ -124,7 +126,7 @@ export function scorePass(evidence: PassEvidence, pilot: Pilot): ScoreCard {
     && evidence.zones.every((zone, index, zones) => zone.direction !== 0 && (index === 0 || zone.direction !== zones[index - 1].direction));
   const perZone = evidence.zones.map(zone => {
     const normal = (sum: number) => zone.traveled > 0 ? sum / zone.traveled : 0;
-    const correction = zone.longestCorrection > (evidence.relaxedChase ? 0.65 : 0.4) + 1e-9;
+    const correction = zone.longestCorrection > correctionLimit(evidence) + 1e-9;
     const requiredDrift = zone.longestStreak >= requiredDriftSeconds(evidence) - 1e-9;
     const lineWeight = zone.clean ? (evidence.role === "lead" && !zone.clipping ? 0.5 : 1)
       : (evidence.relaxedChase ? 0.75 : 0);

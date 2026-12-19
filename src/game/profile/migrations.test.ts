@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
-import { inspectLegacy, LEGACY_KEYS, migrateLegacy } from "./migrations";
+import { garageLooks, inspectLegacy, LEGACY_KEYS, migrateLegacy } from "./migrations";
 
-const { v1, v2, backup, records } = LEGACY_KEYS;
+const { v1, v2, backup } = LEGACY_KEYS;
 
 test.each([
   [v1, '{"money":500}'],
@@ -31,7 +31,18 @@ test("preserves Turbo and a gap in ownership without paying a starter grant", ()
   expect(profile.wallet).toEqual({ legacyRub: 0, earnedRub: 0 });
 });
 
-test("requires explicit recovery from archives", () => {
-  expect(inspectLegacy({ [records]: "{}" })).toMatchObject({ kind: "recoverable" });
-  expect(inspectLegacy({}).kind).toBe("new");
+test("ignores archive-only keys and does not restore old gameplay state", () => {
+  expect(inspectLegacy({})).toEqual({ kind: "new" });
+  const result = inspectLegacy({ [v2]: JSON.stringify({
+    money: 500, career: { tokyo: 3 }, weeklyCompletions: {}, rewardPuzzle: { fragments: 3, paint: 2 },
+  }) });
+  if (result.kind !== "automatic") throw new Error(result.kind);
+  const profile = migrateLegacy(result.source, "fixture");
+  expect(profile.garage.looks.ae86?.wrap).toBe("reward-2");
+  expect(profile).not.toHaveProperty("legacy");
+  expect(profile.career.completedMissionIds).toEqual([]);
+  const previous = { ...profile, garage: { ...profile.garage, looks: {}, looksVersion: undefined },
+    legacy: { rewardPuzzle: { fragments: 3, paint: 2 } } };
+  expect(garageLooks(previous).ae86?.wrap).toBe("reward-2");
+  expect(garageLooks({ ...previous, garage: { ...previous.garage, looksVersion: 1 } }).ae86).toBeUndefined();
 });

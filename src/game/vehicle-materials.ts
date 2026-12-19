@@ -3,7 +3,7 @@ import { FACTORY_LOOK, VEHICLE_CATALOG, type VehicleLook } from "./vehicle-custo
 import type { CarSpec } from "./types";
 import { prepareRimAppearance } from "./vehicle-rims";
 
-const applyLook = new WeakMap<THREE.Object3D, (look: Readonly<VehicleLook>, rewardColor?: number) => void>();
+const applyLook = new WeakMap<THREE.Object3D, (look: Readonly<VehicleLook>) => void>();
 const textures = new Map<string, { texture: THREE.Texture; ready: boolean }>();
 const loader = new THREE.TextureLoader();
 
@@ -79,11 +79,10 @@ export function prepareVehicleAppearance(root: THREE.Object3D, spec: CarSpec): b
       material!.needsUpdate = true;
     }
 
-    applyLook.set(root, (look, rewardColor) => {
+    applyLook.set(root, (look) => {
       setRims(look.rims);
       const paint = catalog.paints.find((option) => option.id === look.paint);
-      const reward = rewardColor === undefined ? undefined : catalog.rewardWraps?.[rewardColor];
-      const wrap = catalog.wraps.find((option) => option.id === look.wrap) ?? reward;
+      const wrap = catalog.wraps.find((option) => option.id === look.wrap);
       const tint = paint?.color ?? wrap?.color;
       const paintAsset = tint === undefined ? undefined : textureFor(atlas, false);
       const graphicAsset = wrap && textureFor(wrap.url, true);
@@ -114,10 +113,10 @@ export function prepareVehicleAppearance(root: THREE.Object3D, spec: CarSpec): b
       if (Boolean(previous) !== Boolean(material.map)) material.needsUpdate = true;
     });
   }
-  applyLook.get(root)!(spec.vehicleLook ?? FACTORY_LOOK, spec.liveryColor);
+  applyLook.get(root)!(spec.vehicleLook ?? FACTORY_LOOK);
   return true;
 }
 
-export function setVehicleAppearance(root: THREE.Object3D, look: Readonly<VehicleLook>, rewardColor?: number): void {
-  applyLook.get(root)?.(look, rewardColor);
+export function setVehicleAppearance(root: THREE.Object3D, look: Readonly<VehicleLook>): void {
+  applyLook.get(root)?.(look);
 }

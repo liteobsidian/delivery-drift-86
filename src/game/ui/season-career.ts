@@ -50,8 +50,7 @@ export function renderSeasonCareer(
   page.setAttribute("aria-labelledby", "career-title");
   const artwork = element("div", "career-image");
   const header = element("header", "season-heading");
-  const back = button({ label: "К смене", action: actions.back });
-  back.prepend(icon("back"));
+  const back = button({ label: "К смене", back: true, action: actions.back });
   const heading = element("h1", "", "Карьера");
   heading.id = "career-title";
   const progress = element("span", "season-score");

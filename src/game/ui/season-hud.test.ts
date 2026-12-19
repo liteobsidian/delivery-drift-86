@@ -1,8 +1,34 @@
 import { expect, it } from "vitest";
 import { beginAttempt } from "../missions/session";
+import { getStoryCard, compileRunPlan } from "../missions/content/registry";
 import { plan, vehicle } from "../missions/test-fixtures";
 import type { RunPlan } from "../missions/types";
 import { describeSeasonHud, resolveSeasonMarker } from "./season-hud";
+
+it.each([true, false])("warns against a sprint false start during countdown (touch: %s)", touch => {
+  const sprint: RunPlan = { ...plan, family: "sprint", rules: { timeLimit: 84, prize: 6000, rival: "Костян" } };
+  const attempt = beginAttempt(sprint, "grid", vehicle);
+  const status = describeSeasonHud({ attempt, title: "Спринт", countdown: true, touch }).status;
+  expect(status).toMatch(/фальстарт.*2 с/i);
+  expect(status).not.toContain("Держи W");
+});
+
+it("shows a committed false start once instead of repeating the warning", () => {
+  const sprint = compileRunPlan(getStoryCard("K03")!, plan.vehicle);
+  const attempt = beginAttempt(sprint, "grid", vehicle);
+  const competition = { remainingSeconds: 84, falseStart: true, hudText: "1-е место · Фальстарт +2 с" };
+  const { status } = describeSeasonHud({ attempt, title: "Спринт", countdown: true, competition });
+  expect(status).toBe(competition.hudText);
+});
+
+it("only advertises earned show tips during a paid delivery", () => {
+  const replay = compileRunPlan(getStoryCard("K02", "archive")!, plan.vehicle);
+  const attempt = beginAttempt(replay, "repeat", vehicle);
+  attempt.shows[0].result.quality = 1;
+  const frame = { title: "Дуга", attempt };
+  expect(describeSeasonHud(frame).status).not.toMatch(/чаевые|₽/);
+  expect(describeSeasonHud({ ...frame, attempt: { ...frame.attempt, plan } }).status).toContain("чаевые");
+});
 
 it("uses a directed gate until it clears, then gives the delivery bay its own radius", () => {
   const attempt = beginAttempt(plan, "delivery", vehicle);

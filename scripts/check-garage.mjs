@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { graphicsArgs } from "./verification-graphics.mjs";
 import { chromium } from "playwright";
 import { createServer } from "vite";
 
@@ -8,7 +9,7 @@ let browser;
 try {
   await server?.listen();
   const url = remote ?? `http://127.0.0.1:${server.httpServer.address().port}/`;
-  browser = await chromium.launch();
+  browser = await chromium.launch({ args: graphicsArgs });
   const page = await browser.newPage({ viewport: { width: 480, height: 270 }, isMobile: true, hasTouch: true });
   const errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -17,20 +18,11 @@ try {
     if (localStorage.getItem(key)) return;
     localStorage.setItem(key, JSON.stringify({
       money: 500, carId: "ae86", mapId: "tokyo", ownedCars: ["ae86"],
-      rewardPuzzle: { races: 0, fragments: 5, available: false, paint: 0 },
-      blueprints: { selected: "mesh", routes: { mesh: ["2026-11-30-1", "2026-11-30-2"] } },
     }));
   }, key);
   const control = action => page.locator(`[data-a="${action}"]`);
   const garage = async () => {
-    const loading = page.locator("#startup-loading");
-    const start = page.getByRole("button", { name: "Играть сейчас", exact: true });
-    await loading.or(start).first().waitFor({ state: "attached" });
-    await Promise.race([loading.waitFor({ state: "hidden" }), start.waitFor()]);
-    if (await start.isVisible()) await start.tap();
-    await loading.waitFor({ state: "hidden" });
-    if (await control("event-dismiss").isVisible()) await control("event-dismiss").tap();
-    await control("garage").tap();
+    await page.getByRole("button", { name: "Гараж", exact: true }).tap();
     await control("part:appearance").tap();
   };
   const fit = () => page.locator(".pit-detail").evaluate(part => {
@@ -69,7 +61,9 @@ try {
   assert(await fit(), "The wheel cards must fit");
   await control("rims:mesh").tap();
   assert.equal(await control("rims:mesh").getAttribute("aria-pressed"), "true");
-  await control("rims-next").tap();
+  for (let i = 0; i < 4 && !await control("rims:te37").isVisible(); i++) {
+    await control("rims-next").tap();
+  }
   await picture("rims:te37");
   await control("rims:te37").tap();
   assert.equal(await control("rims:te37").getAttribute("aria-pressed"), "true");

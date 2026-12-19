@@ -4,7 +4,7 @@ import type { FreeOffer } from "../missions/content/free";
 import type { CityId } from "../missions/content/manifest";
 import { pilotStorageName } from "../missions/content/manifest";
 import { compileRunPlan, getBoardSlots, getOfferCard, getStoryCard, rentalCard } from "../missions/content/registry";
-import { INTEGRATION_DELIVERY, SEASON_FIXTURE, type SeasonCard } from "../missions/season-entry";
+import type { SeasonCard } from "../missions/season-entry";
 import { applyGarageCommand, isWrecked, needsRental, type GarageCommand, type GarageReceipt, type GarageRejection } from "../garage/commands";
 import { catalogCar } from "../garage/catalog";
 import { settleAttempt } from "../missions/settle";
@@ -147,6 +147,7 @@ function validProfile(profile: SeasonProfile): boolean {
     && typeof profile.settings?.muted === "boolean" && Number.isFinite(profile.settings.volume)
     && profile.settings.volume >= 0 && profile.settings.volume <= 1
     && [profile.settings.largeSubtitles, profile.settings.mirrorTouch].every(value => value === undefined || typeof value === "boolean")
+    && (profile.settings.soundtrack === undefined || ["auto", "rock", "phonk"].includes(profile.settings.soundtrack))
     && [profile.settings.engineVolume, profile.settings.musicVolume, profile.settings.storyVolume]
       .every(value => value === undefined || Number.isFinite(value) && value >= 0 && value <= 1);
 }
@@ -334,9 +335,7 @@ export class ProfileRepository {
       if (!active) return;
       const { attemptId, plan } = active;
       let card: SeasonCard | undefined;
-      if (SEASON_FIXTURE && plan.missionId === INTEGRATION_DELIVERY.mission.missionId) {
-        card = INTEGRATION_DELIVERY;
-      } else if (plan.launch === "free" || plan.launch === "rematch") {
+      if (plan.launch === "free" || plan.launch === "rematch") {
         const offer: OfferRow | undefined = plan.offerId
           ? await request(tx.objectStore("offers").get([profile.profileId, plan.offerId])) : undefined;
         if (offer) card = getOfferCard(offer);
@@ -368,10 +367,6 @@ export class ProfileRepository {
         if (plan.launch === "rental") {
           if (!needsRental(snapshot)) return { kind: "rentalUnavailable", snapshot };
           card = rentalCard();
-        } else if (SEASON_FIXTURE && plan.missionId === INTEGRATION_DELIVERY.mission.missionId && plan.launch === "story") {
-          card = INTEGRATION_DELIVERY;
-        } else if (SEASON_FIXTURE && plan.launch === "practice" && (plan.missionId === "K03" || plan.missionId === "K05")) {
-          card = getStoryCard(plan.missionId, "practice");
         } else if (plan.launch === "free" || plan.launch === "rematch") {
           if (!plan.offerId) return { kind: "invalid" };
           const offer: OfferRow | undefined = await request(tx.objectStore("offers").get([profileId, plan.offerId]));

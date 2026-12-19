@@ -35,10 +35,8 @@ export class Input {
 
   readonly isTouch: boolean;
 
-  private readonly independentTouch: boolean;
 
-  constructor(mode: "legacy" | "manual" = "manual") {
-    this.independentTouch = mode === "manual";
+  constructor() {
     this.isTouch =
       window.matchMedia?.("(pointer: coarse)").matches ||
       "ontouchstart" in window;
@@ -94,28 +92,25 @@ export class Input {
     if (k.has("KeyD") || k.has("ArrowRight")) steer += 1;
     let throttle = k.has("KeyW") || k.has("ArrowUp") ? 1 : 0;
     const keyboardDown = k.has("KeyS") || k.has("ArrowDown");
-    let brake = Number(keyboardDown || (!this.independentTouch && this.brakeTouch !== null));
-    let reverse = Number(!this.independentTouch && keyboardDown);
+    let brake = 0;
+    let reverse = 0;
     // joystick takes over when the finger is down
     if (this.joy) {
       steer = this.joySteer;
       throttle = Math.max(throttle, this.joyThrottle);
       reverse = Math.max(reverse, this.joyReverse);
-      if (!this.independentTouch) brake = Math.max(brake, this.joyReverse);
     }
-    if (this.independentTouch) {
-      if (keyboardDown) {
-        this.keyboardDownAction ??= keyboardDownActionAtPress(speed);
-        brake = Number(this.keyboardDownAction === "brake");
-        if (!brake) reverse = 1;
-      }
-      if (reverse > 0) brake = 0;
-      if (brake || reverse) throttle = 0;
-      if (this.brakeTouch !== null) {
-        throttle = 0;
-        brake = 1;
-        reverse = 0;
-      }
+    if (keyboardDown) {
+      this.keyboardDownAction ??= keyboardDownActionAtPress(speed);
+      brake = Number(this.keyboardDownAction === "brake");
+      if (!brake) reverse = 1;
+    }
+    if (reverse > 0) brake = 0;
+    if (brake || reverse) throttle = 0;
+    if (this.brakeTouch !== null) {
+      throttle = 0;
+      brake = 1;
+      reverse = 0;
     }
     this.state.steer = steer;
     this.state.throttle = throttle;
@@ -146,7 +141,7 @@ export class Input {
   private buildTouch(): void {
     const root = document.createElement("div");
     root.id = "touch-controls";
-    if (this.independentTouch) root.classList.add("independent-pedals");
+    root.classList.add("independent-pedals");
     root.style.display = "none";
 
     // left joystick: movement + steering
@@ -170,10 +165,8 @@ export class Input {
     const nitro = document.createElement("div");
     nitro.id = "tc-nitro";
     nitro.textContent = "НИТРО";
-    if (this.independentTouch) {
-      this.nitroButton = nitro;
-      nitro.setAttribute("aria-label", "НИТРО");
-    }
+    this.nitroButton = nitro;
+    nitro.setAttribute("aria-label", "НИТРО");
     root.appendChild(nitro);
 
     const onPointer = (
@@ -222,9 +215,8 @@ export class Input {
       const deflection = (value: number) => Math.sign(value) * Math.max(0, Math.abs(value) - JOY_DEAD) / (JOY_RADIUS - JOY_DEAD);
       const dist = Math.hypot(dx, dy);
       const visualScale = Math.min(1, JOY_RADIUS / (dist || 1));
-      const inputScale = this.independentTouch ? 1 : visualScale;
-      const axial = deflection(dy * inputScale);
-      const lateral = deflection(dx * inputScale);
+      const axial = deflection(dy);
+      const lateral = deflection(dx);
       dx *= visualScale;
       dy *= visualScale;
       this.joySteer = Math.max(-1, Math.min(1, lateral));

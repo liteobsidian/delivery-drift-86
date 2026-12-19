@@ -36,9 +36,18 @@ it("finishes K03 in two physical cars and records their exact finish samples", (
   });
   for (let tick = 0; tick < 180; tick++) race.step(DT, COAST, world, true);
   let frame;
+  let finishBody;
   for (let tick = 0; tick < 84 * 60 && !frame?.judge; tick++) {
     frame = race.step(DT, driver.command(car, race.rival, tick, race.nextGate, false, 1), world, false);
+    if (!race.nextGate && !frame.judge && !finishBody) {
+      finishBody = race.body;
+      // The computer takes the wheel to clear the line. A later impact must
+      // not be charged to the driver who already finished.
+      car.damageCar(15);
+    }
   }
+  expect(finishBody).toBeDefined();
+  expect(race.body).toEqual(finishBody);
   const scores = frame?.judge?.metrics.sprint as SprintState;
   expect(scores?.player.finish?.crossing.gateId, JSON.stringify(scores?.player)).toBe("k03-finish");
   expect(scores?.rival.finish?.crossing.gateId, JSON.stringify(scores?.rival)).toBe("k03-finish");

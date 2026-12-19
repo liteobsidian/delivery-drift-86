@@ -22,7 +22,6 @@ import trafficSedanUrl from "../assets/vehicles2-meshopt/traffic-quaternius-seda
 import trafficCompactUrl from "../assets/vehicles2-meshopt/traffic-quaternius-compact.glb?url";
 import trafficSuvUrl from "../assets/vehicles2-meshopt/traffic-quaternius-suv.glb?url";
 import trafficTaxiUrl from "../assets/vehicles2-meshopt/traffic-quaternius-taxi.glb?url";
-import policeGlbUrl from "../assets/vehicles2-meshopt/police.glb?url";
 
 export interface LoadedModel {
   /** wrapper group: metre scale, sits on y=0, nose faces local -z */
@@ -34,8 +33,6 @@ export interface LoadedModel {
 export interface GameAssets {
   /** civilian cars for traffic */
   traffic: LoadedModel[];
-  police: LoadedModel | null;
-  midrise: LoadedModel | null;
 }
 
 /**
@@ -82,17 +79,12 @@ export function loadOptionalMidrise(): Promise<LoadedModel | null> {
   return trackWorldModel(import("./midrise-asset").then(module => module.loadMidriseModel()));
 }
 
-export async function loadGameAssets(legacy = true): Promise<GameAssets> {
+export async function loadGameAssets(): Promise<GameAssets> {
 
-  const [midrise, traffic, police] = await Promise.all([
-    legacy ? loadOptionalMidrise() : null,
-    Promise.all(TRAFFIC_GLBS.map(({ url, noseRotY, len }, index) => trackWorldModel(
+  const traffic = await Promise.all(TRAFFIC_GLBS.map(({ url, noseRotY, len }, index) => trackWorldModel(
       loadGlbModel(url, { noseRotY, targetLength: len }).then(model => ({
         ...model, root: streetCar(model.root, (["sedan", "compact", "suv", "taxi"] as const)[index]),
       })),
-    ))),
-    legacy ? trackWorldModel(loadGlbModel(policeGlbUrl, { noseRotY: 0, targetLength: 4.9 })) : null,
-  ]);
-  if (police) police.root = streetCar(police.root, "police");
-  return { traffic: traffic.filter((model) => model !== null), police, midrise };
+    )));
+  return { traffic: traffic.filter(model => model !== null) };
 }

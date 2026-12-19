@@ -76,12 +76,12 @@ export function createShowroom(neutral = false) {
     if (!texture.image?.width) return;
     const ratio = camera.aspect / (texture.image.width / texture.image.height);
     if (inspection && texture === workshop) {
-      // The shutter meets the floor 32% up this photo. Keep that seam behind
+      // The shutter meets the floor 44% up this photo. Keep that seam behind
       // the rear tires even when the name and controls push the car higher.
       const floor = 1 - inspection.centerY / inspection.height;
-      const crop = Math.min(1, 1 / ratio, .32 / floor);
+      const crop = Math.min(1, 1 / ratio, .44 / floor);
       texture.repeat.set(crop * ratio, crop);
-      texture.offset.set((1 - texture.repeat.x) * .24, .32 - floor * crop);
+      texture.offset.set((1 - texture.repeat.x) * .24, .44 - floor * crop);
       return;
     }
     texture.repeat.set(Math.min(1, ratio), Math.min(1, 1 / ratio));
@@ -212,7 +212,7 @@ export function createShowroom(neutral = false) {
       inspection?.motion.release(radiansPerSecond);
     },
     update(dt: number, animateRain: boolean, outside: boolean): void {
-      scene.background = outside ? street : (workshop ??= background(new URL("../assets/ui/workshop.webp", import.meta.url).href));
+      scene.background = outside ? street : (workshop ??= background(new URL("../assets/ui/depot-workshop.webp", import.meta.url).href));
       fitBackground(scene.background, outside ? streetHorizon : .5);
       streetLamp.visible = outside;
       asphalt.visible = outside && !!car;
@@ -221,7 +221,6 @@ export function createShowroom(neutral = false) {
       weatherGroup.visible = outside && animateRain;
       weatherGroup.rotation.y = ground.group.rotation.y = carGroup.rotation.y;
       ground.group.visible = !!car;
-      ground.rails.visible = !outside;
       if (weatherGroup.visible) weather.update(dt);
     },
     dispose(): void {

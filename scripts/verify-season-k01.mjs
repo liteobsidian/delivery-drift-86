@@ -66,7 +66,7 @@ try {
   assert.equal(entry.result.status, "completed");
   assert.deepEqual(saved.profile.career.completedMissionIds, ["K01"]);
   const startingWallet = touchMode ? 12000 : 8000;
-  if (touchMode) assert.equal(saved.profile.legacy.deliveries, 17);
+  if (touchMode) assert.equal("legacy" in saved.profile, false);
   assert.equal(saved.profile.wallet.earnedRub + saved.profile.wallet.legacyRub, startingWallet + entry.receipt.walletDelta);
   assert(entry.result.elapsedTicks > 600);
   const gates = await page.evaluate(() => window.trace?.map(sample => sample.gates).flat());

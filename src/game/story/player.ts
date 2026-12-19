@@ -199,10 +199,9 @@ export class StoryPlayer {
     });
     const tools = controls();
     tools.classList.add("shift-scene-tools");
-    const back = button({ label: this.archive ? "К журналу" : "Выйти", action: () => {
+    const back = button({ back: true, label: this.archive ? "К журналу" : "Выйти из сцены", action: () => {
       if (!this.busy) this.leave(false);
     } });
-    back.setAttribute("aria-label", this.archive ? "К журналу" : "Выйти из сцены");
     if (beat.choice && !memory[beat.choice.key]) {
       const row = controls();
       row.classList.add("shift-choices");

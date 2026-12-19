@@ -1,33 +1,19 @@
 import { routeDiagram } from "./route-diagram";
 import { instrumentIcon } from "../ui/instruments";
-import { careerGoal, careerStars } from "../ui/season-career-rating";
+import { careerGoal,careerStars } from "../ui/season-career-rating";
 import { careerStarRow } from "../ui/season-career";
-import { PILOTS } from "./content/manifest";
 import { STARTER_CAR_ID } from "../garage/catalog";
 import { publishedCity } from "./content/registry";
-import { button, element, optionalImage } from "../ui/elements";
-import { courtyardArt, homeArt } from "../story/media";
-import { publishedCard } from "../ui/models";
+import { backMarkup,button,element } from "../ui/elements";
+import { courtyardArt,homeArt } from "../story/media";
+import { publishedCard,timeLimitLabel } from "../ui/models";
 import { appendCompetitionReport } from "../race/competition-report";
 import type { ConfirmedReceipt } from "../profile/settlement";
 import { TICKS_PER_SECOND } from "./delivery";
-import { INTEGRATION_DELIVERY, SEASON_FIXTURE, type SeasonCard } from "./season-entry";
-import type { AttemptAssistance, RaceResult, ReceiptLineKind } from "./types";
-
-export function renderSeasonMenu(root: HTMLElement): void {
-  root.style.display = "flex";
-  root.innerHTML = `<section class="panel" aria-labelledby="season-menu-title">
-    <h2 id="season-menu-title">Сезон Delivery Drift</h2>
-    ${SEASON_FIXTURE ? `<button class="btn primary" data-a="season-card">${INTEGRATION_DELIVERY.title}</button>
-      <button class="btn" data-a="season-k03">${PILOTS.kirill} · спринт</button>
-      <button class="btn" data-a="season-k05">${PILOTS.timur} · тандем</button>`
-      : '<p>Задания сезона ещё готовятся.</p>'}
-    <button class="btn" data-a="season-history">Последний результат</button>
-    <p role="status" data-season-status></p>
-    <button class="btn" data-a="garage">Гараж</button>
-    <button class="btn" data-a="back">Назад</button>
-  </section>`;
-}
+import { hasReward } from "./settle";
+import { cargoPercent } from "../number-format";
+import { type SeasonCard } from "./season-entry";
+import type { AttemptAssistance,RaceResult,ReceiptLineKind } from "./types";
 
 interface BriefOptions { car: string; carId?: string; garage: boolean; reply?: string; assistance?: AttemptAssistance; aidSelected?: boolean }
 
@@ -36,7 +22,7 @@ export function renderSeasonBrief(root: HTMLElement, card: SeasonCard, busy: boo
   const { rules } = card.mission;
   root.style.display = "flex";
   root.innerHTML = `<section class="${options ? "shift-panel shift-brief dispatch-brief" : "panel"}" aria-labelledby="season-brief-title">
-    ${options ? '<header><p class="shift-context" data-brief-context></p><h2 id="season-brief-title"></h2></header><div class="dispatch-brief-grid"><div class="dispatch-brief-info"><div class="dispatch-brief-photo"></div>' : '<h2 id="season-brief-title"></h2>'}
+    ${options ? '<header><p class="shift-context" data-brief-context></p><h2 id="season-brief-title"></h2></header><div class="dispatch-brief-grid"><div class="dispatch-brief-info">' : '<h2 id="season-brief-title"></h2>'}
     <p data-season-description></p>
     <p data-season-rules ${options ? "hidden" : ""}></p>
     ${options ? '<p data-brief-car></p><ul class="dispatch-driving-notes"></ul></div><div class="dispatch-route"><div class="dispatch-route-head"><span>Схема маршрута</span><span data-brief-city></span></div><div class="dispatch-diagram"></div><ul class="shift-brief-conditions"></ul><dl class="dispatch-stats"></dl></div></div>' : ""}
@@ -46,21 +32,22 @@ export function renderSeasonBrief(root: HTMLElement, card: SeasonCard, busy: boo
     </label>
     <p role="status" data-season-status></p>
     <div class="shift-actions">
-      <button type="button" class="btn" data-a="back">${options ? "Назад" : "К заданиям"}</button>
+      ${backMarkup(options ? "Назад" : "К заданиям")}
       ${options?.garage ? '<button type="button" class="btn" data-a="season-garage">Гараж</button>' : ""}
       <button type="button" class="btn primary" data-a="season-start">${options ? "На старт" : "Начать заезд"}</button>
     </div>
   </section>`;
   root.querySelector("#season-brief-title")!.textContent = card.title;
   root.querySelector("[data-season-description]")!.textContent = card.description;
-  root.querySelector("[data-season-rules]")!.textContent = `${rules.timeLimit} с · ${"base" in rules
-    ? `${rules.base.toLocaleString("ru-RU")} ₽ · ${rules.stops.map(stop => stop.recipient).join(", ")}`
-    : `${rules.prize.toLocaleString("ru-RU")} ₽ · ${rules.rival}`}`;
+  const paid = hasReward(card) || card.launch === "rental";
+  const reward = paid ? ("base" in rules ? rules.base : rules.prize).toLocaleString("ru-RU") + " ₽" : "Без выплаты";
+  const competition = card.route.competition;
+  const time = timeLimitLabel(card);
+  const destination = "base" in rules ? rules.stops.map(stop => stop.recipient).join(", ") : rules.rival;
+  root.querySelector("[data-season-rules]")!.textContent = `${time} · ${reward} · ${destination}`;
   if (options) {
     root.querySelector('[data-a="season-start"]')!.append(instrumentIcon("go"));
-    root.querySelector('[data-a="back"]')!.prepend(instrumentIcon("back"));
-    const competition = card.route.competition;
-    const time = competition?.family === "tandem" ? `${competition.roleTimeLimit} с на проезд` : `${Math.round(rules.timeLimit)} с`;
+    root.querySelector(".dispatch-brief > header")!.prepend(root.querySelector(".nav-back")!);
     const conditions = root.querySelector(".shift-brief-conditions")!;
     const stats = root.querySelector(".dispatch-stats")!;
     const notes = root.querySelector(".dispatch-driving-notes")!;
@@ -68,15 +55,8 @@ export function renderSeasonBrief(root: HTMLElement, card: SeasonCard, busy: boo
     notes.after(assistance);
     const city = publishedCity(card.route.mapId);
     root.querySelector("[data-brief-city]")!.textContent = city?.name ?? "";
-    const art = optionalImage(card.route.mapId === "krasnodar" ? courtyardArt() : city && homeArt(city.id), "dispatch-route-art");
-    if (art) {
-      const photo = root.querySelector(".dispatch-brief-photo")!;
-      photo.append(art);
-      if (card.mission.missionId !== "K01") {
-        photo.classList.add("dispatch-route-photo");
-        root.querySelector(".dispatch-brief > header")!.append(photo);
-      }
-    }
+    const art = card.route.mapId === "krasnodar" ? courtyardArt() : city && homeArt(city.id);
+    if (art) root.querySelector<HTMLElement>(".dispatch-brief")!.style.setProperty("--district", `url("${art}")`);
     const diagram = root.querySelector(".dispatch-diagram")!;
     diagram.append(routeDiagram(card));
     const firstGates = card.route.firstGates ?? [];
@@ -117,27 +97,25 @@ export function renderSeasonBrief(root: HTMLElement, card: SeasonCard, busy: boo
     const lines: string[] = [];
     const drivingNotes: string[] = [];
     if ("base" in rules) {
-      root.querySelector("[data-season-rules]")!.textContent = `${time} · ${rules.base.toLocaleString("ru-RU")} ₽ за приёмку`;
       stat("Груз от", `${Math.round(rules.minimumCargo * 100)}%`);
-      stat(card.launch === "rental" ? "На руки" : "За приёмку", `${rules.base.toLocaleString("ru-RU")} ₽`);
+      stat(card.launch === "rental" ? "На руки" : paid ? "За приёмку" : "Повтор", reward);
       for (const stop of rules.stops) lines.push(`${stop.recipient} · ${stop.holdSeconds.toLocaleString("ru-RU")} с`);
       if (rules.routeStops) lines.push(...rules.routeStops.stops.map(stop => `Альтернатива · ${stop.recipient} · остановка ${stop.holdSeconds.toLocaleString("ru-RU")} с`));
       if (crossing && !branches.length) drivingNotes.push("На развилке два пути: прямой и объезд.");
       if (rules.optionalSector) drivingNotes.push(
         `Добровольный сектор · ${rules.optionalSector.timeLimit} с · груз от ${Math.round(rules.optionalSector.minimumCargo * 100)}% · запись в журнале`);
       drivingNotes.push("В жёлтой зоне держи тормоз до приёмки.");
-      if (rules.showZones.length) drivingNotes.push("Добровольный показ по дуге. Чаевые после приёмки.");
+      if (rules.showZones.length && paid) drivingNotes.push("Добровольный показ по дуге. Чаевые после приёмки.");
     } else {
-      root.querySelector("[data-season-rules]")!.textContent = `${rules.rival} · ${time}`;
-      stat("Приз клуба", `${rules.prize.toLocaleString("ru-RU")} ₽`);
+      stat(paid ? "Приз клуба" : card.launch === "practice" ? "Практика" : "Повтор", reward);
       stat("Соперник", rules.rival);
       if (competition?.family === "tandem" && competition.clubTarget) {
         stat("Зачёт клуба", `${competition.clubTarget} очков`);
         drivingNotes.push("По одной дуге в заносе за проезд. В повороте держи газ и ручник.");
       } else {
         drivingNotes.push(competition?.family === "tandem"
-          ? "Два проезда со сменой ролей. В погоне держись за ведущим и пройди в заносе хотя бы одну дугу."
-          : "Проезжай створы по порядку. Итоговое время учитывает штрафы, результат подтверждается после обоих финишей.");
+          ? "Ведущим пройди в заносе обе дуги. В погоне держись за ведущим и зачти хотя бы одну дугу."
+          : "Дождись старта и пройди створы по порядку. За фальстарт +2 с. Итог после финиша обоих гонщиков.");
       }
     }
     showBriefAssistance(root, options.assistance, options.aidSelected ?? false);
@@ -155,7 +133,7 @@ export function showBriefAssistance(root: HTMLElement, aid: AttemptAssistance | 
   control.querySelector("input")!.checked = selected;
   control.querySelector("span")!.textContent = aid === "navigation"
     ? "Показывать маршрут до следующей цели на мини-карте"
-    : "Выбрать спокойный темп соперника";
+    : "Спокойный темп соперника · максимум 2 звезды";
 }
 
 export function showSeasonOperation(root: HTMLElement, busy: boolean, message: string): void {
@@ -167,35 +145,33 @@ export function showSeasonOperation(root: HTMLElement, busy: boolean, message: s
   }
 }
 
-export function renderSeasonPaused(root: HTMLElement, busy: boolean, error: string, season = false, touch = false): void {
+export function renderSeasonPaused(root: HTMLElement, busy: boolean, error: string, touch = false): void {
   root.style.display = "flex";
-  root.innerHTML = `<section class="${season ? "shift-panel shift-pause" : "panel"}" aria-labelledby="season-pause-title">
+  root.innerHTML = `<section class="shift-panel shift-pause" aria-labelledby="season-pause-title">
     <h2 id="season-pause-title">Пауза</h2>
-    ${season ? '<p class="pause-help"></p>' : ""}
+    <p class="pause-help"></p>
     <p role="status" data-season-status></p>
     <button type="button" class="btn primary" data-a="resume">Продолжить</button>
     <button type="button" class="btn" data-a="retry">Заново</button>
-    ${season ? '<button type="button" class="btn" data-a="season-settings">Настройки</button>' : ""}
+    <button type="button" class="btn" data-a="season-settings">Настройки</button>
     <button type="button" class="btn" data-a="quit">Отменить заезд</button>
   </section>`;
-  if (season) {
-    const icons = ["play", "repeat", "settings", "quit"] as const;
-    root.querySelectorAll(".shift-pause button").forEach((button, i) => button.prepend(instrumentIcon(icons[i])));
-    root.querySelector("#season-pause-title")!.prepend(instrumentIcon("pause"));
-    const help = root.querySelector(".pause-help")!;
-    if (touch) {
-      help.textContent = "Джойстик вверх — газ, в стороны — руль. Вниз — торможение и задний ход. Для приёмки держи педаль «Тормоз».";
-    } else {
-      const bindings = [
-        ["W / ↑", "Газ"], ["A / D или ← / →", "Руль"], ["S / ↓", "Тормоз"],
-        ["S / ↓", "Повторно после остановки — задний ход"], ["Пробел", "Ручник"],
-        ["Shift", "Нитро при разгоне вперёд"], ["Esc", "Пауза"],
-      ];
-      for (const [key, description] of bindings) {
-        const row = element("span");
-        row.append(element("kbd", "", key), " " + description);
-        help.append(row);
-      }
+  const icons = ["play", "repeat", "settings", "quit"] as const;
+  root.querySelectorAll(".shift-pause button").forEach((button, i) => button.prepend(instrumentIcon(icons[i])));
+  root.querySelector("#season-pause-title")!.prepend(instrumentIcon("pause"));
+  const help = root.querySelector(".pause-help")!;
+  if (touch) {
+    help.textContent = "Джойстик вверх — газ, в стороны — руль. Вниз — торможение и задний ход. Для приёмки держи педаль «Тормоз».";
+  } else {
+    const bindings = [
+      ["W / ↑", "Газ"], ["A / D или ← / →", "Руль"], ["S / ↓", "Тормоз"],
+      ["S / ↓", "Повторно после остановки — задний ход"], ["Пробел", "Ручник"],
+      ["Shift", "Нитро при разгоне вперёд"], ["Esc", "Пауза"],
+    ];
+    for (const [key, description] of bindings) {
+      const row = element("span");
+      row.append(element("kbd", "", key), " " + description);
+      help.append(row);
     }
   }
   showSeasonOperation(root, busy, error);
@@ -255,12 +231,12 @@ export function renderSeasonResult(root: HTMLElement, result: RaceResult, receip
       ${repeatable ? `<button type="button" class="btn${options?.next ? "" : " primary"}" data-a="season-repeat">Повторить заезд</button>` : ""}
       ${options?.school ? '<button type="button" class="btn" data-a="season-school">Подходящее упражнение</button>' : ""}
       ${options?.canSeeBoards ? '<button type="button" class="btn" data-a="season-work">Работа</button><button type="button" class="btn" data-a="season-club">Клуб</button><button type="button" class="btn" data-a="season-phone">Телефон</button>' : ""}
-      <button type="button" class="btn" data-a="quit">${options?.fromPhone ? "К квитанциям" : options?.fromCareer ? "К карьере" : options ? "К смене" : "К заданиям"}</button>
+      ${backMarkup(options?.fromPhone ? "К квитанциям" : options?.fromCareer ? "К карьере" : options ? "К смене" : "К заданиям", "quit")}
     </div>
   </section>`;
   if (options) {
     root.querySelector<HTMLElement>(".dispatch-receipt")!.dataset.outcome = result.status;
-    root.querySelector(".dispatch-receipt > .shift-context")!.prepend(instrumentIcon("sprint"));
+    root.querySelector(".dispatch-receipt > .shift-context")!.prepend(root.querySelector(".nav-back")!, instrumentIcon("sprint"));
   }
   const statusLabels = { completed: "Заказ принят", won: "Победа", tied: "Ничья", lost: "Поражение", failed: "Сход" } as const;
   const reasons: Record<string, string> = {
@@ -284,8 +260,9 @@ export function renderSeasonResult(root: HTMLElement, result: RaceResult, receip
   const cargo = result.metrics.rejectedIntegrity ?? result.metrics.cargoIntegrity;
   const assist = result.assistance === "navigation" ? "Навигационная помощь"
     : result.assistance === "calmer-pace" ? "Спокойный темп соперника" : undefined;
+  const ticks = result.family === "sprint" ? result.metrics.recordElapsedTicks ?? result.elapsedTicks : result.elapsedTicks;
   root.querySelector("[data-season-result-summary]")!.textContent =
-    [reason, `${(result.elapsedTicks / TICKS_PER_SECOND).toFixed(1)} с`, cargo === undefined ? "" : `Груз ${Math.round(cargo * 100)}%`,
+    [reason, `${(ticks / TICKS_PER_SECOND).toFixed(result.family === "sprint" ? 3 : 1)} с`, cargo === undefined ? "" : `Груз ${cargoPercent(cargo * 100)}%`,
       `Кузов ${Math.round(result.vehicle.hp)}%`, assist,
       result.optionalSector && `Сектор ${(result.optionalSector.elapsedTicks / TICKS_PER_SECOND).toFixed(1)} с · в журнале`].filter(Boolean).join(" · ");
   const labels: Record<ReceiptLineKind, string> = {

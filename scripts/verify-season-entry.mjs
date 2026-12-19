@@ -204,7 +204,7 @@ try {
     }));
   });
   const migrated = await startShift(legacy, "ae86");
-  assert.equal(migrated.legacy.mapId, "tokyo");
+  assert.equal("legacy" in migrated, false);
   assert.equal(migrated.wallet.legacyRub, 76074);
   await imported.close();
   console.log("The production season kept clean and migrated profiles, recovered K01 and archived K02 from the home screen, and closed an attempt after Web Lock handover.");

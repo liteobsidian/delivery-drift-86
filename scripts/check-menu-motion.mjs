@@ -81,8 +81,8 @@ try {
   await page.getByText("Сохранённых квитанций пока нет.").waitFor();
   await button("К заказам").waitFor();
   await shot("receipts");
-  await tap("Архив");
-  await page.getByText("В архиве пока нет записей.").waitFor();
+  await tap("Рекорды");
+  await page.getByText("Пока нет рекордов.").waitFor();
   await tap("К карьере");
   await page.locator(".career-sheet").waitFor();
   await tap("К смене");

@@ -3,13 +3,12 @@ import { TICKS_PER_SECOND } from "../missions/delivery";
 import type { RaceResult } from "../missions/types";
 import type { ReplayRun, TandemPassReport } from "./competition-driving";
 import type { ReplayPose, SprintParticipant, SprintState } from "./sprint";
-import type { ContactVerdict } from "./tandem";
+import { correctionLimit, requiredDriftSeconds, type ContactVerdict } from "./tandem";
 
 const labels: Record<string, string> = {
   destroyed: "Разбитый кузов", "missed-gate": "Пропущен створ", timeout: "Время вышло",
   "off-course": "Все колёса за границей трассы", spin: "Разворот", contact: "Виновный удар",
   "two-wheels-out": "Два колеса за границей", clipping: "Пропущена точка клиппинга",
-  straightened: "Выпрямление дольше 0,4 с", "insufficient-drift": "Меньше 0,7 с непрерывного заноса",
   overtake: "Опережение ведущего", "rear-end": "Удар в заднюю часть", "crossed-line": "Пересечение коридора",
   "unexpected-brake": "Резкое торможение ведущего вне дуги", undetermined: "Инициатор не определён",
 };
@@ -141,8 +140,14 @@ export function appendCompetitionReport(parent: HTMLElement, result: RaceResult)
     for (const [pairIndex, pair] of pairs.entries()) for (const [passIndex, pass] of pair.entries()) {
       for (const pilot of ["player", "rival"] as const) {
         const score = pass[pilot];
+        const rules = { relaxedChase: pilot === "player" && score.role === "chase" };
+        const zoneLabels: Record<string, string> = {
+          ...labels,
+          straightened: `Выпрямление дольше ${correctionLimit(rules).toLocaleString("ru-RU")} с`,
+          "insufficient-drift": `Меньше ${requiredDriftSeconds(rules).toLocaleString("ru-RU")} с непрерывного заноса`,
+        };
         const zones = score.perZone.map((zone, arc) => {
-          const notes = zone.faults.map(fault => labels[fault]).filter(Boolean);
+          const notes = zone.faults.map(fault => zoneLabels[fault]).filter(Boolean);
           return `Дуга ${arc + 1} · ${zone.driftSeconds.toFixed(2)} с заноса${notes.length ? ` · ${notes.join(", ")}` : ""}`;
         });
         const contacts = score.contacts.map(contact => `${labels[contact.reason]}${contact.initiator

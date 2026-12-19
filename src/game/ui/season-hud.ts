@@ -3,6 +3,7 @@ import { activeDeliveryStops, DELIVERY_STOP_SPEED, isInDeliveryBay, TICKS_PER_SE
 import type { GateDef } from "../missions/gates";
 import { showQuality, type AttemptState } from "../missions/session";
 import { showTipAmount } from "../missions/show-tips";
+import { hasReward } from "../missions/settle";
 import type { PointXZ, RoadPosition } from "../missions/types";
 import { cargoPercent } from "../number-format";
 
@@ -50,14 +51,15 @@ interface SeasonHudProgress {
   touch?: boolean;
   reverseGate?: boolean;
   crossing?: { kind?: "railway" | "bridge" | "terminal"; closed: boolean; seconds: number; canBypass: boolean; onApproach: boolean };
-  competition?: { readonly remainingSeconds: number; readonly hudText: string };
+  competition?: { readonly remainingSeconds: number; readonly hudText: string; readonly falseStart?: boolean };
 }
 
 export function describeSeasonHud({ attempt, title, gatesComplete, competition, crossing,
   reverseGate, location, finish, countdown, touch }: SeasonHudProgress) {
   const { plan, delivery, elapsedTicks } = attempt;
   const timeLeft = competition?.remainingSeconds ?? Math.max(0, plan.rules.timeLimit - elapsedTicks / TICKS_PER_SECOND);
-  const controls = countdown ? `${touch ? "Джойстик вверх — газ" : "Держи W / ↑ для разгона"}` : "";
+  const controls = !countdown || competition?.falseStart ? "" : plan.family === "sprint" ? "Жди старта · за фальстарт +2 с"
+    : touch ? "Джойстик вверх — газ" : "Держи W / ↑ для разгона";
   if (plan.family !== "delivery") {
     const objective = finish ? "Пересеки финишный створ" : "";
     return { order: title, timeLeft, cargoVisible: false, status: [controls, objective, competition?.hudText].filter(Boolean).join(" · ") };
@@ -67,7 +69,7 @@ export function describeSeasonHud({ attempt, title, gatesComplete, competition, 
   const stops = activeDeliveryStops(plan.rules, delivery?.gates);
   const stop = stops[stopIndex];
   const hold = delivery?.holdTicks ?? 0;
-  const tips = showTipAmount(plan.rules.base, showQuality(attempt));
+  const tips = hasReward(plan) ? showTipAmount(plan.rules.base, showQuality(attempt)) : 0;
   let status = controls;
   if (!countdown && stop) {
     const seconds = stop.holdSeconds.toLocaleString("ru-RU");
@@ -148,8 +150,6 @@ export function bindSeasonHud(root: HTMLElement): (frame: SeasonHudFrame) => voi
   const cargoText = element(".hud-cargo-text");
   const nitro = element(".hud-nitro");
   const nitroBar = element(".hud-nitro i");
-  const lapSplit = element(".hud-lap-split");
-  const chase = element(".hud-chase");
   const combo = element(".hud-combo");
   const navigation = element(".hud-navigation");
   const status = element(".hud-season-objective");
@@ -175,8 +175,6 @@ export function bindSeasonHud(root: HTMLElement): (frame: SeasonHudFrame) => voi
     cargoText.textContent = `груз ${cargoPercent(frame.cargo)}%`;
     nitro.hidden = false;
     nitroBar.style.transform = `scaleX(${frame.nitro / 100})`;
-    lapSplit.hidden = true;
-    chase.style.display = "none";
     combo.hidden = true;
     navigation.hidden = !frame.hasTarget;
     status.textContent = view.status;

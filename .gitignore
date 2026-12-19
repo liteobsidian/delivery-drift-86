@@ -12,7 +12,6 @@ dist
 dist-ssr
 dist-season
 dist-staging
-dist-legacy
 *.local
 
 # Build / self-check process artifacts

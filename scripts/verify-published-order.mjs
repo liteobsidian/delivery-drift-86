@@ -173,7 +173,7 @@ try {
       }
       await page.goto(target.href);
       await button(page, "Начать смену").waitFor();
-      if (imported) await page.getByText(/Твой гараж перенесён.*Первая смена/).waitFor();
+      if (imported) await page.getByRole("button", { name: "Гараж" }).waitFor();
       await button(page, "Начать смену").click();
       await button(page, "Пропустить сцену").click();
       await page.getByRole("heading", { name: "До открытия", exact: true }).waitFor();

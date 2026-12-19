@@ -1,6 +1,7 @@
 import type { DeliverySectorRecord } from "../missions/types";
 import { STARTER_CAR_ID } from "../garage/catalog";
-import type { HeroModelKey, Profile } from "../types";
+import type { VehicleLook } from "../vehicle-customization";
+import type { HeroModelKey } from "../types";
 
 export const PROFILE_SCHEMA = 1;
 export const PROFILE_ECONOMY = 2;
@@ -32,6 +33,7 @@ export interface SeasonPreferences {
   mirrorTouch?: boolean;
   engineVolume?: number;
   musicVolume?: number;
+  soundtrack?: "auto" | "rock" | "phonk";
   storyVolume?: number;
 }
 
@@ -41,12 +43,11 @@ export interface SeasonProfile {
   economyVersion: typeof PROFILE_ECONOMY;
   revision: number;
   wallet: Wallet;
-  garage: { selectedCarId: HeroModelKey; ownedById: Partial<Record<HeroModelKey, OwnedCar>>; looks: Profile["vehicleLooks"] };
+  garage: { selectedCarId: HeroModelKey; ownedById: Partial<Record<HeroModelKey, OwnedCar>>; looks: Partial<Record<HeroModelKey, VehicleLook>>; looksVersion?: 1 };
   career: { invitationId: string; completedMissionIds: string[]; pendingInvitationId?: string; creditsCompleted?: boolean };
   records: Record<string, { status: string; elapsedTicks: number; score?: number }>;
   settings: { muted: boolean; volume: number } & SeasonPreferences;
   story: { eventIds: string[]; choices: Record<string, string>; deliverySectors?: Record<string, DeliverySectorRecord> };
-  legacy?: Omit<Profile, "money" | "ownedCars" | "carId" | "upgrades" | "vehicleLooks" | "muted" | "volume">;
 }
 
 export function intactBody(): BodyState {

@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export function buildForVerification({ release = "legacy", fixture = false, staging = false } = {}) {
+export function buildForVerification({ staging = false } = {}) {
   const root = fileURLToPath(new URL("../", import.meta.url));
   const dist = mkdtempSync(join(tmpdir(), "delivery-drift-86-verify-"));
   process.once("exit", () => rmSync(dist, { recursive: true, force: true }));
@@ -12,7 +12,7 @@ export function buildForVerification({ release = "legacy", fixture = false, stag
     join(root, "node_modules/vite/bin/vite.js"), "build", "--mode", staging ? "staging-preview" : "verification", "--outDir", dist,
   ], {
     cwd: root, stdio: "inherit",
-    env: { ...process.env, VITE_GAME_RELEASE: release, VITE_SEASON_FIXTURE: fixture ? "1" : "0" },
+    env: { ...process.env, VITE_GAME_RELEASE: "season" },
   });
   return dist;
 }

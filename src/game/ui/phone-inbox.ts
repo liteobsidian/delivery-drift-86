@@ -7,7 +7,7 @@ import { resolveScene } from "../story/resolve";
 import { isWrecked } from "../garage/commands";
 import { button, element, optionalImage } from "./elements";
 import { instrumentIcon as icon } from "./instruments";
-import type { projectHome } from "./models";
+import { timeLimitLabel, type projectHome } from "./models";
 
 type Note = ReturnType<typeof projectJournal>[number];
 type Home = ReturnType<typeof projectHome>;
@@ -113,7 +113,7 @@ export function renderInbox(root: HTMLElement, profile: SeasonProfile, home: Hom
       const { feed, foot } = layout(name, home.city.name, homeArt(home.city.id));
       const title = element("h3", "phone-order", mission.title);
       const metrics = element("div", "phone-trip");
-      metrics.append(icon("time"), `${rules.timeLimit} с`, icon("wallet"), (delivery ? rules.base : rules.prize).toLocaleString("ru-RU") + " ₽");
+      metrics.append(icon("time"), timeLimitLabel(mission), icon("wallet"), (delivery ? rules.base : rules.prize).toLocaleString("ru-RU") + " ₽");
       feed.append(title, metrics, element("p", "phone-bubble", mission.description));
       const label = delivery ? "К заказу" : family === "tandem" ? "К тандему" : "К спринту";
       foot.append(action(wrecked ? "В гараж" : label, port.start));

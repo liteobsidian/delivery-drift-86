@@ -12,9 +12,9 @@ import type { TrafficPlayerFootprint } from "./traffic";
 import type { World } from "./world";
 import type { LoadedModel } from "./assets";
 import { driftSaturation, handbrakeGrip } from "./handling";
-import { prepareCarLivery, prepareHeroLivery, setCarLiveryColor, setCarLiveryVisible, type PaintSurface } from "./car-livery";
+import { prepareCarLivery, prepareHeroLivery, setCarLiveryVisible, type PaintSurface } from "./car-livery";
 import { prepareVehicleAppearance, setVehicleAppearance } from "./vehicle-materials";
-import { FACTORY_LOOK, type VehicleLook } from "./vehicle-customization";
+import { type VehicleLook } from "./vehicle-customization";
 
 export interface CarStepResult {
   speed: number;
@@ -129,15 +129,9 @@ export class Car {
     if (model !== this.heroModel) this.setSpec(this.spec, model);
   }
 
-  setLiveryColor(color?: number): void {
-    this.spec = { ...this.spec, liveryColor: color };
-    setCarLiveryColor(this.body, color);
-    setVehicleAppearance(this.body, this.spec.vehicleLook ?? FACTORY_LOOK, color);
-  }
-
   setVehicleLook(look: VehicleLook): void {
     this.spec = { ...this.spec, vehicleLook: look };
-    setVehicleAppearance(this.body, look, this.spec.liveryColor);
+    setVehicleAppearance(this.body, look);
   }
 
   /** Full visual reset — used after repairs too. */
@@ -464,6 +458,7 @@ export class Car {
     };
     if (this.flipT >= 0) {
       // mid-roll: no control, slide to a stop
+      this.boosting = false;
       this.impactX = this.impactZ = 0;
       this.flipT += dt;
       const p = Math.min(1, this.flipT / 0.9);
@@ -511,10 +506,11 @@ export class Car {
     const onCobble = !this.inFlight && world.isCobble(this.pos.x, this.pos.z);
     const brakingGrip = this.inFlight ? 0 : puddle ? 0.79 : onCobble ? 0.88 : onRoad ? 1 : 0.68;
     // --- engine / brake ---
-    const boosting = input.nitro && input.throttle > 0 && speed >= -0.1;
+    const limit = this.spec.topSpeed * (this.gripPenalty ? 0.85 : 1);
+    const boosting = !this.inFlight && input.nitro && input.throttle > 0 && speed >= -0.1 && speed < limit * 1.32;
     this.boosting = boosting;
     this.braking = input.brake > 0 || input.handbrake;
-    const topSpeed = this.spec.topSpeed * (this.gripPenalty ? 0.85 : 1) * (boosting ? 1.32 : 1);
+    const topSpeed = limit * (boosting ? 1.32 : 1);
     const drag = (this.inFlight ? 0.09 : onRoad ? 0.28 : 0.46) + Math.abs(speed) * 0.006;
     const dragFactor = Math.max(0, 1 - drag * dt);
     if (!this.inFlight && input.throttle > 0 && speed <= topSpeed) {

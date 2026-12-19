@@ -1,6 +1,5 @@
 /* Keep the model stage clear and reserve a separate rail for touch controls. */
 @media (orientation: landscape) {
-  .home-box .home-actions {width:clamp(218px,33vw,400px);gap:4px}
   .home-actions .home-play {
     display:flex;justify-content:space-between;align-items:center;min-width:0;
     min-height:clamp(44px,7dvh,66px);padding:0 16px;
@@ -9,31 +8,21 @@
     color:#22142e;border:0;border-radius:0;
     clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)
   }
-  .home-box .home-links {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px}
-  .home-box .home-links .btn {
-    display:grid;justify-items:center;align-content:center;gap:2px;min-width:0;min-height:46px;
-    padding:4px 2px;border:0;border-top:1px solid #7068a0;border-radius:0;
-    background:linear-gradient(125deg,#26203bf5,#101328f5);
-    color:#f8edff;font-weight:750;font-size:clamp(10px,1.15vw,14px);letter-spacing:.01em
-  }
   .home-links svg {color:#bbacff}
-  .home-box .home-career {border-radius:0;border-top:1px solid #8b76a7;gap:clamp(5px,1vw,15px)}
   .home-career span:first-child {color:#f9ceff;font-variant-numeric:tabular-nums}
-  .home-box .home-place {max-width:46%;flex-wrap:wrap;font-size:clamp(10px,1.3vw,16px)}
-  .home-box .home-settings {border-radius:0;background:#161328e8;border:1px solid #71678b}
 }
-.career-brief, .garage-display .garage-detail, .pit .pit-detail {
+.garage-display .garage-detail, .pit .pit-detail {
   --rail-surface:radial-gradient(ellipse at 100% 0,#453253 0,transparent 60%),linear-gradient(145deg,#20213b,#111326 78%);
   display:grid;grid-template-rows:minmax(0,1fr) auto;justify-content:stretch;align-content:stretch;
   background:var(--rail-surface);border:0;border-inline-start:1px solid #81719e;
   overflow:hidden;min-height:0;gap:clamp(6px,1.5vh,15px)
 }
-.career-objectives, .garage-inspection, .pit-readout {
+.garage-inspection, .pit-readout {
   position:relative;min-height:0;min-width:0;overflow:auto;overscroll-behavior:contain;
   display:flex;flex-direction:column;align-items:stretch;justify-content:safe center;
   gap:clamp(7px,1.9vh,22px);scrollbar-width:thin;scrollbar-color:#77618f transparent
 }
-.career-objectives > *, .garage-inspection > *, .pit-readout > * {flex-shrink:0}
+.garage-inspection > *, .pit-readout > * {flex-shrink:0}
 .garage-display .garage-detail {padding:clamp(10px,2.7vw,44px)}
 .garage-ingress {display:flex;align-items:center;justify-content:space-between;gap:8px}
 .garage-ingress .garage-status {margin:0;font-size:12px;color:#d6c6f5}
@@ -84,8 +73,8 @@
 .pit-rack [aria-pressed=true]::after {
   content:"";position:absolute;inset:auto 0 0;height:3px;background:linear-gradient(90deg,#82d6ff,#c497ff,#ff95da)
 }
-.garage-header,.pit-head,.career-mast {background:linear-gradient(100deg,#17162aef,#161729f7 60%,#2a1d36f5);border-bottom:1px solid #655a7f}
-.garage-header .btn,.pit-head button,.career-mast .career-back {font:700 24px/1 system-ui;color:#d8caff;border-radius:0;width:44px}
+.garage-header,.pit-head {background:linear-gradient(100deg,#17162aef,#161729f7 60%,#2a1d36f5);border-bottom:1px solid #655a7f}
+.garage-header .btn,.pit-head button {font:700 24px/1 system-ui;color:#d8caff;border-radius:0;width:44px}
 .pit .pit-detail::before {content:none}
 .pit-readout::before {content:"";display:none;flex:0 1 140px;min-height:48px;background:var(--part-art) left center/contain no-repeat;mix-blend-mode:screen}
 .pit-level {
@@ -97,22 +86,14 @@
 .pit-car button {border-bottom:1px solid #baa6dc;min-height:44px;color:#f4e3ff}
 .pit-rack button,.garage-roster .garage-tab {scroll-snap-align:center}
 .garage-roster {scroll-snap-type:x proximity}
-.career-objectives .career-prize {padding-top:4px}
-.career-mast nav {justify-content:safe center}
-.career-mast nav button {flex-shrink:0}
-.career-board .career-stages button[aria-pressed=true] {border-color:#de9dff;background:linear-gradient(125deg,#51365f,#302343)}
 @media (min-height:500px) { .pit-readout::before {display:block} }
 @media (max-height:390px) and (orientation:landscape) {
-  .home-box .home-career {font-size:10px;padding:6px}
-  .home-box .home-links svg {width:17px;height:17px}
-  .career-brief,.garage-display .garage-detail,.pit .pit-detail {padding:8px 11px max(8px,env(safe-area-inset-bottom))}
-  .career-objectives,.garage-inspection,.pit-readout {gap:5px}
+  .garage-display .garage-detail,.pit .pit-detail {padding:8px 11px max(8px,env(safe-area-inset-bottom))}
+  .garage-inspection,.pit-readout {gap:5px}
   .garage-inspection h3 {font-size:clamp(18px,3.1vw,24px)}
   .garage-inspection .garage-specs > div {gap:3px;padding-block:5px}
   .pit-car {padding:8px 12px}
   .pit-car button {min-height:36px}
-  .career-mast h2 {font-size:16px}
-  .career-mast nav button {padding:0 6px}
 }
 @media (max-height:350px) and (orientation:landscape) {
   .garage-roster {block-size:54px}
@@ -126,20 +107,12 @@
   .garage-inspection .garage-specs dd small {font-size:8px;white-space:nowrap}
   .garage-inspection .garage-specs {grid-template-columns:minmax(0,.96fr) minmax(0,.93fr) minmax(0,1.11fr)}
   .garage-inspection .garage-specs > div {grid-template-columns:minmax(0,1fr);padding:4px}
-  .career-brief[data-route-choices] .career-objectives {gap:3px}
-  .career-brief[data-route-choices] h3 {font-size:clamp(18px,3.35vw,23px)}
-  .career-brief[data-route-choices] .career-route-choice {margin-top:0}
-  .career-brief[data-route-choices] .career-route-choice button {min-height:44px;padding:3px 4px}
-  .career-brief[data-route-choices] .career-route-choice small {font-size:10px;white-space:nowrap}
-  .career-brief[data-route-choices] .career-route-hint {margin:0;line-height:1.2}
-  .career-brief[data-route-choices] li {padding-block:3px;font-size:11px}
-  .career-brief[data-route-choices] li b {flex-basis:2.7em}
 }
 .garage-purchase .btn,.pit button.pit-install {min-height:44px}
 .garage-purchase[data-test-drive] {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
 .garage-purchase[data-test-drive] .btn {padding:5px;text-align:center;line-height:1.15;white-space:normal}
 .garage-purchase .test-drive {border-color:#9c85c0;background:#34294b;color:#f5eaff}
-.garage-inspection h3,.pit-readout h3,.career-caption h3,.career-objectives h3 {
+.garage-inspection h3,.pit-readout h3 {
   font-family:var(--race-display,"Arial Narrow",sans-serif);font-style:italic;font-weight:800
 }
 
@@ -261,12 +234,6 @@
   .pit .pit-detail[data-part="appearance"] .style-picker[data-pages="true"] h3 { font-size:14px; }
 }
 
-.progression-lock-icon {
-  width: 20px;
-  height: 20px;
-  flex: none;
-}
-
 .garage-roster :is(.garage-tab-covered, .garage-tab-obscured) {
   display: grid;
   place-content: center;
@@ -287,110 +254,4 @@
 .garage-roster .garage-tab-obscured {
   color: #847991;
   border-color: #51465d;
-}
-
-.garage-locked-brief {
-  align-self: center;
-  display: grid;
-  min-width: 0;
-  gap: 9px;
-}
-
-.garage-locked-brief .garage-status {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.garage-locked-brief .progression-lock-icon {
-  width: 15px;
-  height: 15px;
-}
-
-.garage-locked-brief p { margin: 0; }
-
-.pit-rack[data-style="true"] button[data-part="blueprints"] i {
-  inset: 9px 0 25px;
-  max-height: 41px;
-  margin-inline: auto;
-  aspect-ratio: 1;
-  border: 3px double #c2acd9;
-  border-radius: 50%;
-  background: radial-gradient(circle,#e5ceff 0 11%,transparent 12%),
-    repeating-conic-gradient(#aca0db 0 10deg,#282138 11deg 40deg);
-}
-
-.pit .pit-detail[data-part="blueprints"] {
-  grid-template-rows: auto auto;
-  align-content: center;
-  gap: 7px;
-}
-
-.blueprint-readout { gap: 6px; min-width: 0; }
-.blueprint-readout::before { display: none; }
-
-.blueprint-choices {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 5px;
-}
-
-.blueprint-choices button {
-  display:grid;place-items:center;gap:2px;
-  min-height: 44px;
-  min-width: 0;
-  padding: 4px 2px;
-  border: 1px solid #78679c;
-  background: #302748;
-  color: #f0efff;
-  font: 700 12px/1 system-ui,sans-serif;
-}
-
-.blueprint-choices img { width:100%;height:23px;object-fit:contain; }
-
-.blueprint-choices button[aria-pressed="true"] {
-  border-color: #dfabfa;
-  background: #50395d;
-}
-
-.blueprint-progress {
-  display: grid;
-  gap: 3px;
-  font: 650 11px/1.2 system-ui,sans-serif;
-  color: #e4d8f6;
-}
-
-.blueprint-progress progress {
-  width: 100%;
-  height: 6px;
-  accent-color: #cd9cfa;
-}
-
-.dh-blueprint-hint { color: #ddc0ff; }
-
-@media (orientation: landscape) and (max-width: 740px) {
-  .pit .blueprint-readout h3 { font-size: clamp(17px, 3.2vw, 23px); }
-  .pit-detail[data-part="blueprints"] .pit-install { font-size: 13px; padding: 5px; }
-}
-
-.blueprint-actions {
-  display: grid;
-  grid-auto-flow: column;
-  grid-auto-columns: minmax(0, 1fr);
-  gap: 5px;
-}
-
-.blueprint-actions .pit-install { min-width: 0; }
-
-.blueprint-actions .blueprint-video {
-  color: #eee8ff;
-  background: #44325b;
-  border: 1px solid #bd9ce9;
-  clip-path: none;
-}
-
-.blueprint-video-feedback {
-  font: 650 11px/1.1 system-ui,sans-serif;
-  color: #f0cfff;
-  margin: 0;
 }

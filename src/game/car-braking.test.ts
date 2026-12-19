@@ -61,3 +61,24 @@ it.each(CARS)("reaches the calibrated 0–100 time and top speed in the $name", 
     car.dispose();
   }
 });
+
+it("engages nitro only with forward traction on the ground", () => {
+  const car = new Car(STARTER_CAR);
+  const boost = { ...idle, nitro: true, throttle: 1 };
+  try {
+    car.resetPose(0, 0, 0);
+    car.vel.copy(car.forwardVec).multiplyScalar(-4);
+    car.step(DT, boost, flatRoad);
+    expect(car.boosting).toBe(false);
+    car.resetPose(0, 0, 0, 2);
+    const road = { ...flatRoad, surfaceHeightAt: () => 0 };
+    car.step(DT, idle, road);
+    expect(car.step(DT, boost, road).airborne).toBe(true);
+    expect(car.boosting).toBe(false);
+    car.resetPose(0, 0, 0);
+    car.step(DT, boost, road);
+    expect(car.boosting).toBe(true);
+  } finally {
+    car.dispose();
+  }
+});

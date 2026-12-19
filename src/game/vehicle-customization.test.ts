@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { FACTORY_LOOK, readVehicleLooks } from "./vehicle-customization";
-import { readRewardProgress } from "./reward-puzzle";
 
 describe("saved vehicle appearance", () => {
-  it("uses the factory appearance for old saves and preserves puzzle progress", () => {
+  it("offers AE86 wraps and rims directly in the current garage", () => {
     expect(readVehicleLooks({})).toEqual({});
-    expect(readRewardProgress({ fragments: 5, paint: 3 })).toEqual({
-      races: 0, available: false, fragments: 5, paint: 3,
-    });
+    for (const [wrap, rims] of [["reward-1", "mesh"], ["reward-2", "forged"], ["reward-3", "icebreaker"]]) {
+      const ae86 = { paint: "factory", wrap, rims };
+      expect(readVehicleLooks({ ae86 })).toEqual({ ae86 });
+    }
   });
 
   it("keeps compatible choices on their own models and restores defaults for invalid slots", () => {

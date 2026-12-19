@@ -39,6 +39,7 @@ export class CompetitionDriving {
   private readonly initialPlayer;
   private readonly initialRival;
   private settledPlayer;
+  private finishedBody?: ReturnType<typeof parts>;
   private controller!: ScriptedRival;
   private playerGates!: GateProgress;
   private rivalGates!: GateProgress;
@@ -86,7 +87,7 @@ export class CompetitionDriving {
   }
 
   get body() {
-    const current = parts(this.player);
+    const current = this.finishedBody ?? parts(this.player);
     const previous = this.settledPlayer;
     return {
       hp: Math.min(current.hp, previous.hp), wrecked: current.wrecked || previous.wrecked,
@@ -106,6 +107,8 @@ export class CompetitionDriving {
   private get playerChases(): boolean {
     return this.scenario.family === "tandem" && (this.passIndex === 0) === (this.scenario.initialRole === "chase");
   }
+
+  get falseStart(): boolean { return this.sprint.player.falseStart; }
 
   get hudText(): string {
     if (this.scenario.family === "sprint") {
@@ -140,6 +143,7 @@ export class CompetitionDriving {
   onPassReset?: () => void;
 
   private setupPass(): void {
+    this.finishedBody = undefined;
     this.onPassReset?.();
     const { scenario, player, rival } = this;
     const tandem = scenario.family === "tandem";
@@ -287,6 +291,8 @@ export class CompetitionDriving {
         rival: { startCrossed: rivalCrossed.some(c => c.gateId === scenario.rivalStart), gates: rivalCrossed,
           finished: this.rivalGates.complete, destroyed: rival.hp <= 0, missedGate: this.rivalCleared },
       });
+      // Once the AI clears the finish, its impacts cannot change the repair bill.
+      if (this.sprint.player.finish || this.sprint.player.dnf) this.finishedBody ??= parts(player);
       const judge = countdown ? undefined : sprintResult(this.sprint, this.tick);
       if (judge) {
         this.saveReplay("Спринт");
@@ -322,7 +328,9 @@ export class CompetitionDriving {
     const separated = Math.abs(a.station - b.station) > 0.5 * (lengthA + lengthB) + 1
       || Math.abs(a.lateral - b.lateral) > player.trafficFootprint.halfWidth + rival.trafficFootprint.halfWidth + 0.6;
     if (separated && !impact) this.scoredContactActive = false;
-    if (impact?.firstImpact && !this.scoredContactActive) {
+    const playerDone = this.playerPass.complete || this.playerPass.fault;
+    const rivalDone = this.rivalPass.complete || this.rivalPass.fault;
+    if (!playerDone && !rivalDone && impact?.firstImpact && !this.scoredContactActive) {
       this.scoredContactActive = true;
       const verdict = this.contactVerdict(before, impact.closingSpeed, leadBrake, playerLeads);
       this.playerPass.contacts.push(verdict);
@@ -355,8 +363,8 @@ export class CompetitionDriving {
     };
     this.playerPass.transition ||= a.crossings.some(gate => gate.gateId === scenario.transition);
     this.rivalPass.transition ||= b.crossings.some(gate => gate.gateId === scenario.transition);
-    if (player.hp <= 0) this.playerPass.fault = "destroyed";
-    if (rival.hp <= 0) this.rivalPass.fault = "destroyed";
+    if (!playerDone && player.hp <= 0) this.playerPass.fault = "destroyed";
+    if (!rivalDone && rival.hp <= 0) this.rivalPass.fault = "destroyed";
     stepTandem(this.playerPass, a, playerLeads ? undefined : nearest(a), scenario.arcs, this.playerArcs, dt, lengthA, lengthB);
     stepTandem(this.rivalPass, b, playerLeads ? nearest(b) : undefined, scenario.arcs, this.rivalArcs, dt, lengthB, lengthA);
     this.playerPass.complete = this.playerGates.complete;
@@ -365,6 +373,7 @@ export class CompetitionDriving {
       if (!this.playerPass.complete) this.playerPass.fault ??= "missed-gate";
       if (!this.rivalPass.complete) this.rivalPass.fault ??= "missed-gate";
     }
+    if (this.playerPass.complete || this.playerPass.fault) this.finishedBody ??= parts(player);
     if (!(this.playerPass.complete || this.playerPass.fault) || !(this.rivalPass.complete || this.rivalPass.fault)) return {};
     const pair = this.pairs[this.pairIndex];
     if (this.incident?.initiator) {

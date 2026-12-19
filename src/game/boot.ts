@@ -1,7 +1,7 @@
+import { markBack } from "./ui/elements";
 import { SeasonLobby, type OpenGame } from "./ui/lobby";
 import { engineLoader } from "./engine-loader";
 import type { Game } from "./game";
-import { PRODUCTION_SEASON } from "./ui/models";
 import { ProfileStore } from "./storage";
 import { ProfileRepository, type ProfileEnvelope, type ProfileLoad } from "./profile/repository";
 import { scopedGameName } from "../staging";
@@ -41,7 +41,7 @@ export function startGame(canvas: HTMLCanvasElement): void {
   const focusInitialButton = () => {
     if (!initialFocus) return;
     initialFocus = false;
-    overlay.querySelector<HTMLButtonElement>(PRODUCTION_SEASON ? ".shift-actions .is-primary" : '[data-a="event-dismiss"]')
+    overlay.querySelector<HTMLButtonElement>(".shift-actions .is-primary")
       ?.focus({ preventScroll: true });
   };
   const syncOrientation = () => {
@@ -72,6 +72,18 @@ export function startGame(canvas: HTMLCanvasElement): void {
     event.preventDefault();
     event.stopImmediatePropagation();
   }, { capture: true, signal });
+  // This root survives the transition from the lightweight lobby to the game.
+  // Leave native controls, modal dialogs and the driving pause key alone.
+  window.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || event.defaultPrevented || event.repeat || event.isComposing
+      || event.ctrlKey || event.metaKey || event.altKey || document.querySelector("dialog[open]")) return;
+    if (event.target instanceof Element && event.target.closest("select, textarea, [contenteditable]")) return;
+    const back = overlay.querySelector<HTMLButtonElement>(".style-picker .nav-back")
+      ?? overlay.querySelector<HTMLButtonElement>(".screen-wrap .nav-back");
+    if (!back || back.disabled || back.closest("[inert]") || !back.getClientRects().length) return;
+    event.preventDefault();
+    back.click();
+  }, { signal });
   portrait.addEventListener("change", syncOrientation, { signal });
   window.addEventListener("resize", syncOrientation, { signal });
   syncOrientation();
@@ -102,11 +114,12 @@ export function startGame(canvas: HTMLCanvasElement): void {
     action.onclick = () => window.location.reload();
   };
 
-  const addButton = (label: string, handler: () => void) => {
+  const addButton = (label: string, handler: () => void, back = false) => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "btn small";
-    button.textContent = label;
+    if (back) markBack(button, label);
+    else button.textContent = label;
     button.onclick = handler;
     recovery.append(button);
   };
@@ -127,9 +140,9 @@ export function startGame(canvas: HTMLCanvasElement): void {
     recovery.hidden = false;
     if (state.kind === "recoverable") {
       for (const source of state.sources) {
-        const label = source.warnings.includes("invalidMoney") ? "Восстановить гараж и архив без остатка"
+        const label = source.warnings.includes("invalidMoney") ? "Восстановить гараж без остатка"
           : source.key.endsWith("-backup") ? "Восстановить резервную копию"
-            : source.key.endsWith("-v1") ? "Восстановить раннее сохранение" : "Перенести архив";
+            : source.key.endsWith("-v1") ? "Восстановить раннее сохранение" : "Восстановить гараж";
         addButton(label, () => { void launch(source.id); });
       }
     }
@@ -179,7 +192,7 @@ export function startGame(canvas: HTMLCanvasElement): void {
       }
       const store = new ProfileStore(repository, loaded.snapshot);
       const engine = engineLoader(signal);
-      if (PRODUCTION_SEASON && import.meta.env.PROD && import.meta.env.MODE !== "verification") {
+      if (import.meta.env.PROD && import.meta.env.MODE !== "verification") {
         let opening = false;
         const openGame: OpenGame = async enter => {
           if (opening || !lobby || signal.aborted) return;
@@ -197,7 +210,6 @@ export function startGame(canvas: HTMLCanvasElement): void {
             const entry = lobby;
             game = new Game(canvas, () => {}, store, entry);
             lobby = undefined;
-            if (loaded.migrated) game.notifyLegacyImport();
             if (isPortrait()) game.suspendForRotation();
             else game.start();
             loading.hidden = true;
@@ -242,7 +254,7 @@ export function startGame(canvas: HTMLCanvasElement): void {
               root.inert = false;
               loading.hidden = true;
               lobby?.navigation.go("season");
-            });
+            }, true);
             addButton("Перезагрузить", () => window.location.reload());
             action.focus();
           } finally {
@@ -273,7 +285,6 @@ export function startGame(canvas: HTMLCanvasElement): void {
         progress.value = finished;
         percent.textContent = `${Math.floor(100 * finished / total)}%`;
       }, store);
-      if (loaded.migrated) game.notifyLegacyImport();
       const skip = new Promise<void>((resolve) => { action.onclick = () => resolve(); });
       slowTimer = window.setTimeout(() => {
         status.textContent = "Модели ещё загружаются…";

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { deliveryDistance, guideAlongMarkedRoute, guideAlongRoads, sampleDeliveryDestination } from "./delivery-routing";
 import { cityLayoutFor, isOnLayoutRoad, type CityLayout } from "./map-layouts";
-import { PORT_DELIVERIES } from "./port-career";
+import { PORT_TERMINAL_CHICANE } from "./map-layouts";
 import { MAP_IDS } from "./types";
 
 describe("delivery route distance", () => {
@@ -52,7 +52,12 @@ describe("road guidance", () => {
 });
 
 describe("marked career route guidance", () => {
-  const terminal = PORT_DELIVERIES[1];
+  const gate = { x: 130, z: -5 }, loading = { x: 91, z: 52.5 }, pierEnd = { x: 103, z: 85 };
+  const terminal = {
+    start: { x: 156, z: -26.84 }, stops: [gate, loading, pierEnd],
+    line: [{ x: 139.34, z: -26.17 }, gate, ...PORT_TERMINAL_CHICANE, { x: 105, z: 42 }, { x: 94, z: 42.88 },
+      { x: 90, z: 44 }, { x: 87.5, z: 46.5 }, { x: 88, z: 49.5 }, loading, { x: 103, z: 60 }, pierEnd],
+  };
   const layout = cityLayoutFor("yokohama");
 
   it("steers through the marked terminal hairpin as the loading stop hands off to the pier", () => {

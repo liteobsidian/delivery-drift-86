@@ -23,6 +23,18 @@ export interface GlbLoadOptions {
 
 const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 
+// WebKit can reject ImageBitmapLoader's fetch(blob:) while the document is
+// reloading. Use Three's image-element path for embedded textures there.
+const userAgent = globalThis.navigator?.userAgent ?? "";
+if (/AppleWebKit/.test(userAgent) && !/(?:Chrome|Chromium|Android)\//.test(userAgent)) {
+  loader.register(parser => {
+    parser.textureLoader = new THREE.TextureLoader(parser.options.manager)
+      .setCrossOrigin(parser.options.crossOrigin)
+      .setRequestHeader(parser.options.requestHeader);
+    return { name: "WebKitEmbeddedTextures" };
+  });
+}
+
 /**
  * Load a GLB car model and normalize it exactly like the packed-asset loader:
  * yaw -> uniform scale -> ground at y=0. Tripo exports the whole car as one

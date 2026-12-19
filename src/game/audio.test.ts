@@ -4,13 +4,13 @@ import { Gearbox } from "./audio-engine";
 import { Score, SONG_BARS, type MusicBar } from "./audio-score";
 
 describe("driving soundtrack", () => {
-  it("renders a complete stereo song, including the loop boundary, with headroom", () => {
-    const score = new Score();
+  it.each([["rock", 1.5], ["phonk", 1.875]] as const)("renders %s through its loop with stereo width and headroom", (track, seconds) => {
+    const score = new Score(track);
     let peak = 0, quietest = Infinity, stereo = 0;
     const phrases = new Set<number>();
     for (let bar = 0; bar <= SONG_BARS; bar++) {
       const { left, right, rate } = score.render(bar, bar % 2);
-      expect(left.length).toBe(1.5 * rate);
+      expect(left.length).toBe(seconds * rate);
       expect(right.length).toBe(left.length);
       let power = 0;
       for (let i = 0; i < left.length; i++) {
@@ -27,9 +27,9 @@ describe("driving soundtrack", () => {
     expect(phrases.size).toBeGreaterThan(24);
   });
 
-  it("changes the instrumentation with driving intensity, keeping the same pulse", () => {
-    const a = new Score().render(16, 0);
-    const b = new Score().render(16, 1);
+  it.each(["rock", "phonk"] as const)("changes %s instrumentation with driving intensity, keeping the same pulse", track => {
+    const a = new Score(track).render(16, 0);
+    const b = new Score(track).render(16, 1);
     expect(a.left.length).toBe(b.left.length);
     expect(a.left.some((sample, i) => Math.abs(sample - b.left[i]) > 0.05)).toBe(true);
   });
@@ -113,6 +113,18 @@ afterEach(() => {
 });
 
 describe("audio lifecycle", () => {
+  it("drops queued audio from the old genre when the driver changes music", () => {
+    const { audio, workers, sources } = setup();
+    audio.startMusic("rock");
+    workers[0].deliver();
+    audio.startMusic("phonk");
+    audio.startMusic("phonk");
+    expect(workers[0].terminate).toHaveBeenCalledOnce();
+    expect(sources[0].stop).toHaveBeenCalledOnce();
+    expect(workers).toHaveLength(2);
+    expect(workers[1].postMessage).toHaveBeenCalledWith({ bar: 0, energy: 0, track: "phonk" });
+  });
+
   it("keeps the lobby light, starts once on unlock, schedules contiguous bars and bounds the queue", () => {
     const { audio, workers, sources, ctx } = setup("suspended");
     audio.ensure();

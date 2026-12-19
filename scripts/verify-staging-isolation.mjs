@@ -126,7 +126,7 @@ try {
   }
   const [prod, first, second] = pages;
   const profiles = await Promise.all(pages.map((page, i) => profile(page, slots[i])));
-  assert.deepEqual(profiles.map(item => item.legacy?.deliveries ?? 0), [17, 25, 0]);
+  assert(profiles.every(item => !("legacy" in item)));
   assert.deepEqual(profiles.map(item => item.wallet.legacyRub), [180000, 94000, 0]);
   assert.equal(profiles[2].wallet.earnedRub, 8000);
 

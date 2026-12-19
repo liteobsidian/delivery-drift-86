@@ -85,11 +85,8 @@
 .result-lines li {padding:3px 0}
 .finish-split {display:flex;align-items:baseline;justify-content:space-between;gap:9px}
 .finish-split span {color:#c2c8e3}.finish-split strong {text-align:right;font-variant-numeric:tabular-nums}
-.race-finish .gold,.race-finish .neva-score {color:#e1b8ff}
+.race-finish .gold {color:#e1b8ff}
 .race-finish .neg {color:#ff9ebd}
-.finish-report .neva-share {margin:0;padding-top:5px}
-.finish-report .neva-share input {color:var(--paper);background:#121329;border-color:#8e7fbb}
-.finish-report .neva-share small {color:var(--signal-blue)}
 .finish-gauges,.finish-rewards {display:flex;gap:8px;margin-bottom:9px;flex-wrap:wrap}
 .finish-gauge {flex:1;min-width:72px;padding:7px 9px;background:linear-gradient(115deg,#33325a,#242545);border-left:2px solid #779cf4}
 .finish-gauge span,.finish-reward span,.finish-record span {font:700 clamp(10px,.92vw,13px)/1.1 monospace;color:#c7d2f2}
@@ -113,7 +110,6 @@
 }
 .finish-actions .finish-back {background:transparent;border-color:transparent}
 .finish-back i {font:700 18px/1 Arial;color:var(--signal-blue)}
-.finish-actions .finish-share {border-color:#8068bc;color:#e4c9ff}
 .finish-actions .finish-next {
   display:flex;align-items:center;justify-content:space-between;gap:8px;margin-left:auto;
   min-width:min(31vw,330px);color:var(--action-ink);background:var(--action-fill);

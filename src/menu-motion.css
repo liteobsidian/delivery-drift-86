@@ -172,9 +172,6 @@
     70% { opacity:1; transform:perspective(200px) rotateY(10deg) scale(.91); filter:brightness(1.45); }
     to { transform:perspective(200px) rotateY(0) scale(1); }
   }
-  .dispatch-receipt .career-result-stars .earned { display:inline-block; animation:earn-star .35s .36s var(--settle) backwards; }
-  .dispatch-receipt .career-result-stars .earned:nth-child(2) { animation-delay:.5s; }
-  .dispatch-receipt .career-result-stars .earned:nth-child(3) { animation-delay:.64s; }
   .dispatch-receipt .season-receipt-lines li, .dispatch-receipt [data-season-total] {
     animation:arrive-left .42s .42s var(--settle) backwards;
   }
